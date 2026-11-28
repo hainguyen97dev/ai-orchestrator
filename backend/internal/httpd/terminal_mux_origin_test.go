@@ -172,7 +172,7 @@ func TestMuxOriginElectron(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), "AO_MUX_RESULT:0") {
 		t.Fatalf("Electron regression: %v", err)
 	}
-	if source.attached.Load() != 2 {
-		t.Fatalf("attachments=%d want=2 trusted connections", source.attached.Load())
+	if source.attached.Load() != 1 {
+		t.Fatalf("attachments=%d want=1 trusted connection", source.attached.Load())
 	}
 }

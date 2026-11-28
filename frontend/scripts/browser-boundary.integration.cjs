@@ -11,7 +11,6 @@ require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileMo
  require("node:fs").readFileSync(filename, "utf8"),
  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } },
 ).outputText, filename);
-const { startRemoteProxy } = require("../src/main/remote-proxy.ts");
 const { mediaCrossOrigin } = require("../src/renderer/lib/file-media.ts");
 // Chromium flags remain in process.argv, so the script/URL positions differ
 // between the local invocation and Linux CI. Never resolve a flag as an app URL.
@@ -42,9 +41,8 @@ app.whenReady().then(async () => {
   ws.onerror=()=>{clearTimeout(timer);reject(new Error('mux refused'));};
  })`);
  assert.equal(echo, "electron echo");
- const proxy = await startRemoteProxy({ label: "boundary", url: base, password: "fixture-password" });
  const renderPath = "/api/v1/sessions/boundary/renders/r1";
- for (const endpoint of [base, proxy.base]) {
+ for (const endpoint of [base]) {
   const noCors = await win.webContents.executeJavaScript(`new Promise(resolve => {
    const image = new Image(); image.onload = () => resolve(true); image.onerror = () => resolve(false);
    image.src = ${JSON.stringify(endpoint + "/boundary-media/image.png")};
@@ -83,7 +81,7 @@ app.whenReady().then(async () => {
   check.destroy();
  }
  await win.loadURL(`${base}/boundary-fixture/plain`);
- for (const endpoint of [base, proxy.base]) {
+ for (const endpoint of [base]) {
   const loaded = await win.webContents.executeJavaScript(`new Promise(resolve => {
    const image = new Image(); image.crossOrigin = 'anonymous';
    image.onload = () => resolve(true); image.onerror = () => resolve(false);
@@ -91,7 +89,6 @@ app.whenReady().then(async () => {
   })`);
   assert.equal(loaded, false, "foreign origin cannot read protected media");
  }
- await proxy.close();
  for (const fixture of ["plain", "sandbox"]) {
   await win.loadURL(`${base}/boundary-fixture/${fixture}`);
   const attempts = await win.webContents.executeJavaScript(`Promise.all([

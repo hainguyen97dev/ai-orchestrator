@@ -45,10 +45,10 @@ type HostAdapter struct {
 // NewHost creates a desktop adapter with ownership separate from mobile.
 func NewHost(pid int, binary, dataDir string) *HostAdapter {
 	control := native.NewKeepAwake(pid)
-	native := native.NewLidAwake(pid, binary, dataDir)
-	control.SetLidController(native)
-	supported, _, _ := native.Status()
-	return &HostAdapter{control: control, binary: binary, native: native, nativeGuard: supported}
+	lid := native.NewLidAwake(pid, binary, dataDir)
+	control.SetLidController(lid)
+	supported, _, _ := lid.Status()
+	return &HostAdapter{control: control, binary: binary, native: lid, nativeGuard: supported}
 }
 
 // Supported reports desktop wake availability.

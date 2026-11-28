@@ -475,30 +475,6 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 					list: async () => [],
 					getActive: async () => null,
 				},
-				remotes: {
-					list: async () => [],
-					syncAccountHosts: async () => undefined,
-					linkAccountHost: async () => undefined,
-					add: async () => "offline" as const,
-					update: async () => "offline" as const,
-					remove: async () => undefined,
-					connect: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
-					disconnect: async () => undefined,
-					computerName: async () => "E2E computer",
-					previewUrl: async (_hostId: string, _sessionId: string, sourceUrl: string) => sourceUrl,
-					resolvePreviewUrl: async (_hostId: string, _sessionId: string, viewedUrl: string) => viewedUrl,
-					agentBrowserUrl: async () => "",
-					externalUrl: async (_hostId: string, url: string) => url,
-					hostUpdate: async () => null,
-					checkHostUpdate: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
-					startHostUpdate: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
-				},
 				cloud: {
 					getSession: async () => null,
 					signIn: async () => undefined,
@@ -1492,30 +1468,6 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 				featureBuilds: {
 					list: async () => [],
 					getActive: async () => null,
-				},
-				remotes: {
-					list: async () => [],
-					syncAccountHosts: async () => undefined,
-					linkAccountHost: async () => undefined,
-					add: async () => "offline" as const,
-					update: async () => "offline" as const,
-					remove: async () => undefined,
-					connect: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
-					disconnect: async () => undefined,
-					computerName: async () => "E2E computer",
-					previewUrl: async (_hostId: string, _sessionId: string, sourceUrl: string) => sourceUrl,
-					resolvePreviewUrl: async (_hostId: string, _sessionId: string, viewedUrl: string) => viewedUrl,
-					agentBrowserUrl: async () => "",
-					externalUrl: async (_hostId: string, url: string) => url,
-					hostUpdate: async () => null,
-					checkHostUpdate: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
-					startHostUpdate: async (url: string) => {
-						throw new Error(`No fake remote for ${url}`);
-					},
 				},
 				cloud: {
 					getSession: async () => null,
