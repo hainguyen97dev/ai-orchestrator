@@ -32,7 +32,7 @@ describe("HarnessSavedKeys", () => {
 		expect(screen.queryByText("OpenAI API key")).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		await user.click(screen.getByRole("button", { name: "Confirm remove" }));
-		expect(removeProviderKey).toHaveBeenCalledWith("GEMINI_API_KEY", undefined);
+		expect(removeProviderKey).toHaveBeenCalledWith("GEMINI_API_KEY");
 	});
 
 	it("renders nothing when the harness has no saved key", () => {
@@ -46,14 +46,14 @@ describe("HarnessSavedKeys", () => {
 		const user = userEvent.setup();
 		const onProviderKeysChanged = vi.fn();
 		vi.mocked(removeProviderKey).mockResolvedValue({ ...ampKey, configured: false, hint: undefined, device: false });
-		const { rerender } = render(<HarnessSavedKeys agentId="amp" hostId="host-1" providerKeys={[ampKey]} onProviderKeysChanged={onProviderKeysChanged} />);
+		const { rerender } = render(<HarnessSavedKeys agentId="amp" providerKeys={[ampKey]} onProviderKeysChanged={onProviderKeysChanged} />);
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		expect(removeProviderKey).not.toHaveBeenCalled();
 		await user.click(screen.getByRole("button", { name: "Confirm remove" }));
-		expect(removeProviderKey).toHaveBeenCalledWith("AMP_API_KEY", "host-1");
+		expect(removeProviderKey).toHaveBeenCalledWith("AMP_API_KEY");
 		expect(onProviderKeysChanged).toHaveBeenCalled();
 		// The notice stays once the reloaded list no longer has the key.
-		rerender(<HarnessSavedKeys agentId="amp" hostId="host-1" providerKeys={[{ ...ampKey, configured: false }]} onProviderKeysChanged={onProviderKeysChanged} />);
+		rerender(<HarnessSavedKeys agentId="amp" providerKeys={[{ ...ampKey, configured: false }]} onProviderKeysChanged={onProviderKeysChanged} />);
 		expect(await screen.findByText("Removed. Copies an agent saved in its own settings stay there.")).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
 	});

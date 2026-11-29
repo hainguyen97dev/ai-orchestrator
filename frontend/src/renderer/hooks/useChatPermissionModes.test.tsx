@@ -5,8 +5,9 @@ import { expect, it, vi } from "vitest";
 import { useChatPermissionModes } from "./useChatPermissionModes";
 
 const h = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: () => ({ GET: h.get }),
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: h.get }))()[key as never] }),
 }));
 
 it("does not reuse another agent's modes while Kimi's capability request is pending", async () => {
@@ -17,7 +18,7 @@ it("does not reuse another agent's modes while Kimi's capability request is pend
 	});
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-	const { result, rerender, unmount } = renderHook(({ harness }) => useChatPermissionModes(undefined, harness), {
+	const { result, rerender, unmount } = renderHook(({ harness }) => useChatPermissionModes(harness), {
 		wrapper, initialProps: { harness: "claude-code" },
 	});
 	await waitFor(() => expect(result.current?.get("claude-code")).toEqual(["default", "accept-edits", "auto", "bypass-permissions"]));

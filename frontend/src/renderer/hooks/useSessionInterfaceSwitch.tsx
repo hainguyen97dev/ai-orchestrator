@@ -84,13 +84,12 @@ function chatLeaveTransitionMatches(lock: ChatLeaveLock, transition: Transition 
 /** The admission, draft, and settlement boundaries shared by local, remote, and Cloud sessions. */
 export function useSessionInterfaceSwitch(sessionId: string, session: WorkspaceSession | undefined, context?: SessionInterfaceContext) {
 	const { t } = useTranslation();
-	const hostId = typeof context === "string" ? context : undefined;
 	const cloud = context && typeof context === "object" ? context : undefined;
 	const isCloud = Boolean(cloud);
 	const { client: cloudCpClient } = useCloudCp(isCloud);
 	const { cloudEnabled } = useCloudGate(isCloud);
 	const cloudCreator = useIsCloudSessionCreator(isCloud ? session : undefined);
-	const owner = sessionUiKey(sessionId, hostId);
+	const owner = sessionUiKey(sessionId);
 	const currentOwnerRef = useRef(owner);
 	useEffect(() => {
 		currentOwnerRef.current = owner;
@@ -440,7 +439,7 @@ export function useSessionInterfaceSwitch(sessionId: string, session: WorkspaceS
 		setDialogScope({ owner, targetMode: failed.targetMode, historyPolicy });
 	}, [begin, busy, cloudTerminalToChat, interfaceSwitch, owner, session, target]);
 
-	const { settings } = useSettings(hostId, !isCloud);
+	const { settings } = useSettings(!isCloud);
 	const chatHarnesses = settings?.chatHarnesses ?? [];
 	const unsupported = interfaceSwitch.status?.reasonCode === "CHAT_UNSUPPORTED" ||
 		(!isCloud && target === "chat" && session !== undefined && chatHarnesses.length > 0 && !chatHarnesses.includes(session.provider));

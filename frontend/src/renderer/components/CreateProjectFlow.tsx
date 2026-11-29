@@ -50,7 +50,6 @@ import { useProjectAgentDefaults } from "../hooks/useAgentReadinessQuery";
 import { useSettings } from "../hooks/useSettings";
 import type { ProjectAgentDefaults } from "../lib/agent-select-options";
 import { type CloneProgress, usePreparedClone } from "../hooks/usePreparedClone";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { cloudProjectsQueryKey } from "../hooks/useWorkspaceQuery";
 import { apiClient, apiErrorCode, apiErrorMessage } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
@@ -125,11 +124,10 @@ type ProjectSource = "clone" | "local" | "workspace";
 type ProjectOffering = "local" | "cloud";
 type RemoteBrowseRequest = { kind: ProjectKind; preserveCurrentDialog: boolean } | { kind: "clone_destination" };
 
-function initialCloneDetails(hostId?: string): CloneRepositoryDetails {
+function initialCloneDetails(): CloneRepositoryDetails {
 	return {
 		remoteUrl: "",
-		destinationParent: hostId ? "" :
-			typeof window === "undefined" ? "~/ao/projects" : (window.localStorage.getItem(LAST_CLONE_DESTINATION_KEY) || "~/ao/projects"),
+		destinationParent: typeof window === "undefined" ? "~/ao/projects" : (window.localStorage.getItem(LAST_CLONE_DESTINATION_KEY) || "~/ao/projects"),
 	};
 }
 
@@ -149,9 +147,6 @@ export function CreateProjectFlow({
 	existingProjectNames = [],
 	existingProjectPaths = [],
 	idleLabel,
-	hostId,
-	hostLabel,
-	remoteHosts = [],
 	initialOpen = false,
 	mode = "single_repo",
 	onCreateProject,
@@ -162,7 +157,6 @@ export function CreateProjectFlow({
 	onFirstRunProgress,
 	onDismiss,
 	onOpenExistingProject,
-	onSelectHost,
 	openSignal,
 	sourceSignal,
 }: {
@@ -178,9 +172,6 @@ export function CreateProjectFlow({
 	// of behind a trigger + dialog. Folder validation + agent sheet stay modal.
 	embedded?: boolean;
 	idleLabel?: string;
-	hostId?: string;
-	hostLabel?: string;
-	remoteHosts?: readonly { hostId: string; label: string; url?: string; status?: string }[];
 	initialOpen?: boolean;
 	mode?: CreateProjectFlowMode;
 	onCloneProject?: (input: CloneProjectInput) => Promise<void>;
@@ -192,7 +183,6 @@ export function CreateProjectFlow({
 	onFirstRunProgress?: () => void;
 	onDismiss?: () => void;
 	onOpenExistingProject?: (path: string) => void | Promise<void>;
-	onSelectHost?: (hostId?: string) => void;
 	// Monotonic counter: each new value opens the flow programmatically (the ⌘N
 	// "no project in scope" fallback). Lets the shortcut reuse the sidebar's own
 	// create-project flow instead of a separate delegating component.
@@ -206,12 +196,12 @@ export function CreateProjectFlow({
 	const [activeView, dispatchView] = useReducer(createProjectViewReducer, initialOpen ? "source" : null);
 	const modePickerOpen = activeView === "source";
 	const cloneDialogOpen = activeView === "clone";
-	const [cloneDetails, setCloneDetails] = useState<CloneRepositoryDetails>(() => initialCloneDetails(hostId));
+	const [cloneDetails, setCloneDetails] = useState<CloneRepositoryDetails>(() => initialCloneDetails());
 	const [cloneSelection, setCloneSelection] = useState<CloneRepositorySelection | null>(null);
 	const [cloneActivity, setCloneActivity] = useState<"cloning" | "validating" | null>(null);
 	const [cloneProgress, setCloneProgress] = useState<CloneProgress | null>(null);
 	const [cloneRegistrationFailed, setCloneRegistrationFailed] = useState(false);
-	const preparedClone = usePreparedClone(hostId);
+	const preparedClone = usePreparedClone();
 	const [remoteBrowse, setRemoteBrowse] = useState<RemoteBrowseRequest | null>(null);
 	const folderPickerOpen = activeView === "folder";
 	const [childTransitioning, setChildTransitioning] = useState(false);
@@ -256,9 +246,8 @@ export function CreateProjectFlow({
 	// best agent this machine (or host) has right now, not a stale snapshot.
 	const loadAgentDefaults = useProjectAgentDefaults(
 		(embedded || activeView !== null || selectedPath !== null) && connected,
-		hostId,
 	);
-	const { settings: flowSettings, isLoading: settingsLoading } = useSettings(hostId);
+	const { settings: flowSettings, isLoading: settingsLoading } = useSettings();
 	const intakeVisible = !!flowSettings?.trackerIntakeEnabled;
 	// The sheet only asks for tracker intake, shows a repository setup notice, or
 	// reports a failed create. With none of those there is nothing to decide, so
@@ -329,7 +318,7 @@ export function CreateProjectFlow({
 		setValidationScan(null);
 		resetProjectImportState();
 		if (source === "clone") {
-			setCloneDetails(initialCloneDetails(hostId));
+			setCloneDetails(initialCloneDetails());
 			setCloneSelection(null);
 			if (firstRunClone) setCloneDialogOpen(true);
 			else transitionToChild(() => setCloneDialogOpen(true));
@@ -343,10 +332,6 @@ export function CreateProjectFlow({
 	};
 
 	const chooseDirectory = async (kind: ProjectKind, presetPath?: string, preserveCurrentDialog = false) => {
-		if (hostId && !presetPath) {
-			setRemoteBrowse({ kind, preserveCurrentDialog });
-			return;
-		}
 		if (!preserveCurrentDialog) {
 			setError(null);
 			setValidationScan(null);
@@ -357,7 +342,6 @@ export function CreateProjectFlow({
 		}
 		setIsChoosingPath(true);
 		try {
-			if (hostId && !connected) throw new Error(t("remote.connectBeforeStart"));
 			const path =
 				presetPath ??
 				(await aoBridge.app.chooseDirectory(
@@ -376,7 +360,7 @@ export function CreateProjectFlow({
 					}
 					return;
 				}
-				const validation = await validateImportFolder(path, "project", hostId);
+				const validation = await validateImportFolder(path, "project");
 				const applyProjectValidation = () => {
 					setError(null);
 					setValidationScan(null);
@@ -429,9 +413,9 @@ export function CreateProjectFlow({
 			if (path && kind === "workspace") {
 				try {
 					const [validation, scan, ancestorWarning] = await Promise.all([
-						validateImportFolder(path, "workspace", hostId),
-						hostId ? Promise.resolve(null) : aoBridge.app.scanImportFolder({ path, mode: "workspace" }),
-						hostId ? Promise.resolve(undefined) : aoBridge.app.checkAncestorRepo(path).catch(() => undefined),
+						validateImportFolder(path, "workspace"),
+						aoBridge.app.scanImportFolder({ path, mode: "workspace" }),
+						aoBridge.app.checkAncestorRepo(path).catch(() => undefined),
 					]);
 					const resolvedScan: ImportFolderScan = scan ?? { path: validation.root.repoPath, repos: [] };
 					setValidationScan(resolvedScan);
@@ -474,7 +458,7 @@ export function CreateProjectFlow({
 		setOffering(initialOffering);
 		setLocalChosen(false);
 		resetProjectImportState();
-		setCloneDetails(initialCloneDetails(hostId));
+		setCloneDetails(initialCloneDetails());
 		if (hasModePicker) {
 			setError(null);
 			setCloneSelection(null);
@@ -564,7 +548,7 @@ export function CreateProjectFlow({
 		// skip this lookup entirely — the daemon resolves their base branch
 		// itself, saving a blocking IPC round-trip on the critical path.
 		const defaultBranch =
-			selectedKind === "workspace" && !hostId ? await aoBridge.app.getRepositoryBranch(selectedPath) : undefined;
+			selectedKind === "workspace" ? await aoBridge.app.getRepositoryBranch(selectedPath) : undefined;
 		await onCreateProject({
 			path: selectedPath,
 			asWorkspace: selectedKind === "workspace",
@@ -594,7 +578,7 @@ export function CreateProjectFlow({
 			));
 			else reportProjectError(message);
 			if (hasModePicker && !cloneSelection && selectedKind !== "single_repo") {
-				if (shouldScanCreateFailure(message) && !hostId) {
+				if (shouldScanCreateFailure(message)) {
 					try {
 						const scan = await aoBridge.app.scanImportFolder({
 							path: selectedPath,
@@ -631,10 +615,6 @@ export function CreateProjectFlow({
 	}, [selectedPath, sheetNeeded, settingsLoading, isCreating, isInitializing]);
 
 	const prepareClone = async (next: CloneRepositorySelection) => {
-		if (hostId && !connected) {
-			reportProjectError(t("remote.connectBeforeStart"));
-			return;
-		}
 		const previous = preparedClone.current();
 		if (previous && !preparedClone.matches(next) && !(await abandonPreparedClone())) return;
 		setError(null);
@@ -647,7 +627,7 @@ export function CreateProjectFlow({
 			const data = preparedClone.current() ?? await preparedClone.prepare(next.remoteUrl, next.destinationParent, setCloneProgress);
 			clonedPath = data.path;
 			setCloneActivity("validating");
-			const validation = await validateImportFolder(data.path, "project", hostId);
+			const validation = await validateImportFolder(data.path, "project");
 			setCloneDialogOpen(false);
 			if (firstRunClone) onFirstRunProgress?.();
 			setCloneSelection(next);
@@ -701,7 +681,7 @@ export function CreateProjectFlow({
 		setError(null);
 		setCloneDialogOpen(false);
 		setCloneSelection(null);
-		setCloneDetails(initialCloneDetails(hostId));
+		setCloneDetails(initialCloneDetails());
 		if (firstRunClone) onFirstRunDismiss?.("dismissed");
 		else if (back) setModePickerOpen(true);
 		else onDismiss?.();
@@ -715,10 +695,6 @@ export function CreateProjectFlow({
 
 	const prepareProjectGit = async () => {
 		if (!projectValidation) return;
-		if (hostId && !connected) {
-			reportProjectError(t("remote.connectBeforeStart"));
-			return;
-		}
 		setError(null);
 		const needsRemoteSetup = importNeedsRemoteSetup(projectValidation.root.requiredActions);
 		const githubRepository = needsRemoteSetup && projectGitHubRepo
@@ -729,7 +705,7 @@ export function CreateProjectFlow({
 			reportProjectError(t("createProject.cloneInvalidUrl"));
 			return;
 		}
-		if (!hostId && projectApprovedActions.includes("set_remote") && remoteUrl !== "") {
+		if (projectApprovedActions.includes("set_remote") && remoteUrl !== "") {
 			setIsPreparingGit(true);
 			try {
 				if (!(await aoBridge.app.checkGitRepository(remoteUrl))) {
@@ -762,7 +738,7 @@ export function CreateProjectFlow({
 					action: activeAction as GitPreparationEvent["action"],
 					state: "running",
 				}]));
-				const { data, error: apiError } = await (hostId ? clientForSessionHost(hostId) : apiClient).POST("/api/v1/imports/prepare-git", {
+				const { data, error: apiError } = await (apiClient).POST("/api/v1/imports/prepare-git", {
 					body: {
 						importKind: "project",
 						path: currentValidation.root.repoPath,
@@ -794,7 +770,7 @@ export function CreateProjectFlow({
 				}
 				currentValidation = data.validation;
 			}
-			if (remoteUrl !== "" && !hostId) persistSuggestedProjectRemoteUrl(remoteUrl);
+			if (remoteUrl !== "") persistSuggestedProjectRemoteUrl(remoteUrl);
 			setModePickerOpen(false);
 			setProjectImportStep(null);
 			setSelectedPath(currentValidation.root.repoPath);
@@ -830,14 +806,14 @@ export function CreateProjectFlow({
 			{!isCreating && !isInitializing ? <CreateProjectFlowBackdrop open={!settingsOpen && (modePickerOpen || cloneDialogOpen || folderDialogOpen || selectedPath !== null || childTransitioning || projectImportOpen || remoteBrowse !== null)} /> : null}
 			{hasModePicker && embedded && !modePickerOpen && !cloneDialogOpen && selectedPath === null && (
 				<div className="flex w-full flex-col items-center gap-3">
-					{!hostId && cloudEnabled && offering === "cloud" ? (
+					{cloudEnabled && offering === "cloud" ? (
 						cloudAvailable ? (
 							<CloudCreateCard onAuthRequired={cloudSignIn} onBack={() => setOffering("local")} onCreated={onCloudProjectCreated} />
 						) : (
 							<CloudSignInPanel disabled={isBusy} onBack={() => setOffering("local")} onSignIn={cloudSignIn} />
 						)
 					) : (
-						<ImportSourcePicker cloudEnabled={cloudEnabled} cloudGateLoading={cloudGateLoading} localChosen={localChosen} onLocalChosenChange={setLocalChosen} disabled={isBusy || !connected} onCloudSelect={() => setOffering("cloud")} onSelect={selectSource} onCreateStandaloneAgent={onCreateStandaloneAgent} hostId={hostId} hostLabel={hostLabel} remoteHosts={remoteHosts} onSelectHost={onSelectHost} />
+						<ImportSourcePicker cloudEnabled={cloudEnabled} cloudGateLoading={cloudGateLoading} localChosen={localChosen} onLocalChosenChange={setLocalChosen} disabled={isBusy || !connected} onCloudSelect={() => setOffering("cloud")} onSelect={selectSource} onCreateStandaloneAgent={onCreateStandaloneAgent} />
 					)}
 					{error && !folderPickerOpen && selectedPath === null && (
 						<p className="text-caption leading-body text-error" role="status">
@@ -855,9 +831,6 @@ export function CreateProjectFlow({
 						cloudGateLoading={cloudGateLoading}
 						closeDisabled={isBusy}
 						disabled={isBusy || !connected}
-						hostLabel={hostLabel}
-						hostId={hostId}
-						remoteHosts={remoteHosts}
 						offering={offering}
 						localChosen={localChosen}
 						onLocalChosenChange={setLocalChosen}
@@ -884,9 +857,6 @@ export function CreateProjectFlow({
 							}
 						}}
 						onSelect={selectSource}
-						onSelectHost={(nextHostId) => {
-							onSelectHost?.(nextHostId);
-						}}
 					/>
 					{cloneDialogOpen ? (
 						<CloneRepositoryDialog
@@ -903,7 +873,6 @@ export function CreateProjectFlow({
 								onFirstRunDismiss?.("import");
 								setCloneDialogOpen(false);
 							} : undefined}
-							remote={Boolean(hostId)}
 							onChooseRemoteDestination={() => setRemoteBrowse({ kind: "clone_destination" })}
 							disabled={isBusy}
 							cloning={cloneActivity === "cloning"}
@@ -981,7 +950,6 @@ export function CreateProjectFlow({
 				</>
 			)}
 			<ProjectImportDialog
-				remote={Boolean(hostId)}
 				disabled={isBusy}
 				approvedActions={projectApprovedActions}
 				onBack={() => void reopenSourcePicker()}
@@ -1058,7 +1026,7 @@ export function CreateProjectFlow({
 									if (!(await abandonPreparedClone())) return;
 									setCloneSelection(null);
 									setSelectedPath(null);
-									setCloneDetails(initialCloneDetails(hostId));
+									setCloneDetails(initialCloneDetails());
 									setCloneDialogOpen(true);
 								})();
 							}
@@ -1107,8 +1075,8 @@ function safeProjectCreationError(message: string, fallback: string, code?: stri
 	return cleaned;
 }
 
-async function validateImportFolder(path: string, importKind: "project" | "workspace", hostId?: string): Promise<ImportValidationResult> {
-	const { data, error } = await (hostId ? clientForSessionHost(hostId) : apiClient).POST("/api/v1/imports/validate", { body: { importKind, path } });
+async function validateImportFolder(path: string, importKind: "project" | "workspace"): Promise<ImportValidationResult> {
+	const { data, error } = await (apiClient).POST("/api/v1/imports/validate", { body: { importKind, path } });
 	if (error || !data) throw apiErrorException(error, "Could not validate this folder.");
 	return data;
 }
@@ -1249,9 +1217,6 @@ function CreateProjectSourceDialog({
 	cloudEnabled,
 	cloudGateLoading,
 	disabled,
-	hostLabel,
-	hostId,
-	remoteHosts,
 	offering,
 	localChosen,
 	onLocalChosenChange,
@@ -1263,7 +1228,6 @@ function CreateProjectSourceDialog({
 	onOpenChange,
 	onCreateStandaloneAgent,
 	onSelect,
-	onSelectHost,
 	open,
 }: {
 	childOpen: boolean;
@@ -1272,9 +1236,6 @@ function CreateProjectSourceDialog({
 	cloudEnabled: boolean;
 	cloudGateLoading: boolean;
 	disabled: boolean;
-	hostLabel?: string;
-	hostId?: string;
-	remoteHosts: readonly { hostId: string; label: string; url?: string; status?: string }[];
 	offering: ProjectOffering;
 	localChosen: boolean;
 	onLocalChosenChange: (chosen: boolean) => void;
@@ -1287,7 +1248,6 @@ function CreateProjectSourceDialog({
 	onOpenChange: (open: boolean) => void;
 	onCreateStandaloneAgent?: () => void;
 	onSelect: (source: ProjectSource) => void;
-	onSelectHost?: (hostId?: string) => void;
 	open: boolean;
 }) {
 	const { t } = useTranslation();
@@ -1303,17 +1263,17 @@ function CreateProjectSourceDialog({
 							: "data-[state=open]:animate-modal-in data-[state=closed]:animate-modal-out",
 					)}
 				>
-					<Dialog.Title className="sr-only">{hostLabel ? t("remote.addProjectOn", { label: hostLabel, defaultValue: "New project on {{label}}" }) : t("createProject.addCodeTitle")}</Dialog.Title>
+					<Dialog.Title className="sr-only">{t("createProject.addCodeTitle")}</Dialog.Title>
 					<Dialog.Description className="sr-only">{t("createProject.addCodeDescription")}</Dialog.Description>
 					<div className="flex w-full flex-col items-center gap-3">
-						{!hostId && cloudEnabled && offering === "cloud" ? (
+						{cloudEnabled && offering === "cloud" ? (
 							cloudAvailable ? (
 								<CloudCreateCard dialog onAuthRequired={onSignIn} onBack={onCloudBack} onClose={() => onOpenChange(false)} onCreated={onCloudCreated} onBusyChange={onCloudBusyChange} />
 							) : (
 								<CloudSignInPanel dialog disabled={disabled} onBack={onCloudBack} onSignIn={onSignIn} />
 							)
 						) : (
-							<ImportSourcePicker cloudEnabled={cloudEnabled} cloudGateLoading={cloudGateLoading} localChosen={localChosen} onLocalChosenChange={onLocalChosenChange} closeDisabled={closeDisabled} disabled={disabled} hostId={hostId} hostLabel={hostLabel} remoteHosts={remoteHosts} onSelectHost={onSelectHost} onCloudSelect={onCloudSelect} onClose={() => onOpenChange(false)} onSelect={onSelect} onCreateStandaloneAgent={onCreateStandaloneAgent} dialog />
+							<ImportSourcePicker cloudEnabled={cloudEnabled} cloudGateLoading={cloudGateLoading} localChosen={localChosen} onLocalChosenChange={onLocalChosenChange} closeDisabled={closeDisabled} disabled={disabled} onCloudSelect={onCloudSelect} onClose={() => onOpenChange(false)} onSelect={onSelect} onCreateStandaloneAgent={onCreateStandaloneAgent} dialog />
 						)}
 					</div>
 				</Dialog.Content>
@@ -1726,16 +1686,12 @@ function ImportSourcePicker({
 	closeDisabled,
 	dialog = false,
 	disabled,
-	hostLabel,
-	hostId,
 	localChosen,
-	remoteHosts = [],
 	onCloudSelect,
 	onClose,
 	onCreateStandaloneAgent,
 	onLocalChosenChange,
 	onSelect,
-	onSelectHost,
 }: {
 	cloudEnabled?: boolean;
 	cloudGateLoading?: boolean;
@@ -1744,21 +1700,16 @@ function ImportSourcePicker({
 	closeDisabled?: boolean;
 	dialog?: boolean;
 	disabled: boolean;
-	hostLabel?: string;
-	hostId?: string;
-	remoteHosts?: readonly { hostId: string; label: string; url?: string; status?: string }[];
 	onCloudSelect?: () => void;
 	onClose?: () => void;
 	onCreateStandaloneAgent?: () => void;
 	onSelect: (source: ProjectSource) => void;
-	onSelectHost?: (hostId?: string) => void;
 }) {
 	const { t } = useTranslation();
 	// With Cloud available, ask "Local or Cloud?" first so cloud and local
-	// sources never share one list. Cloud never runs on a remote machine, so a
-	// preselected host skips the question.
+	// sources never share one list.
 	const cloudOffered = cloudEnabled && Boolean(onCloudSelect);
-	const askPlacement = cloudOffered && !hostId && !localChosen;
+	const askPlacement = cloudOffered && !localChosen;
 	const reduceMotion = useReducedMotion();
 	// Until the cloud gate is known, render no step: showing the local list and
 	// then swapping in the Local/Cloud tiles reads as a glitch. A daemon that is
@@ -1800,9 +1751,7 @@ function ImportSourcePicker({
 		bodyRef.current?.querySelector<HTMLElement>(`[data-step="${step}"] button:not(:disabled)`)?.focus({ preventScroll: true });
 	}, [step]);
 	const showBack = cloudOffered && !askPlacement;
-	const hasRemoteHosts = remoteHosts.length > 0 && Boolean(onSelectHost);
 	const backToPlacement = () => {
-		if (hostId) onSelectHost?.(undefined);
 		onLocalChosenChange(false);
 	};
 	const createStandaloneAgent = () => {
@@ -1836,7 +1785,7 @@ function ImportSourcePicker({
 			source: "local",
 			icon: <FolderClosed className="size-6" aria-hidden="true" />,
 			label: t("createProject.openLocal"),
-			description: hostLabel ? t("remote.openExistingProjectDesc", { label: hostLabel }) : t("createProject.openLocalDesc"),
+			description: t("createProject.openLocalDesc"),
 		},
 		{
 			source: "workspace",
@@ -1845,15 +1794,13 @@ function ImportSourcePicker({
 			description: t("createProject.workspaceDesc"),
 		},
 	];
-	const title = hostLabel ? t("remote.addProjectOn", { label: hostLabel, defaultValue: "New project on {{label}}" }) : t("createProject.addCodeTitle");
+	const title = t("createProject.addCodeTitle");
 	// A non-breaking space keeps the subtitle's line while the step is unknown.
 	const description = !gateKnown
 		? "\u00a0"
 		: askPlacement
 		? t("createProject.placementQuestion")
-		: hostLabel
-			? t("remote.projectPathHint", { label: hostLabel, defaultValue: "How do you want to start on {{label}}?" })
-			: t("createProject.addCodeDescription");
+		: t("createProject.addCodeDescription");
 	return (
 		<div className={onboardingPanelClass}>
 			{showBack ? (
@@ -1884,25 +1831,14 @@ function ImportSourcePicker({
 					{tile(
 						"local",
 						<Laptop className="size-6" aria-hidden="true" />,
-						// With remote machines connected, the machine picker lives behind this tile.
-						hasRemoteHosts ? t("createProject.placementMachines") : t("createProject.placementLocal"),
-						hasRemoteHosts ? t("createProject.placementMachinesDesc") : t("createProject.placementLocalDesc"),
+						t("createProject.placementLocal"),
+						t("createProject.placementLocalDesc"),
 						() => onLocalChosenChange(true),
 					)}
 					{tile("cloud", <Cloud className="size-6" aria-hidden="true" />, t("createProject.placementCloud"), t("createProject.placementCloudDesc"), onCloudSelect)}
 				</motion.div>
 			) : (
 				<motion.div key="sources" data-step="sources" {...fade}>
-					{hasRemoteHosts && onSelectHost && <div className="mx-4 mb-4 flex items-center justify-between gap-3">
-						<Label htmlFor="create-project-machine">{t("createProject.machine")}</Label>
-						<Select value={hostId ?? "__local__"} onValueChange={(value) => onSelectHost(value === "__local__" ? undefined : value)}>
-							<SelectTrigger id="create-project-machine" className="max-w-[65%]"><SelectValue /></SelectTrigger>
-							<SelectContent position="popper" side="bottom" align="end" sideOffset={4}>
-								<SelectItem value="__local__">{t("settings.harness.thisComputer")}</SelectItem>
-								{remoteHosts.map((host) => <SelectItem key={host.hostId} value={host.hostId} disabled={host.status !== "connected"}>{host.label}</SelectItem>)}
-							</SelectContent>
-						</Select>
-					</div>}
 					<div className="grid grid-cols-2 gap-3 px-4 pb-4">
 						{localSources.map(({ source, icon, label, description }) => tile(source, icon, label, description, () => onSelect(source)))}
 						{onCreateStandaloneAgent

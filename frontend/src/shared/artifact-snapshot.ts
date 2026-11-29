@@ -16,8 +16,6 @@ export const ARTIFACT_SNAPSHOT_HEIGHT = 360;
 export const ARTIFACT_SNAPSHOT_QUALITY = 0.8;
 /** Bump when the rendering or encoding changes, so older snapshots are not reused. */
 export const ARTIFACT_SNAPSHOT_VERSION = 1;
-/** The host id of this computer's own sessions. */
-export const LOCAL_SNAPSHOT_HOST = "local";
 /** The scheme main serves cached snapshots on: `ao-artifact-preview://cache/?…`. */
 export const ARTIFACT_SNAPSHOT_SCHEME = "ao-artifact-preview";
 const SNAPSHOT_URL_HOST = "cache";
@@ -33,11 +31,6 @@ export type ArtifactSnapshotJob = {
 	previewUrl?: string;
 	sessionTitle: string;
 	cloud?: { orgId: string };
-	/**
-	 * The host the session runs on; absent or "local" for this computer. Another host's page is read
-	 * through its loopback proxy's artifact origin, the same URL a live card frames.
-	 */
-	hostId?: string;
 	/** The resolved light or dark theme the card is shown in. */
 	theme: "light" | "dark";
 	/** The named color theme, empty for the default. */
@@ -45,17 +38,16 @@ export type ArtifactSnapshotJob = {
 };
 
 /** What names a snapshot: the file, its version and the theme. Its URLs are not part of it. */
-export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "hostId" | "cloud" | "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme">;
+export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "cloud" | "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme">;
 
 const MAX_FIELD = 4_096;
 
 /**
  * Whether the snapshot belongs to the signed-in account rather than to this computer: a Cloud
- * session's, or one on another host, which is reached only while signed in. These are kept apart
- * and cleared on sign-out.
+ * session's, which is reached only while signed in. These are kept apart and cleared on sign-out.
  */
-export function isAccountBoundSnapshot(snapshot: Pick<ArtifactSnapshotIdentity, "cloud" | "hostId">): boolean {
-	return Boolean(snapshot.cloud) || Boolean(snapshot.hostId && snapshot.hostId !== LOCAL_SNAPSHOT_HOST);
+export function isAccountBoundSnapshot(snapshot: Pick<ArtifactSnapshotIdentity, "cloud">): boolean {
+	return Boolean(snapshot.cloud);
 }
 const FIELDS = ["sessionId", "path", "name", "kind", "updatedAt", "sessionTitle", "styleTheme"] as const;
 const URL_FIELDS = ["inlineUrl", "rawUrl", "previewUrl"] as const;
@@ -71,8 +63,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 		const url = input[field];
 		if (url !== undefined && (typeof url !== "string" || url.length > MAX_FIELD)) return undefined;
 	}
-	const hostId = input.hostId;
-	if (hostId !== undefined && (typeof hostId !== "string" || hostId.length > MAX_FIELD)) return undefined;
 	if (!input.sessionId || !input.path || (input.theme !== "light" && input.theme !== "dark")) return undefined;
 	const cloud = input.cloud;
 	if (cloud !== undefined && (typeof cloud !== "object" || cloud === null || typeof (cloud as { orgId?: unknown }).orgId !== "string")) return undefined;
@@ -87,7 +77,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 		rawUrl: input.rawUrl as string | undefined,
 		previewUrl: input.previewUrl as string | undefined,
 		cloud: cloud ? { orgId: (cloud as { orgId: string }).orgId } : undefined,
-		hostId: hostId || undefined,
 		theme: input.theme,
 		styleTheme: input.styleTheme as string,
 	};
@@ -96,7 +85,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 /** The URL a card loads the job's cached image from. Main answers 404 when it is not cached yet. */
 export function artifactSnapshotUrl(identity: ArtifactSnapshotIdentity): string {
 	const params = new URLSearchParams({ s: identity.sessionId, p: identity.path, u: identity.updatedAt, t: identity.theme, y: identity.styleTheme });
-	if (identity.hostId) params.set("h", identity.hostId);
 	if (identity.cloud) params.set("o", identity.cloud.orgId);
 	return `${ARTIFACT_SNAPSHOT_SCHEME}://${SNAPSHOT_URL_HOST}/?${params}`;
 }
@@ -111,8 +99,7 @@ export function parseArtifactSnapshotUrl(value: string): ArtifactSnapshotIdentit
 		return text !== null && text.length <= MAX_FIELD ? text : undefined;
 	};
 	const [sessionId, path, updatedAt, theme, styleTheme] = [field("s"), field("p"), field("u"), field("t"), field("y")];
-	const hostId = field("h");
 	const orgId = field("o");
 	if (!sessionId || !path || updatedAt === undefined || styleTheme === undefined || (theme !== "light" && theme !== "dark")) return undefined;
-	return { sessionId, path, updatedAt, theme, styleTheme, hostId: hostId || undefined, cloud: orgId !== undefined ? { orgId } : undefined };
+	return { sessionId, path, updatedAt, theme, styleTheme, cloud: orgId !== undefined ? { orgId } : undefined };
 }

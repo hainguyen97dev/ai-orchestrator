@@ -366,7 +366,6 @@ describe("ChatMarkdown", () => {
 		render(
 			<ChatLinkProvider
 				onSessionLinkOpen={onSessionLinkOpen}
-				sessionLinkHostId="box-a"
 			>
 				<ChatMarkdown text="[Worker](ao://sessions/project/session)" />
 			</ChatLinkProvider>,
@@ -376,7 +375,6 @@ describe("ChatMarkdown", () => {
 		await waitFor(() => expect(screen.getByTestId("session-link-preview")).toBeInTheDocument());
 		expect(sessionPreview).toHaveBeenCalledWith({
 			href: "ao://sessions/project/session",
-			sourceHostId: "box-a",
 			sourceKind: undefined,
 			onOpen: expect.any(Function),
 		});
@@ -1183,15 +1181,6 @@ describe("ChatMarkdown image sources", () => {
 		expect(screen.getByRole("img", { name: "remote" }).getAttribute("src")).toMatch(
 			/^http:\/\/127\.0\.0\.1:4000\/token-a\/api\/v1\/sessions\/session-1\/workspace\/file\/blob\?/,
 		);
-	});
-
-	it("does not resolve an offline remote image against the laptop daemon", () => {
-		render(
-			<ChatImageSourceProvider sessionId="session-1" remoteHost>
-				<ChatMarkdown text="![remote](docs/shot.png)" />
-			</ChatImageSourceProvider>,
-		);
-		expect(screen.queryByRole("img", { name: "remote" })).not.toBeInTheDocument();
 	});
 
 	it("keeps absolute image sources unchanged", () => {

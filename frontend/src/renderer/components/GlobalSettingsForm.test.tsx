@@ -20,7 +20,7 @@ const { harnessSettingsSectionMock, triageLaunch } = vi.hoisted(() => ({
 vi.mock("../lib/shell-context", () => ({ useShell: () => ({ daemonStatus: { state: "ready" } }) }));
 
 vi.mock("./settings/HarnessSettingsSection", () => ({
-	HarnessSettingsSection: (props: { focusAgentId?: string; hostId?: string; titleHidden?: boolean }) => {
+	HarnessSettingsSection: (props: { focusAgentId?: string; titleHidden?: boolean }) => {
 		harnessSettingsSectionMock(props);
 		return <div data-testid="harness-settings-section" />;
 	},
@@ -158,12 +158,12 @@ vi.mock("../lib/cloud-session", () => ({
 	useCloudSession: () => ({ status: "authenticated", session: { user: { id: "test-user" } } }),
 }));
 
-function renderForm(section: GlobalSettingsSection = "all", focusAgentId?: string, hostId?: string) {
+function renderForm(section: GlobalSettingsSection = "all", focusAgentId?: string) {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
 		<QueryClientProvider client={qc}>
 			<TooltipProvider>
-				<GlobalSettingsForm focusAgentId={focusAgentId} hostId={hostId} section={section} />
+				<GlobalSettingsForm focusAgentId={focusAgentId} section={section} />
 			</TooltipProvider>
 		</QueryClientProvider>,
 	);

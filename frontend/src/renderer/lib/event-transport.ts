@@ -6,7 +6,7 @@ import { computeSseRetryDelayMs } from "./sse-backoff";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
 import { sessionScmSummaryQueryKey } from "../hooks/useSessionScmSummary";
-import { conversationQueryKey, conversationQueryRoot, conversationSettled, forgetRemoteConversationRereads, refreshLocalConversationTail, refreshRemoteConversationOnce } from "../hooks/useConversation";
+import { conversationQueryKey, conversationQueryRoot, conversationSettled, refreshLocalConversationTail } from "../hooks/useConversation";
 import {
 	reviewerConversationQueryKey,
 	reviewerConversationQueryRoot,
@@ -15,9 +15,7 @@ import { sessionReviewsQueryKey } from "./session-reviews";
 import { sessionUsageQueryRoot } from "../hooks/useSessionUsageSummaries";
 import { backgroundTasksQueryRoot } from "../hooks/useBackgroundTasks";
 import { editorHandoffQueryKey, editorHandoffQueryRoot } from "../hooks/useEditorHandoff";
-import { shellTerminalsQueryKey, shellTerminalsQueryKeyForHost } from "../hooks/useShellTerminals";
-import { baseUrlForHost, connectedHosts, subscribeConnectedHosts } from "./local-daemon-client";
-import { probeRemoteSse } from "./local-daemon-client";
+import { shellTerminalsQueryKey } from "../hooks/useShellTerminals";
 import { persistLocalChats } from "./local-chat-cache";
 
 export type EventTransport = {
@@ -116,30 +114,6 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 			};
 			const stopPersistingLocalChats = persistLocalChats(queryClient);
 			let disposed = false;
-			type RemoteConnection = {
-				base: string;
-				close?: () => void;
-				pollTimer?: ReturnType<typeof setInterval>;
-				lastRefreshAt: number;
-				idOnlyTimer?: ReturnType<typeof setTimeout>;
-				// Stream failures since it last delivered a frame, and the pending reopen.
-				failures: number;
-				reopenTimer?: ReturnType<typeof setTimeout>;
-			};
-			const remoteSources = new Map<string, RemoteConnection>();
-			// Only a chat someone is looking at is read over the tunnel. A closed one
-			// reads what changed when it opens again.
-			const refreshOpenRemoteChat = (hostId: string, sessionId: string) => {
-				if (disposed || !baseUrlForHost(hostId)) return;
-				if (!queryClient.getQueryCache().find({ queryKey: conversationQueryKey(sessionId, hostId), type: "active" })) return;
-				refreshRemoteConversationOnce(queryClient, sessionId, hostId);
-			};
-			const refreshOpenRemoteChats = (hostId: string) => {
-				for (const query of queryClient.getQueryCache().findAll({ queryKey: ["remote-conversation", hostId], type: "active" })) {
-					const sessionId = query.queryKey[2];
-					if (typeof sessionId === "string") refreshRemoteConversationOnce(queryClient, sessionId, hostId);
-				}
-			};
 			// Do not repeatedly cancel a slow fetch under continuous CDC traffic. A
 			// key receives at most one in-flight refresh and one queued catch-up.
 			const refreshes = new Map<string, { dirty: boolean }>();
@@ -201,129 +175,6 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 						return queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
 					})
 					.then(settled, settled);
-			};
-			const refreshRemote = (hostId: string, reconnect = false) => {
-				const connection = remoteSources.get(hostId);
-				if (connection) connection.lastRefreshAt = Date.now();
-				invalidate(["remote-workspaces", hostId]);
-				invalidate(["project", hostId]);
-				invalidate(["project-config", hostId]);
-				// A reconnect may follow a host restart, which settles stranded rows.
-				if (reconnect) forgetRemoteConversationRereads(queryClient, hostId);
-				if (reconnect) invalidate(["remote-conversation", hostId]);
-				if (reconnect) invalidate(["reviewer-conversation", hostId]);
-				invalidate(["session-scm-summary", hostId]);
-				invalidate(["session-reviews", hostId]);
-				invalidate(["session-usage", hostId]);
-				invalidate(["session-usage", "detail", hostId]);
-				invalidate(["session-interface-transition", hostId]);
-				invalidate(["agent-readiness", hostId]);
-				invalidate(["agent-models", hostId]);
-			};
-			// While the stream is down, poll what the stream would have refreshed.
-			const pollRemote = (hostId: string) => {
-				refreshRemote(hostId);
-				invalidate(["reviewer-conversation", hostId]);
-				refreshOpenRemoteChats(hostId);
-			};
-			// An id-only session update refreshes the host's lists at most once per
-			// ID_ONLY_WORKSPACE_REFRESH_MS, as it does for the local daemon.
-			const refreshRemoteForIdOnlyUpdate = (hostId: string, connection: RemoteConnection) => {
-				const wait = connection.lastRefreshAt + ID_ONLY_WORKSPACE_REFRESH_MS - Date.now();
-				if (wait <= 0) {
-					refreshRemote(hostId);
-					return;
-				}
-				connection.idOnlyTimer ??= setTimeout(() => {
-					connection.idOnlyTimer = undefined;
-					if (!disposed && remoteSources.get(hostId) === connection) refreshRemote(hostId);
-				}, wait);
-			};
-			const connectRemote = (hostId: string) => {
-				if (disposed) return;
-				const base = baseUrlForHost(hostId);
-				if (!base) return;
-				if (remoteSources.get(hostId)?.base === base) return;
-				const connection: RemoteConnection = { base, lastRefreshAt: Number.NEGATIVE_INFINITY, failures: 0 };
-				remoteSources.set(hostId, connection);
-				refreshRemote(hostId, true);
-				connection.pollTimer = setInterval(() => pollRemote(hostId), 2_000);
-				const openStream = () => { connection.close = probeRemoteSse(
-					`${base.replace(/\/+$/, "")}/api/v1/events?after=latest`,
-					CDC_EVENT_TYPES,
-					(event) => {
-						if (disposed || remoteSources.get(hostId) !== connection) return;
-						// The same routing as the local stream: a conversation event refreshes
-						// only that chat, and an id-only session update is rate limited.
-						let conversationOnly = false;
-						let idOnlySessionUpdate = false;
-						if ("data" in event) {
-							try {
-								const decoded = JSON.parse(String((event as MessageEvent).data)) as {
-									type?: unknown;
-									sessionId?: unknown;
-									payload?: { conversationId?: unknown; reviewId?: unknown; interfaceTransitionId?: unknown; shellTerminalHandleId?: unknown };
-								};
-								const payload = typeof decoded.payload === "object" && decoded.payload !== null ? decoded.payload : undefined;
-								const sessionId = typeof decoded.sessionId === "string" && decoded.sessionId ? decoded.sessionId : undefined;
-								if (typeof payload?.reviewId === "string") {
-									invalidate(["reviewer-conversation", hostId, payload.reviewId]);
-									conversationOnly = typeof payload.conversationId === "string";
-								} else if (sessionId && typeof payload?.conversationId === "string") {
-									refreshOpenRemoteChat(hostId, sessionId);
-									conversationOnly = true;
-								} else if (typeof payload?.shellTerminalHandleId === "string") {
-									invalidate(shellTerminalsQueryKeyForHost(hostId));
-									conversationOnly = true;
-								} else if (decoded.type === "session_updated" && sessionId && typeof payload?.interfaceTransitionId !== "string") {
-									idOnlySessionUpdate = payload !== undefined && Object.keys(payload).every((key) => key === "id" || key === "sessionId");
-									// A chat that is starting or waking leaves "connecting" on a
-									// session update; a ready chat learns nothing from an id-only one.
-									if (!idOnlySessionUpdate || !conversationSettled(queryClient, sessionId, hostId)) refreshOpenRemoteChat(hostId, sessionId);
-								}
-							} catch {
-								// A malformed event still refreshes the host's lists below.
-							}
-						}
-						if (conversationOnly) return;
-						if (idOnlySessionUpdate) refreshRemoteForIdOnlyUpdate(hostId, connection);
-						else refreshRemote(hostId);
-					},
-					() => {
-						if (remoteSources.get(hostId) !== connection) return;
-						connection.failures = 0;
-						if (connection.pollTimer !== undefined) clearInterval(connection.pollTimer);
-						connection.pollTimer = undefined;
-						refreshRemote(hostId, true);
-						// Only a live-page read clears a failed read's alert, and an idle chat
-						// has no event to prompt one.
-						refreshOpenRemoteChats(hostId);
-					},
-					() => {
-						if (remoteSources.get(hostId) !== connection) return;
-						if (connection.pollTimer === undefined) connection.pollTimer = setInterval(() => pollRemote(hostId), 2_000);
-						refreshRemote(hostId);
-						// A host that stays connected never rebuilds its stream, so without a
-						// reopen one dropped link would leave it on the 2 s poll for good.
-						connection.failures += 1;
-						connection.reopenTimer ??= setTimeout(() => {
-							connection.reopenTimer = undefined;
-							if (!disposed && remoteSources.get(hostId) === connection) openStream();
-						}, computeSseRetryDelayMs(connection.failures));
-					},
-				); };
-				openStream();
-			};
-			const syncRemoteSources = () => {
-				const active = new Set(connectedHosts());
-				for (const [hostId, connection] of remoteSources) {
-					if (active.has(hostId) && connection.base === baseUrlForHost(hostId)) continue;
-					connection.close?.();
-					if (connection.pollTimer !== undefined) clearInterval(connection.pollTimer);
-					if (connection.idOnlyTimer !== undefined) clearTimeout(connection.idOnlyTimer);
-					remoteSources.delete(hostId);
-				}
-				for (const hostId of active) connectRemote(hostId);
 			};
 			// The scheduled flush body. Extracted so a leading-edge event can run
 			// it immediately without waiting out a full window.
@@ -696,8 +547,6 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 			// status-event ordering.
 			const removeBaseUrlListener = subscribeApiBaseUrl(connectSource);
 			connectSource();
-			const removeConnectedHostsListener = subscribeConnectedHosts(syncRemoteSources);
-			syncRemoteSources();
 
 			return () => {
 				healthAttempt += 1;
@@ -713,15 +562,8 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 				clearInterval(stallWatch);
 				removeDaemonListener();
 				removeBaseUrlListener();
-				removeConnectedHostsListener();
 				source?.close();
-				for (const connection of remoteSources.values()) {
-					connection.close?.();
-					if (connection.pollTimer !== undefined) clearInterval(connection.pollTimer);
-					if (connection.idOnlyTimer !== undefined) clearTimeout(connection.idOnlyTimer);
-				}
-				remoteSources.clear();
-					stopPersistingLocalChats();
+				stopPersistingLocalChats();
 				setEventsConnectionState("idle");
 			};
 		},

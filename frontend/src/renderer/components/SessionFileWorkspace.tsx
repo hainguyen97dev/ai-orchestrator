@@ -13,7 +13,6 @@ export function SessionFileWorkspace({
 	previousPath,
 	annotation,
 	commitSha,
-	hostId,
 	initialEditing = false,
 	initialLine,
 	annotationRange,
@@ -36,7 +35,6 @@ export function SessionFileWorkspace({
 	source?: FileOpenOptions["source"];
 	previousPath?: string;
 	commitSha?: string;
-	hostId?: string;
 	initialEditing?: boolean;
 	initialLine?: number;
 	annotationRange?: FileAnnotationRange;
@@ -51,7 +49,6 @@ export function SessionFileWorkspace({
 	scope?: WorkspaceDiffScope;
 }) {
 	const snapshotAnnotation = useFileAnnotation(sessionId, {
-		hostId,
 		source:
 			source?.kind === "snapshot" ? `${source.label} (tip ${source.view?.expectedTipSha ?? "selected revision"}; review base ${source.view?.expectedBaseSha ?? "selected history"}; commits ${source.commitShas?.join(",") || "all"})` : "Workspace",
 	});
@@ -64,7 +61,7 @@ export function SessionFileWorkspace({
 	}, [active, focusRequest, initialEditing, initialRequestKey]);
 	const pendingScrollRestoreRef = useRef<number | null>(null);
 	const restoreFrameRef = useRef<number | null>(null);
-	const scrollKey = `${hostId ?? "local"}:${sessionId}:${JSON.stringify(source)}:${path}`;
+	const scrollKey = `local:${sessionId}:${JSON.stringify(source)}:${path}`;
 	const handleDirtyChange = useCallback((dirty: boolean) => onDirtyChange?.(identity, dirty), [onDirtyChange, identity]);
 	const handleLineConsumed = useCallback((requestKey: number) => onInitialLineConsumed?.(identity, requestKey), [onInitialLineConsumed, identity]);
 	const restoreScrollPosition = useCallback(
@@ -127,7 +124,6 @@ export function SessionFileWorkspace({
 					previousPath={previousPath}
 					annotation={source?.kind === "snapshot" ? snapshotAnnotation : annotation}
 					commitSha={commitSha}
-					hostId={hostId}
 					rememberDisplayMode
 					initialEditing={initialEditing}
 					initialLine={initialLine}

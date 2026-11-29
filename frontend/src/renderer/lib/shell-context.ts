@@ -25,9 +25,6 @@ export type ShellContextValue = {
 		trackerIntake?: components["schemas"]["TrackerIntakeConfig"];
 	}) => Promise<void>;
 	initializeProjectRepository: (path: string) => Promise<void>;
-	openRemoteProjectSettings: (hostId: string, projectId: string) => void;
-	remoteHosts?: { hostId: string; label: string; url?: string; status?: string }[];
-	retryRemoteHosts?: () => void;
 	/** Removes a project the way the sidebar's Remove project does, after its confirm. */
 	removeProject?: (projectId: string, cloud: boolean) => void;
 	/** Navigate to a project's board, e.g. a cloud project just created. */

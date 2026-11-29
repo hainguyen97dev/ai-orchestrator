@@ -23,15 +23,13 @@ const shellMocks = vi.hoisted(() => {
 		remoteLoadedProjectHostIds: [] as string[],
 		remoteLoadedSessionHostIds: [] as string[],
 		cloudSessionStatus: "authenticated" as "loading" | "authenticated" | "unauthenticated",
-		remoteHostsState: null as null | { hosts: Array<{ hostId: string; status: string }>; listed: boolean; settled: boolean; refresh: () => Promise<void> },
-		routeParams: {} as { hostId?: string; projectId?: string; sessionId?: string },
+		remoteHostsState: null as null | { hosts: Array<{ status: string }>; listed: boolean; settled: boolean; refresh: () => Promise<void> },
+		routeParams: {} as { projectId?: string; sessionId?: string },
 		routeSearch: {} as Record<string, unknown>,
 		matchRouteTarget: null as string | null,
 		workspaces: [] as WorkspaceSummary[],
-		remoteWorkspaces: [] as WorkspaceSummary[],
-		remoteFailedHostIds: [] as string[],
-		removeRemoteProject: undefined as ((hostId: string, projectId: string) => void) | undefined,
-		configureRemoteProject: undefined as ((hostId: string, projectId: string) => void) | undefined,
+		removeRemoteProject: undefined as ((projectId: string) => void) | undefined,
+		configureRemoteProject: undefined as ((projectId: string) => void) | undefined,
 		workspaceQuery: {
 			data: [] as WorkspaceSummary[],
 			dataUpdatedAt: 0,
@@ -78,7 +76,6 @@ const shellMocks = vi.hoisted(() => {
 			state.newShellTerminalListener = listener;
 			return vi.fn();
 		}),
-		openShellTerminalHost: vi.fn((_hostId?: string) => {}),
 		openShellTerminal: vi.fn((input: { projectId?: string; sessionId?: string }) => ({
 			handleId: "pending-shell:test",
 			projectId: input.projectId,
@@ -134,7 +131,6 @@ const shellMocks = vi.hoisted(() => {
 			setQueryData: vi.fn(),
 			setQueriesData: vi.fn(),
 		},
-		remoteDelete: vi.fn(),
 		listRemoteHosts: vi.fn(async () => []),
 		state,
 	};
@@ -200,24 +196,12 @@ vi.mock("../lib/bridge", () => ({
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => shellMocks.state.workspaceQuery,
 	useWorkspacePolling: () => undefined,
-	useRemoteWorkspaces: () => ({ data: shellMocks.state.remoteWorkspaces, failedHostIds: shellMocks.state.remoteFailedHostIds, loadedProjectHostIds: shellMocks.state.remoteLoadedProjectHostIds, loadedSessionHostIds: shellMocks.state.remoteLoadedSessionHostIds }),
 	useWorkspaceTraySessions: () => ({ data: [] }),
 	workspaceQueryKey: ["workspaces"],
-	remoteWorkspaceQueryKey: (hostId: string) => ["remote-workspaces", hostId],
-	remoteProjectsQueryKey: (hostId: string) => ["remote-workspaces", hostId, "projects"],
-	remoteSessionsQueryKey: (hostId: string) => ["remote-workspaces", hostId, "sessions"],
 	cloudProjectsQueryKey: ["cloud-projects"],
 	cloudSessionsQueryKey: ["cloud-sessions"],
 	workspaceQueryOptions: {},
 	toWorkspaceSession: (session: { id: string }, project: { id: string; name: string }) => ({ ...session, workspaceId: project.id, workspaceName: project.name }),
-}));
-
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForHost: () => ({ DELETE: shellMocks.remoteDelete }),
-	connectHost: vi.fn(),
-	connectedHosts: () => [],
-	disconnectHost: vi.fn(),
-	subscribeConnectedHosts: () => () => undefined,
 }));
 
 // Remote-hosts-off (the beforeEach default) looks like listed: false, as the
@@ -262,9 +246,8 @@ vi.mock("../hooks/useCloudOrg", () => ({
 // shortcut subscriptions, so the mutation is stubbed rather than driven.
 vi.mock("../hooks/useShellTerminals", () => ({
 	useShellTerminals: () => ({ data: [], isSuccess: true }),
-	useOpenShellTerminal: (hostId?: string) => ({
+	useOpenShellTerminal: () => ({
 		open: (input: { projectId?: string; sessionId?: string }) => {
-			shellMocks.openShellTerminalHost(hostId);
 			return shellMocks.openShellTerminal(input);
 		},
 		mutate: shellMocks.openShellTerminal,
@@ -359,7 +342,7 @@ vi.mock("../components/NewTaskNavigator", async () => {
 	return {
 		NewTaskNavigator: () => {
 			const request = useStore((state) => state.newTaskRequest);
-			return request ? <div data-testid="new-task-flow" data-project={request.projectId} data-host={request.hostId} /> : null;
+			return request ? <div data-testid="new-task-flow" data-project={request.projectId} /> : null;
 		},
 	};
 });
@@ -380,8 +363,8 @@ vi.mock("../components/Sidebar", async () => {
 		SIDEBAR_DEFAULT_WIDTH: 240,
 		Sidebar: ({ topbarOffset, onRemoveRemoteProject, onConfigureRemoteProject }: {
 			topbarOffset?: string;
-			onRemoveRemoteProject: (hostId: string, projectId: string) => void;
-			onConfigureRemoteProject: (hostId: string, projectId: string) => void;
+			onRemoveRemoteProject: (projectId: string) => void;
+			onConfigureRemoteProject: (projectId: string) => void;
 		}) => {
 			shellMocks.state.removeRemoteProject = onRemoveRemoteProject;
 			shellMocks.state.configureRemoteProject = onConfigureRemoteProject;
@@ -467,7 +450,6 @@ beforeEach(() => {
 	shellMocks.onKeyboardShortcutsHelp.mockClear();
 	shellMocks.onNewShellTerminalShortcut.mockClear();
 	shellMocks.openShellTerminal.mockClear();
-	shellMocks.openShellTerminalHost.mockClear();
 	shellMocks.state.newShellTerminalListener = undefined;
 	shellMocks.onOpenSettingsShortcut.mockClear();
 	shellMocks.onPreviousSessionShortcut.mockClear();
@@ -494,12 +476,9 @@ beforeEach(() => {
 	shellMocks.state.routeSearch = {};
 	shellMocks.state.matchRouteTarget = null;
 	shellMocks.state.workspaces = workspaces;
-	shellMocks.state.remoteWorkspaces = [];
-	shellMocks.state.remoteFailedHostIds = [];
 	shellMocks.listRemoteHosts.mockClear();
 	shellMocks.state.removeRemoteProject = undefined;
 	shellMocks.state.configureRemoteProject = undefined;
-	shellMocks.remoteDelete.mockReset().mockResolvedValue({});
 	shellMocks.state.workspaceQuery = {
 		data: workspaces,
 		dataUpdatedAt: 0,
@@ -1200,18 +1179,6 @@ describe("shell new-session shortcut subscription", () => {
 
 		expect(screen.getByTestId("new-task-flow")).toHaveAttribute("data-project", "proj-2");
 	});
-
-	it("stays with the project and host a remote new chat page shows", async () => {
-		shellMocks.state.matchRouteTarget = "/new";
-		shellMocks.state.routeSearch = { project: "remote-proj", host: "host-a" };
-		await renderShell();
-
-		emitShortcut();
-
-		const flow = screen.getByTestId("new-task-flow");
-		expect(flow).toHaveAttribute("data-project", "remote-proj");
-		expect(flow).toHaveAttribute("data-host", "host-a");
-	});
 });
 
 describe("shell application shortcut subscriptions", () => {
@@ -1741,7 +1708,7 @@ describe("shell session deep links", () => {
 		await renderShellWithReadyDaemon();
 		const openSpy = vi.spyOn(useUiStore.getState(), "requestWorkspaceFileOpen").mockImplementation(() => {});
 		emitSessionDeepLink("ao-app://sessions/proj-1/sess-1/artifacts/report.md");
-		expect(openSpy).toHaveBeenCalledWith("sess-1", "report.md", undefined, "artifact");
+		expect(openSpy).toHaveBeenCalledWith("sess-1", "report.md", "artifact");
 		expect(shellMocks.navigate).toHaveBeenCalledWith({
 			to: "/projects/$projectId/sessions/$sessionId",
 			params: { projectId: "proj-1", sessionId: "sess-1" },

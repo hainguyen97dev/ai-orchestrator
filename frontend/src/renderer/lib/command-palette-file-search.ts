@@ -2,7 +2,6 @@ import { apiErrorException } from "./api-error-exception";
 import type { CloudCpClient } from "./cloud-cp";
 import { CloudCpError } from "./cloud-cp/errors";
 import { apiClient } from "./api-client";
-import { clientForSessionHost } from "./local-daemon-client";
 import { cloudWorkspaceReviewSearchQueryOptions } from "../hooks/useCloudWorkspaceReview";
 import { sessionWorkspaceSearchQueryOptions } from "../hooks/useSessionWorkspaceFiles";
 import type { WorkspaceFileSearchItem, WorkspaceFileSearchTarget } from "./command-palette";
@@ -76,7 +75,6 @@ export function commandPaletteFileSearchQueryOptions(
 		target.sessionId,
 		args.query,
 		args.errorMessage,
-		target.hostId,
 		COMMAND_PALETTE_FILE_SEARCH_LIMIT,
 	);
 	return {
@@ -118,7 +116,7 @@ export function commandPaletteContentSearchQueryOptions(
 	cloud?: { client: CloudCpClient; baseUrl: string },
 ) {
 	return {
-		queryKey: ["palette-content-search", target.cloudOrgId ? `cloud:${cloud?.baseUrl ?? ""}:${target.cloudOrgId}` : target.hostId ?? "", target.sessionId, query] as const,
+		queryKey: ["palette-content-search", target.cloudOrgId ? `cloud:${cloud?.baseUrl ?? ""}:${target.cloudOrgId}` : "", target.sessionId, query] as const,
 		queryFn: async ({ signal }: { signal?: AbortSignal } = {}): Promise<{ results: Array<{ path: string; line: number; text: string }> }> => {
 			if (target.cloudOrgId) {
 				if (!cloud) throw new Error(errorMessage);
@@ -129,7 +127,7 @@ export function commandPaletteContentSearchQueryOptions(
 						(result.matches ?? []).map((match) => ({ path: result.path, line: match.line, text: markSearchMatches(match.text, query) }))),
 				};
 			}
-			const { data, error } = await clientForSessionHost(target.hostId).GET("/api/v1/sessions/{sessionId}/workspace/search/content", {
+			const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/search/content", {
 				params: { path: { sessionId: target.sessionId }, query: { query } },
 				signal,
 			});

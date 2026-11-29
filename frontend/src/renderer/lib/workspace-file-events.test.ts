@@ -9,10 +9,6 @@ const { getApiBaseUrlMock, hasTrustedApiBaseUrlMock, subscribeApiBaseUrlMock, un
 		unsubscribeBaseUrlMock: vi.fn(),
 	}),
 );
-const { baseUrlForHostMock, subscribeConnectedHostsMock } = vi.hoisted(() => ({
-	baseUrlForHostMock: vi.fn((_hostId: string): string | undefined => undefined),
-	subscribeConnectedHostsMock: vi.fn(),
-}));
 
 vi.mock("./api-client", () => ({
 	// Streams keep the daemon base URL here; api-client.test.ts covers the stream host.
@@ -21,16 +17,11 @@ vi.mock("./api-client", () => ({
 	hasTrustedApiBaseUrl: hasTrustedApiBaseUrlMock,
 	subscribeApiBaseUrl: subscribeApiBaseUrlMock,
 }));
-vi.mock("./local-daemon-client", () => ({
-	baseUrlForHost: baseUrlForHostMock,
-	subscribeConnectedHosts: subscribeConnectedHostsMock,
-}));
 
 import { getWorkspaceFileConnectionState, subscribeWorkspaceFileChanges } from "./workspace-file-events";
 
 let baseUrlListener: (() => void) | undefined;
 const INVALIDATE_TEST_WINDOW_MS = 150;
-let hostListeners: Array<() => void> = [];
 
 class EventSourceStub {
 	static instances: EventSourceStub[] = [];
@@ -76,7 +67,6 @@ beforeEach(() => {
 	EventSourceStub.instances = [];
 	EventSourceStub.throwNext = false;
 	baseUrlListener = undefined;
-	hostListeners = [];
 	getApiBaseUrlMock.mockReset().mockReturnValue("http://127.0.0.1:3001");
 	hasTrustedApiBaseUrlMock.mockReset().mockReturnValue(true);
 	subscribeApiBaseUrlMock.mockReset().mockImplementation((listener: () => void) => {
@@ -84,11 +74,6 @@ beforeEach(() => {
 		return unsubscribeBaseUrlMock;
 	});
 	unsubscribeBaseUrlMock.mockReset();
-	baseUrlForHostMock.mockReset().mockReturnValue(undefined);
-	subscribeConnectedHostsMock.mockReset().mockImplementation((listener: () => void) => {
-		hostListeners.push(listener);
-		return () => { hostListeners = hostListeners.filter((candidate) => candidate !== listener); };
-	});
 	(globalThis as unknown as { EventSource: unknown }).EventSource = EventSourceStub;
 });
 

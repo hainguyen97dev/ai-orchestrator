@@ -36,7 +36,6 @@ vi.mock("../lib/api-client", () => ({
 			: fallback,
 }));
 
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost: () => ({ POST: postMock }) }));
 
 const hookState = vi.hoisted(() => ({
 	navigate: vi.fn(),
@@ -757,7 +756,7 @@ describe("BrowserPanel", () => {
 		hookState.tabs = [agentTab];
 		const openExternal = vi.spyOn(window.ao!.app, "openExternal").mockResolvedValue(undefined);
 		const writeText = vi.spyOn(window.ao!.clipboard, "writeText").mockResolvedValue(undefined);
-		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session, hostId: "h_workbox" }} />);
+		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session }} />);
 
 		const open = screen.getByRole("button", { name: /open in system browser/i });
 		expect(open).toHaveAttribute("aria-disabled", "true");
@@ -779,7 +778,7 @@ describe("BrowserPanel", () => {
 		hookState.navState = { ...hookState.navState, url };
 		const agentTab = { id: "a1", url, title: "", active: true, remote: { tabId: "R1" } };
 		hookState.tabs = [agentTab];
-		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session, hostId: "h_workbox" }} />);
+		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session }} />);
 
 		await openBrowserControls();
 		expect(screen.getByRole("menuitem", { name: /^Open in (your browser|Chrome)$/ })).toHaveAttribute("data-disabled");
@@ -791,7 +790,7 @@ describe("BrowserPanel", () => {
 		const agentTab = { id: "a1", url, title: "", active: true, remote: { tabId: "R1" } };
 		hookState.tabs = [agentTab];
 		const openExternal = vi.spyOn(window.ao!.app, "openExternal").mockResolvedValue(undefined);
-		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session, hostId: "h_workbox" }} />);
+		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={{ ...session }} />);
 
 		const open = screen.getByRole("button", { name: /open in system browser/i });
 		expect(open).not.toHaveAttribute("aria-disabled");
@@ -1557,12 +1556,6 @@ describe("BrowserPanel", () => {
 		for (const button of screen.getAllByRole("button", { name: "Open new tab" })) expect(button).toBeEnabled();
 		await userEvent.click(screen.getByRole("button", { name: "Reload" }));
 		expect(hookState.reload).toHaveBeenCalled();
-	});
-
-	it("does not keep a remote artifact alive after its session terminates", () => {
-		const owner = { ...session, isTerminated: true, hostId: "remote", previewUrl: "http://ao-preview-artifact.abc.localhost:3001/report.html" };
-		render(<BrowserPanel active onTogglePopOut={() => undefined} poppedOut={false} session={owner} />);
-		expect(screen.getByRole("button", { name: "Reload" })).toBeDisabled();
 	});
 
 	it("toggles pop-out mode", async () => {

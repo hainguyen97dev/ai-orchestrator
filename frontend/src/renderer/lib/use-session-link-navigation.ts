@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo } from "react";
 import { useRestoreSession } from "../hooks/useRestoreSession";
-import { useCloudProjectsQuery, useCloudSessionsQuery, remoteWorkspaceQueryKey, toCloudWorkspace, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
+import { useCloudProjectsQuery, useCloudSessionsQuery, toCloudWorkspace, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { useCloudOrg } from "../hooks/useCloudOrg";
 import { useUiStore } from "../stores/ui-store";
 import type { WorkspaceSummary } from "../types/workspace";
-import { LOCAL_HOST } from "./session-keys";
 import { useNavigateToSession } from "./navigate-to-session";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "./session-links";
 
@@ -16,12 +15,12 @@ export type SessionLinkSource = {
 	workspaces: WorkspaceSummary[];
 };
 
-function useLocalLinkSource(_hostId: string): SessionLinkSource {
+function useLocalLinkSource(): SessionLinkSource {
 	const query = useWorkspaceQuery({ includeCloud: false });
 	return { ready: query.isSuccess, isLoading: query.isLoading, isError: query.isError, workspaces: query.data ?? [] };
 }
 
-function useCloudLinkSource(_hostId: string): SessionLinkSource {
+function useCloudLinkSource(): SessionLinkSource {
 	const projects = useCloudProjectsQuery();
 	const sessions = useCloudSessionsQuery();
 	const { org, ready: orgReady } = useCloudOrg();
@@ -38,31 +37,13 @@ function useCloudLinkSource(_hostId: string): SessionLinkSource {
 	};
 }
 
-function useRemoteLinkSource(hostId: string): SessionLinkSource {
-	const queryClient = useQueryClient();
-	const subscribe = useCallback((notify: () => void) => queryClient.getQueryCache().subscribe(notify), [queryClient]);
-	const state = useSyncExternalStore(
-		subscribe,
-		() => queryClient.getQueryState<WorkspaceSummary[]>(remoteWorkspaceQueryKey(hostId)),
-	);
-	return {
-		ready: state?.status === "success",
-		// A host with no running query never settles on its own, so only a live fetch counts as loading.
-		isLoading: state?.status === "pending" && state.fetchStatus !== "idle",
-		isError: state?.status === "error",
-		workspaces: state?.data ?? [],
-	};
+export function useSessionLinkSource(sourceKind?: "cloud"): SessionLinkSource {
+	const useSource = sourceKind === "cloud" ? useCloudLinkSource : useLocalLinkSource;
+	return useSource();
 }
 
-export function useSessionLinkSource(sourceHostId?: string, sourceKind?: "cloud"): SessionLinkSource {
-	const remoteHostId = sourceHostId && sourceHostId !== LOCAL_HOST ? sourceHostId : undefined;
-	const useSource = remoteHostId ? useRemoteLinkSource : sourceKind === "cloud" ? useCloudLinkSource : useLocalLinkSource;
-	return useSource(remoteHostId ?? "");
-}
-
-export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cloud"): (url: string) => boolean {
-	const remoteHostId = sourceHostId && sourceHostId !== LOCAL_HOST ? sourceHostId : undefined;
-	const source = useSessionLinkSource(sourceHostId, sourceKind);
+export function useSessionLinkNavigation(sourceKind?: "cloud"): (url: string) => boolean {
+	const source = useSessionLinkSource(sourceKind);
 	const navigateToSession = useNavigateToSession();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
@@ -81,7 +62,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			return false;
 		}
 		if (!source.ready) {
-			showGlobalToast(`Orchestrator could not verify that session. Check the ${remoteHostId ? "host" : sourceKind === "cloud" ? "Cloud" : "daemon"} connection and try again.`, undefined, {
+			showGlobalToast(`Orchestrator could not verify that session. Check the ${sourceKind === "cloud" ? "Cloud" : "daemon"} connection and try again.`, undefined, {
 				tone: "error",
 				placement: "top-center",
 				dismissible: true,
@@ -99,12 +80,12 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			});
 			return false;
 		}
-		const mutationKey = ["resume-agent", remoteHostId ?? "local", resolved.sessionId];
+		const mutationKey = ["resume-agent", "local", resolved.sessionId];
 		if (resolved.isTerminated && !artifact && queryClient.isMutating({ mutationKey }) === 0) {
 			void queryClient.getMutationCache().build(queryClient, {
 				mutationKey,
 				mutationFn: async () => {
-					const result = await restoreSession(resolved.sessionId, remoteHostId);
+					const result = await restoreSession(resolved.sessionId);
 					if (result.status !== "success") throw new Error(result.message);
 				},
 			}).execute(undefined).catch((error: unknown) => {
@@ -112,13 +93,12 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 					tone: "error",
 					placement: "top-center",
 					dismissible: true,
-					dedupeKey: `session-link:${remoteHostId ? `${remoteHostId}:` : ""}${resolved.projectId}:${resolved.sessionId}`,
+					dedupeKey: `session-link:${resolved.projectId}:${resolved.sessionId}`,
 				});
 			});
 		}
-		if (artifact) requestWorkspaceFileOpen(resolved.sessionId, artifact.path, remoteHostId, "artifact");
-		if (remoteHostId) navigateToSession(resolved.projectId, resolved.sessionId, remoteHostId);
-		else navigateToSession(resolved.projectId, resolved.sessionId);
+		if (artifact) requestWorkspaceFileOpen(resolved.sessionId, artifact.path, "artifact");
+		navigateToSession(resolved.projectId, resolved.sessionId);
 		return true;
-	}, [navigateToSession, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
+	}, [navigateToSession, queryClient, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
 }

@@ -19,7 +19,7 @@ type SidebarOrderState = {
 	pendingCreatedProjectIds: string[];
 	/** Projects pinned above the rest of the list. Order within comes from `projectOrder`. */
 	pinnedProjectIds: string[];
-	/** Display order of each mounted project's sessions, keyed by `sessionUiKey(projectId, hostId)`. */
+	/** Display order of each mounted project's sessions, keyed by `sessionUiKey(projectId)`. */
 	sessionOrders: Record<string, string[]>;
 	setProjectOrder: (order: readonly string[], pendingCreatedProjectIds?: readonly string[]) => void;
 	moveProjectToTop: (projectId: string) => void;

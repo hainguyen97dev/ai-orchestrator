@@ -76,8 +76,8 @@ export function sendTextToChat(sessionId: string, text: string): boolean {
  * typed, so the person can say what to do with it before sending; undefined
  * while the session has no Chat composer (a TUI session).
  */
-export function useAddTextToChat(sessionId: string, hostId?: string): ((text: string) => boolean) | undefined {
-	const key = sessionUiKey(sessionId, hostId);
+export function useAddTextToChat(sessionId: string): ((text: string) => boolean) | undefined {
+	const key = sessionUiKey(sessionId);
 	const getSnapshot = useCallback(() => (textComposers.get(key)?.size ?? 0) > 0, [key]);
 	const available = useSyncExternalStore(subscribeAvailability, getSnapshot, () => false);
 	return useMemo(() => (available ? (text: string) => sendTextToChat(key, text) : undefined), [available, key]);
@@ -134,14 +134,14 @@ export function useHasChatComposer(sessionId: string): boolean {
  * or is undefined while the session has no Chat composer (a TUI session). The
  * composer registers under the host-scoped UI key, not the raw session ID.
  */
-export function useAskInChat(sessionId: string, hostId?: string): ((reference: FileCodeReference) => boolean) | undefined {
-	const key = sessionUiKey(sessionId, hostId);
+export function useAskInChat(sessionId: string): ((reference: FileCodeReference) => boolean) | undefined {
+	const key = sessionUiKey(sessionId);
 	const available = useHasChatComposer(key);
 	return useMemo(
 		() => (available ? (reference: FileCodeReference) => {
-			const captured = captureFileReference(reference, sessionId, hostId);
+			const captured = captureFileReference(reference, sessionId);
 			return isSupportedFileReference(captured) && sendReferenceToChat(key, captured);
 		} : undefined),
-		[available, key, sessionId, hostId],
+		[available, key, sessionId],
 	);
 }

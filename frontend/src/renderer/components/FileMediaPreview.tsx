@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useHostConnection } from "../hooks/useLocalHostConnection";
 import { snapshotBlobUrl, type FilesSource } from "../hooks/useSessionWorkspaceFiles";
 import { getApiBaseUrl } from "../lib/api-client";
 import { artifactContentUrl } from "../lib/artifact-content-url";
@@ -11,11 +10,10 @@ import { VideoPlayer } from "./VideoPlayer";
 import { PanelMessage, RetryButton } from "./WorkspaceDiffView";
 import { ZoomableImage } from "./ZoomableImage";
 
-export function FileMediaPreview({ active = true, hostId, kind, path, sessionId, source, version, side = "after" }: {
+export function FileMediaPreview({ active = true, kind, path, sessionId, source, version, side = "after" }: {
 	/** False while the pane is mounted but hidden, such as an inactive file tab: a video pauses then. */
 	active?: boolean;
 	side?: "before" | "after";
- hostId?: string;
 	kind: FileMediaKind;
 	path: string;
 	sessionId: string;
@@ -23,13 +21,12 @@ export function FileMediaPreview({ active = true, hostId, kind, path, sessionId,
 	version: number | string;
 }) {
 	const { t } = useTranslation();
-	const { baseUrl: remoteBaseUrl } = useHostConnection(hostId);
 	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 	// The file version a fresh cloud link was already taken for.
 	const [refreshedFor, setRefreshedFor] = useState<string | null>(null);
 	// An image in the artifact viewer zooms; a PDF hooks the same zoom into its own scale.
 	const imageZoom = useArtifactZoomTarget(kind === "image");
-	const base = hostId ? remoteBaseUrl : getApiBaseUrl();
+	const base = getApiBaseUrl();
 	// Use the streamed preview route: the image-diff blob route buffers whole
 	// revisions and caps them at 16 MiB, which is too small for recordings.
 	const rawUrl = source.kind === "snapshot" ? base === undefined ? undefined : snapshotBlobUrl(base,sessionId,path,source,side) : source.kind === "artifact" ? artifactContentUrl(sessionId, path, source.rawUrl, source.savedVersion) : base === undefined ? undefined

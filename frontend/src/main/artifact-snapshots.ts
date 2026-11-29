@@ -57,7 +57,7 @@ export type ArtifactSnapshotStore = ReturnType<typeof createArtifactSnapshotStor
 
 /** The cache file name for a job: the same file, version and theme share one. URLs are left out, as they carry ports and tokens that change between launches. */
 export function artifactSnapshotKey(snapshot: ArtifactSnapshotIdentity): string {
-	const identity = [ARTIFACT_SNAPSHOT_VERSION, snapshot.hostId ?? "", snapshot.cloud?.orgId ?? "", snapshot.sessionId, snapshot.path, snapshot.updatedAt, snapshot.theme, snapshot.styleTheme];
+	const identity = [ARTIFACT_SNAPSHOT_VERSION, "" /* former host slot; keeps existing cache names */, snapshot.cloud?.orgId ?? "", snapshot.sessionId, snapshot.path, snapshot.updatedAt, snapshot.theme, snapshot.styleTheme];
 	return createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 40);
 }
 

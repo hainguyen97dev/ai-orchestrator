@@ -17,9 +17,9 @@ const FOCUS_RECHECK_INTERVAL_MS = 5_000;
  * Both re-read the daemon's catalog, which rediscovers models once the
  * agent's credential changed.
  */
-export function useModelCatalogAuthRecovery(agentId: string, hostId: string | undefined, issue: ModelCatalogAuthIssue | undefined) {
+export function useModelCatalogAuthRecovery(agentId: string, issue: ModelCatalogAuthIssue | undefined) {
 	const queryClient = useQueryClient();
-	const readiness = useAgentReadinessQuery(agentId !== "", hostId);
+	const readiness = useAgentReadinessQuery(agentId !== "");
 	const authState = readiness.data?.agents.find((agent) => agent.id === agentId)?.authentication.state;
 	const previous = useRef<{ agentId: string; authState: string | undefined }>({ agentId, authState });
 
@@ -28,8 +28,8 @@ export function useModelCatalogAuthRecovery(agentId: string, hostId: string | un
 		previous.current = { agentId, authState };
 		if (before.agentId !== agentId || before.authState === authState) return;
 		const signedIn = authState === "authorized" || authState === "configured";
-		if (signedIn && before.authState !== "authorized") void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
-	}, [agentId, authState, hostId, queryClient]);
+		if (signedIn && before.authState !== "authorized") void invalidateAgentModelCatalogs(queryClient, agentId);
+	}, [agentId, authState, queryClient]);
 
 	useEffect(() => {
 		if (!issue || agentId === "") return;
@@ -38,9 +38,9 @@ export function useModelCatalogAuthRecovery(agentId: string, hostId: string | un
 			const now = Date.now();
 			if (now - lastCheck < FOCUS_RECHECK_INTERVAL_MS) return;
 			lastCheck = now;
-			void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
+			void invalidateAgentModelCatalogs(queryClient, agentId);
 		};
 		window.addEventListener("focus", recheck);
 		return () => window.removeEventListener("focus", recheck);
-	}, [agentId, hostId, issue, queryClient]);
+	}, [agentId, issue, queryClient]);
 }

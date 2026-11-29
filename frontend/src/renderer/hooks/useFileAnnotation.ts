@@ -2,20 +2,18 @@ import { apiErrorException } from "../lib/api-error-exception";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatFileAnnotationMessages } from "../../shared/file-annotations";
-import { apiErrorMessage } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorMessage, apiClient } from "../lib/api-client";
 import { fileAnnotationKey, type ActiveFileAnnotationTarget, type FileAnnotationModel, type FileAnnotationStatus } from "../components/WorkspaceDiffView";
 
 type AnnotationEntry = { target: ActiveFileAnnotationTarget; draft: string };
 
 type UseFileAnnotationOptions = {
-	hostId?: string;
 	source?: string;
 	sendMessage?: (message: string) => Promise<void>;
 };
 
 export function useFileAnnotation(sessionId: string, options: UseFileAnnotationOptions = {}): FileAnnotationModel {
-	const { hostId, source, sendMessage } = options;
+	const { source, sendMessage } = options;
 	const { t } = useTranslation();
 	// The ref is the source of truth so a draft handed over on blur is already
 	// there when the click that caused the blur opens or sends a comment.
@@ -52,7 +50,7 @@ export function useFileAnnotation(sessionId: string, options: UseFileAnnotationO
 
 	useEffect(() => {
 		reset();
-	}, [hostId, sessionId, source]);
+	}, [sessionId, source]);
 	useEffect(() => clearSentTimer, []);
 
 	// A finished send leaves its boxes up for a moment; anything the user does
@@ -106,7 +104,7 @@ export function useFileAnnotation(sessionId: string, options: UseFileAnnotationO
 			await sendMessage(message);
 			return;
 		}
-		const { error: responseError } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/send", {
+		const { error: responseError } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 			params: { path: { sessionId } },
 			body: { message, userAuthored: true },
 		});

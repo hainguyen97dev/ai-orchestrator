@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { HostShareLink } from "../../shared/cloud-share";
 import { toCloudWorkspaceSession } from "../hooks/useWorkspaceQuery";
 import type { CloudCpSession } from "./cloud-cp/types";
 import { STANDALONE_WORKSPACE_ID, type SessionArtifact, type WorkspaceSession } from "../types/workspace";
 import {
 	countPublished,
-	deleteTargets,
 	onArtifactLinksUnpublished,
 	prepareUnpublish,
 	publishedCheck,
-	sessionDeleteTargets,
 	sessionPublishedCheck,
 	sessionUnpublishTargets,
 	trackPublish,
@@ -41,7 +38,7 @@ function session(artifacts: SessionArtifact[], overrides: Partial<WorkspaceSessi
 }
 
 /** A bridge whose links are by path; `refuse` makes a lookup or unpublish fail. */
-function bridge(links: Record<string, string>, refuse: { inspect?: string[]; unpublish?: string[] } = {}, hostLinks: HostShareLink[] = []) {
+function bridge(links: Record<string, string>, refuse: { inspect?: string[]; unpublish?: string[] } = {}) {
 	const unpublished: string[] = [];
 	const fake: UnpublishBridge = {
 		inspect: vi.fn(async (file) => {
@@ -49,7 +46,6 @@ function bridge(links: Record<string, string>, refuse: { inspect?: string[]; unp
 			const shareId = links[file.path];
 			return { name: file.path, unsupported: false, fingerprint: "f", ...(shareId ? { shareId } : {}) };
 		}),
-		hostLinks: vi.fn(async () => hostLinks),
 		unpublish: vi.fn(async (_baseUrl, shareId) => {
 			if (refuse.unpublish?.includes(shareId)) throw new Error("offline");
 			unpublished.push(shareId);
@@ -65,28 +61,6 @@ describe("sessionUnpublishTargets", () => {
 			{ sessionId: "ao-1", path: "a.md", projectId: "ao", artifactId: "id-a" },
 			{ sessionId: "ao-1", path: "c.md", projectId: "ao" },
 		]);
-	});
-
-	it("names a remote host's files by the host, taking their links from this computer's host links", async () => {
-		const remote = session([artifact("a.md", undefined, "id-a"), artifact("b.md"), artifact("c.md")], { hostId: "host-1" });
-		const hostLinks: HostShareLink[] = [
-			{ hostId: "host-1", sessionId: "ao-1", artifactId: "id-a", url: "https://l/a" },
-			{ hostId: "host-1", sessionId: "ao-1", path: "c.md", url: "https://l/c" },
-			{ hostId: "host-2", sessionId: "ao-1", path: "b.md", url: "https://l/b" },
-		];
-		const expected = [
-			{ source: "host", hostId: "host-1", sessionId: "ao-1", path: "a.md", projectId: "ao", artifactId: "id-a" },
-			{ source: "host", hostId: "host-1", sessionId: "ao-1", path: "c.md", projectId: "ao" },
-		];
-		expect(sessionUnpublishTargets(remote, hostLinks)).toEqual(expected);
-		expect(sessionPublishedCheck(remote, hostLinks)).toEqual({ known: 2, lookup: [] });
-		expect(sessionUnpublishTargets(remote)).toEqual([]);
-
-		const { fake } = bridge({}, {}, hostLinks);
-		await expect(sessionDeleteTargets(BASE, remote, fake)).resolves.toEqual(expected);
-		// Host links that cannot be read leave every file to be looked up.
-		fake.hostLinks = vi.fn(async () => { throw new Error("signed out"); });
-		await expect(sessionDeleteTargets(BASE, remote, fake)).resolves.toHaveLength(3);
 	});
 
 	it("names a cloud session's file by its org, and a projectless one by the Scratchpad", () => {
@@ -228,42 +202,6 @@ describe("a publish still running when its file is deleted", () => {
 		finish();
 		await (await preparing).unpublish();
 		expect(unpublished).toEqual(["share-new"]);
-		await done;
-	});
-});
-
-describe("deleteTargets", () => {
-	const remote = { id: "ao-1", hostId: "host-1", workspaceId: "ao" };
-	const target = { source: "host", hostId: "host-1", sessionId: "ao-1", path: "a.md", projectId: "ao" };
-
-	it("reads this computer's host links at the delete, not a list that may be empty", async () => {
-		const { fake } = bridge({}, {}, [{ hostId: "host-1", sessionId: "ao-1", path: "a.md", url: "https://l/a" }]);
-		await expect(deleteTargets(BASE, remote, [{ path: "a.md" }], fake)).resolves.toEqual([target]);
-		await expect(deleteTargets(BASE, remote, [{ path: "b.md" }], fake)).resolves.toEqual([]);
-	});
-
-	it("looks a remote file up when the host links cannot be read", async () => {
-		const { fake } = bridge({});
-		fake.hostLinks = vi.fn(async () => { throw new Error("unavailable"); });
-		await expect(deleteTargets(BASE, remote, [{ path: "a.md" }], fake)).resolves.toEqual([target]);
-	});
-});
-
-describe("a running publish and a delete on another host", () => {
-	it("are kept apart, though their session and path match", async () => {
-		const { fake } = bridge({ "same.md": "share-host" });
-		let finish!: () => void;
-		const done = new Promise<void>((resolve) => { finish = resolve; });
-		trackPublish(BASE, { source: "host", hostId: "host-1", sessionId: "ao-1", path: "same.md", projectId: "ao" }, done);
-
-		// A delete of this computer's ao-1/same.md neither waits for nor unpublishes it.
-		await expect((await prepareUnpublish(BASE, [], { deleting: [{ sessionId: "ao-1", path: "same.md" }], bridge: fake })).unpublish()).resolves.toBe(0);
-		expect(fake.inspect).not.toHaveBeenCalled();
-
-		const preparing = prepareUnpublish(BASE, [], { deleting: [{ hostId: "host-1", sessionId: "ao-1", path: "same.md" }], bridge: fake });
-		finish();
-		await (await preparing).unpublish();
-		expect(fake.unpublish).toHaveBeenCalledWith(BASE, "share-host");
 		await done;
 	});
 });

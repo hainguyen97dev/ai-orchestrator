@@ -7,7 +7,10 @@ import { usePRDetailsLoad } from "./usePRDetailsLoad";
 import { sessionScmSummaryQueryKey, type SessionPRSummary } from "./useSessionScmSummary";
 
 const postMock = vi.fn(async () => ({ data: {}, error: undefined }));
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost: () => ({ POST: postMock }) }));
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ POST: postMock }))()[key as never] }),
+}));
 
 const URL = "https://github.com/acme/repo/pull/7";
 const pr = (url = URL): SessionPRSummary => ({
@@ -32,23 +35,21 @@ const pr = (url = URL): SessionPRSummary => ({
 });
 
 describe("usePRDetailsLoad", () => {
-	it("reads a PR's details once, then refreshes every session on the host that shows it", async () => {
+	it("reads a PR's details once, then refreshes every session that shows it", async () => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const seed = (sessionId: string, prs: SessionPRSummary[], hostId?: string) => client.setQueryData(sessionScmSummaryQueryKey(sessionId, hostId), { prs, linkedPrs: [] });
+		const seed = (sessionId: string, prs: SessionPRSummary[]) => client.setQueryData(sessionScmSummaryQueryKey(sessionId), { prs, linkedPrs: [] });
 		seed("sess-1", [pr()]);
 		seed("sess-2", [pr()]);
 		seed("sess-3", [pr("https://github.com/acme/repo/pull/8")]);
-		seed("sess-4", [pr()], "remote-host");
 		const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 
 		renderHook(() => usePRDetailsLoad(pr(), "sess-1"), { wrapper });
 
 		await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-		const invalidated = (sessionId: string, hostId?: string) => client.getQueryState(sessionScmSummaryQueryKey(sessionId, hostId))?.isInvalidated;
+		const invalidated = (sessionId: string) => client.getQueryState(sessionScmSummaryQueryKey(sessionId))?.isInvalidated;
 		await waitFor(() => expect(invalidated("sess-1")).toBe(true));
 		expect(invalidated("sess-2")).toBe(true);
-		// Another PR, or the same URL on another host, is not this read's.
+		// Another PR is not this read's.
 		expect(invalidated("sess-3")).toBe(false);
-		expect(invalidated("sess-4", "remote-host")).toBe(false);
 	});
 });

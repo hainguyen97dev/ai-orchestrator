@@ -265,7 +265,6 @@ export function FileTree({
  source,
 	filterText,
 	sessionId,
-	hostId,
 	changedOnly,
 	changedOnlyData,
 	selectedPath,
@@ -281,7 +280,6 @@ export function FileTree({
  source?: FilesSource;
 	filterText: string;
 	sessionId: string;
-	hostId?: string;
 	changedOnly: boolean;
 	changedOnlyData: TreeNode[];
 	selectedPath: string | null;
@@ -308,7 +306,6 @@ export function FileTree({
  source={source}
 			filterText={filterText}
 			flushTop={flushTop}
-			hostId={hostId}
 			onSelectPath={onSelectPath}
 			onPrefetchPath={onPrefetchPath}
 			selectedPath={selectedPath}
@@ -320,7 +317,6 @@ export function FileTree({
 function WorkspaceFileTree({
  source,
 	filterText,
-	hostId,
 	sessionId,
 	selectedPath,
 	onSelectPath,
@@ -329,7 +325,6 @@ function WorkspaceFileTree({
 }: {
  source?: FilesSource;
 	filterText: string;
-	hostId?: string;
 	sessionId: string;
 	selectedPath: string | null;
 	onSelectPath: (node: TreeNode) => void;
@@ -337,7 +332,7 @@ function WorkspaceFileTree({
 	flushTop: boolean;
 }) {
 	const { t } = useTranslation();
-	const uiKey = `${sessionUiKey(sessionId, hostId)}:${JSON.stringify(source ?? {kind:"workspace"})}`;
+	const uiKey = `${sessionUiKey(sessionId)}:${JSON.stringify(source ?? {kind:"workspace"})}`;
  const snapshot = source?.kind === "snapshot";
 	const savedDirectories=useRef(new Map<string,DirectoryState>());
  const [directories, setDirectories] = useState<DirectoryState>(()=>savedDirectories.current.get(uiKey) ?? {key:uiKey,requested:[],open:new Set()});
@@ -354,16 +349,16 @@ function WorkspaceFileTree({
 	}, [normalizedFilter, uiKey]);
 	const searchFilter = normalizedFilter === "" ? "" : search.key === uiKey ? search.value : normalizedFilter;
 
-	const rootQuery = useQuery({ ...sessionWorkspaceTreeQueryOptions(sessionId, "", "Unable to load workspace tree", hostId,source,searchFilter), enabled: snapshot || normalizedFilter.length === 0 });
+	const rootQuery = useQuery({ ...sessionWorkspaceTreeQueryOptions(sessionId, "", "Unable to load workspace tree", source,searchFilter), enabled: snapshot || normalizedFilter.length === 0 });
 	const searchQuery = useQuery({
-		...sessionWorkspaceSearchQueryOptions(sessionId, searchFilter, t("files.error.searchWorkspace"), hostId),
+		...sessionWorkspaceSearchQueryOptions(sessionId, searchFilter, t("files.error.searchWorkspace")),
 		enabled: !snapshot && searchFilter.length > 0,
 	});
 
 	const requested = directories.key === uiKey ? directories.requested : [];
 	const directoryQueries = useQueries({
 		queries: requested.map((dir) => ({
-			...sessionWorkspaceTreeQueryOptions(sessionId, dir, t("files.error.loadWorkspaceTree"), hostId,source),
+			...sessionWorkspaceTreeQueryOptions(sessionId, dir, t("files.error.loadWorkspaceTree"), source),
 			enabled: normalizedFilter.length === 0 && directories.open.has(dir),
 		})),
 	});

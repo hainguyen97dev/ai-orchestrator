@@ -97,7 +97,7 @@ vi.mock("../hooks/useCloudOffering", () => ({ useCloudOffering: () => h.offering
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => ({ data: h.workspaces }),
 	useRemoteWorkspaces: () => ({ data: [] }),
-	workspaceQueryKeyForHost: () => ["workspaces"],
+	workspaceQueryKey: ["workspaces"],
 }));
 
 const draftScope = { sessionId: "new-chat:local", incarnation: "new-chat:local" };
@@ -686,7 +686,7 @@ describe("New Chat permission menu capabilities", () => {
 		h.harness = "kimi";
 		h.approvalMode = "default";
 		h.approvalModes = ["default"];
-		if (saved) rememberChatSettingsTemplate("kimi", undefined, { options: [
+		if (saved) rememberChatSettingsTemplate("kimi", { options: [
 			{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gpt-6", choices: [{ value: "gpt-6", name: "GPT-6" }] },
 			{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "auto", choices: [
 				{ value: "default", name: "Default", permissionMode: "default" },
@@ -715,7 +715,7 @@ describe("New Chat permission menu capabilities", () => {
 describe("New Chat model menu", () => {
 	// This computer's Claude Code defaults to Fable, so its saved bar describes its
 	// Default row as Fable 5.2 beside a Fable 5.2 row of its own.
-	const rememberLocalClaudeBar = () => rememberChatSettingsTemplate("claude-code", undefined, { options: [
+	const rememberLocalClaudeBar = () => rememberChatSettingsTemplate("claude-code", { options: [
 		{ id: "model", name: "Model", category: "model", type: "select", currentValue: "default", choices: [
 			{ value: "default", name: "Default (recommended)", description: "Fable 5.2" },
 			{ value: "sonnet", name: "Sonnet 5.5" },

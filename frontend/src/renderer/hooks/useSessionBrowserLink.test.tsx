@@ -8,8 +8,9 @@ import { useSessionBrowserLink } from "./useSessionBrowserLink";
 
 const { getMock, postMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn() }));
 
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: () => ({ GET: getMock, POST: postMock }),
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: getMock, POST: postMock }))()[key as never] }),
 }));
 
 const session = { id: "sess-1", status: "working" } as WorkspaceSession;
@@ -104,7 +105,7 @@ describe("useSessionBrowserLink", () => {
 		await userEvent.click(screen.getByRole("link", { name: "report" }));
 
 		await waitFor(() => expect(openInBrowser).toHaveBeenCalledExactlyOnceWith("https://github.com/o/r/pull/1"));
-		expect(getMock).not.toHaveBeenCalled();
+		expect(getMock.mock.calls.filter(([path]) => path !== "/api/v1/link-preview")).toEqual([]);
 		expect(postMock).not.toHaveBeenCalled();
 	});
 });

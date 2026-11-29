@@ -98,12 +98,4 @@ describe("ReviewerChatSurface", () => {
 		fireEvent.click(request());
 		expect(request()).not.toHaveAttribute("data-message-id");
 	});
-
-	it("keeps reviewer drafts isolated across remote hosts", () => {
-		render(<ReviewerChatSurface workerSessionId="worker-1" reviewId="review-1" hostId="https://remote.example" />);
-		expect(screen.getByRole("button", { name: "Open session" })).toHaveAttribute(
-		"data-draft-owner",
-		"remote:https%3A%2F%2Fremote.example:review%3Areview-1",
-	);
-	});
 });

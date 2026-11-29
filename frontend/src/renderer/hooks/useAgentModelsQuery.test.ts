@@ -49,7 +49,7 @@ describe("cached model loading", () => {
 
 	it("shows Settings' catalog for the same scope while the DB read fails", async () => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		client.setQueryData(agentModelsQueryOptions("codex", "", undefined, true).queryKey, catalog);
+		client.setQueryData(agentModelsQueryOptions("codex", "", true).queryKey, catalog);
 		vi.mocked(apiClient.GET).mockRejectedValueOnce(new Error("daemon unavailable"));
 		const options = agentModelsQueryOptions("codex", "");
 		await expect(client.fetchQuery({ ...options, retry: false })).rejects.toThrow("daemon unavailable");
@@ -196,7 +196,7 @@ describe("cached model loading", () => {
 		cacheAgentModels({ ...catalog, models: [{ ...catalog.models[0], lastUsedAt }] }, "codex", "");
 		vi.mocked(apiClient.GET).mockResolvedValueOnce({ data: catalog } as never);
 		const client = new QueryClient();
-		await client.fetchQuery(agentModelsQueryOptions("codex", "", undefined, true));
+		await client.fetchQuery(agentModelsQueryOptions("codex", "", true));
 		expect(readCachedAgentModels("codex", "")?.models[0].lastUsedAt).toBe(lastUsedAt);
 		client.clear();
 	});
@@ -272,21 +272,9 @@ describe("cached model loading", () => {
 		}
 	});
 
-	it("clears all saved project catalogs for the changed login without touching another host", async () => {
-		cacheAgentModels(catalog, "codex", "");
-		cacheAgentModels(catalog, "codex", "project-two");
-		cacheAgentModels(catalog, "codex", "", "box-a");
-		const client = new QueryClient();
-		await invalidateAgentModelCatalogs(client, "codex");
-		expect(readCachedAgentModels("codex", "")).toBeUndefined();
-		expect(readCachedAgentModels("codex", "project-two")).toBeUndefined();
-		expect(readCachedAgentModels("codex", "", "box-a")?.models).toEqual(catalog.models);
-		client.clear();
-	});
-
 	it("keeps a stale Settings catalog visible when its background read fails", async () => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const settingsOptions = agentModelsQueryOptions("codex", "", undefined, true);
+		const settingsOptions = agentModelsQueryOptions("codex", "", true);
 		client.setQueryData(settingsOptions.queryKey, catalog);
 		await client.invalidateQueries({ queryKey: settingsOptions.queryKey });
 		vi.mocked(apiClient.GET).mockRejectedValueOnce(new Error("daemon unavailable"));
@@ -297,17 +285,25 @@ describe("cached model loading", () => {
 	});
 
 	it.each([
-		{ agent: "codex", project: "@cred:openai_api_key", host: undefined },
-		{ agent: "codex", project: "", host: "box-a" },
-		{ agent: "claude-code", project: "", host: undefined },
-	])("does not borrow a catalog from a different scope: %j", async ({ agent, project, host }) => {
+		{ agent: "codex", project: "@cred:openai_api_key" },
+		{ agent: "claude-code", project: "" },
+	])("does not borrow a catalog from a different scope: %j", async ({ agent, project }) => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		cacheAgentModels({ ...catalog, agentId: agent }, agent, project, host);
-		client.setQueryData(agentModelsQueryOptions(agent, project, host, true).queryKey, catalog);
+		cacheAgentModels({ ...catalog, agentId: agent }, agent, project);
+		client.setQueryData(agentModelsQueryOptions(agent, project, true).queryKey, catalog);
 		vi.mocked(apiClient.GET).mockRejectedValueOnce(new Error("DB read failed"));
 		const options = agentModelsQueryOptions("codex", "");
 		await expect(client.fetchQuery({ ...options, retry: false })).rejects.toThrow("DB read failed");
 		expect(client.getQueryData(options.queryKey)).toBeUndefined();
+		client.clear();
+	});
+	it("clears all saved project catalogs for the changed login", async () => {
+		cacheAgentModels(catalog, "codex", "");
+		cacheAgentModels(catalog, "codex", "project-two");
+		const client = new QueryClient();
+		await invalidateAgentModelCatalogs(client, "codex");
+		expect(readCachedAgentModels("codex", "")).toBeUndefined();
+		expect(readCachedAgentModels("codex", "project-two")).toBeUndefined();
 		client.clear();
 	});
 });
@@ -354,12 +350,5 @@ describe("invalidateAgentModelCatalogs", () => {
 		await invalidateAgentModelCatalogs(client, "claude-code");
 		expect([keys.local, keys.localProject, keys.pickerRevalidation, keys.composerRevalidation, keys.settingsRevalidation].every(invalidated)).toBe(true);
 		expect([keys.otherAgent, keys.remote, keys.remoteRevalidation, keys.otherRevalidation].some(invalidated)).toBe(false);
-	});
-
-	it("scopes a remote host's invalidation to that host", async () => {
-		const { client, keys, invalidated } = seeded();
-		await invalidateAgentModelCatalogs(client, "claude-code", "box-a");
-		expect(invalidated(keys.remote) && invalidated(keys.remoteRevalidation)).toBe(true);
-		expect([keys.local, keys.composerRevalidation, keys.otherRevalidation].some(invalidated)).toBe(false);
 	});
 });

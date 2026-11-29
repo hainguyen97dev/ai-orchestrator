@@ -55,7 +55,6 @@ export type SettingsModal =
 			scope: "global";
 			section?: GlobalSettingsSection;
 			focusAgentId?: string;
-			hostId?: string;
 			/** Which Harness page view (local or cloud logins) to open. */
 			harnessView?: "local" | "cloud";
 			/** Start focusAgentId's login flow as soon as the Harness page can. */
@@ -70,7 +69,6 @@ export type SettingsModal =
 	| {
 			scope: "project";
 			projectId: string;
-			hostId?: string;
 			/** Page to open on, so callers can deep-link a project setting. */
 			section?: ProjectSettingsSection;
 			cloudOrgId?: string;
@@ -188,7 +186,6 @@ export type GlobalToastOptions = Pick<GlobalToast, "tone" | "placement" | "dismi
 
 export type WorkspaceFileOpenRequest = {
 	sessionId: string;
-	hostId?: string;
 	path: string;
 	/** "artifact" resolves `path` against the session's artifact files instead of its workspace. */
 	source?: "artifact";
@@ -217,7 +214,6 @@ export type LoginReturn = {
 	sessionId: string;
 	agentId: string;
 	/** The remote host whose login is being fixed; omitted for this computer. */
-	hostId?: string;
 	/**
 	 * The account the session runs on, by id (the computer's own login is one
 	 * too). A login to another account does not fix the session, so it does not
@@ -246,7 +242,6 @@ export type LoginReturn = {
 export type ArchiveModalRequest = {
 	/** The project it starts scoped to; unset shows every project on the host. */
 	projectId?: string;
-	hostId?: string;
 	/** Prefills the search. */
 	query?: string;
 	/**
@@ -333,7 +328,7 @@ export type UiState = {
 	// every request so a repeat press (even for the same project) still re-fires;
 	// the always-mounted NewTaskNavigator consumes it by opening the new chat
 	// page. Selection still lives in the URL — this is a one-shot action.
-	newTaskRequest: { projectId: string; hostId?: string; report?: boolean; nonce: number } | null;
+	newTaskRequest: { projectId: string; report?: boolean; nonce: number } | null;
 	// Bumped after writing the new chat draft from outside the page, so an open
 	// composer reloads it.
 	newChatDraftRevision: number;
@@ -390,15 +385,15 @@ export type UiState = {
 	updateInstallPromptOpen: boolean;
 	openUpdateInstallPrompt: () => void;
 	closeUpdateInstallPrompt: () => void;
-	openGlobalSettings: (section?: GlobalSettingsSection, options?: { focusAgentId?: string; hostId?: string; harnessView?: "local" | "cloud"; startLogin?: boolean; loginAccountId?: string; showDiagnostics?: HarnessDiagnosticsRequest; preserveProject?: boolean; focusSetting?: string }) => void;
+	openGlobalSettings: (section?: GlobalSettingsSection, options?: { focusAgentId?: string; harnessView?: "local" | "cloud"; startLogin?: boolean; loginAccountId?: string; showDiagnostics?: HarnessDiagnosticsRequest; preserveProject?: boolean; focusSetting?: string }) => void;
 	/** `options` as a string is the owning daemon's host ID (remote projects). */
-	openProjectSettings: (projectId: string, options?: string | { section?: ProjectSettingsSection; cloudOrgId?: string; hostId?: string }) => void;
+	openProjectSettings: (projectId: string, options?: { section?: ProjectSettingsSection; cloudOrgId?: string }) => void;
 	closeSettings: () => void;
 	loginReturn: LoginReturn | null;
 	/** Remember a chat whose agent refused its login while that login is fixed. */
 	startLoginReturn: (intent: Omit<LoginReturn, "loggedInAt" | "settled" | "turnId">) => void;
 	/** A login took: return to the waiting chat, if it is that chat's agent, host and account. */
-	completeLoginReturn: (agentId: string, hostId?: string, accountId?: string) => void;
+	completeLoginReturn: (agentId: string, accountId?: string) => void;
 	/**
 	 * The account the waiting chat's session runs on, once read; only its login
 	 * counts. None (no account of its own, or the read failed) lets any login count.
@@ -446,19 +441,19 @@ export type UiState = {
 	setFileDisplayMode: (sessionId: string, path: string, mode: FileDisplayMode, requestKey: number) => void;
 	setCommandPaletteOpen: (open: boolean) => void;
 	setNewChatSending: (sending: boolean) => void;
-	setProjectRestarting: (projectId: string, restarting: boolean, hostId?: string) => void;
-	setProjectProvisioning: (projectId: string, provisioning: boolean, hostId?: string) => void;
+	setProjectRestarting: (projectId: string, restarting: boolean) => void;
+	setProjectProvisioning: (projectId: string, provisioning: boolean) => void;
 	setAutoStartOrchestrator: (projectId: string, autoStart: boolean) => void;
 	setProjectCreationPending: (pending: boolean) => void;
 	setOrchestratorReplacementError: (projectId: string, failure: OrchestratorReplacementFailure | null) => void;
-	setOrchestratorStartupError: (projectId: string, message: string | null, hostId?: string) => void;
+	setOrchestratorStartupError: (projectId: string, message: string | null) => void;
 	showGlobalToast: (title: string, body?: string, style?: GlobalToast["tone"] | GlobalToast["placement"] | GlobalToastOptions) => void;
 	dismissGlobalToast: (nonce: number) => void;
 	clearGlobalToast: () => void;
-	requestNewTask: (projectId: string, hostId?: string, options?: { report?: boolean }) => void;
+	requestNewTask: (projectId: string, options?: { report?: boolean }) => void;
 	openArchive: (request: Omit<ArchiveModalRequest, "nonce">) => void;
 	closeArchive: () => void;
-	requestWorkspaceFileOpen: (sessionId: string, path: string, hostId?: string, source?: "artifact", line?: number) => void;
+	requestWorkspaceFileOpen: (sessionId: string, path: string, source?: "artifact", line?: number) => void;
 	clearWorkspaceFileOpenRequest: (nonce: number) => void;
 	requestChatMessageFocus: (sessionId: string, messageId: string, text: string, reviewId?: string) => void;
 	clearChatMessageFocusRequest: (nonce: number) => void;
@@ -795,7 +790,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 			scope: "global",
 			section,
 			...(options?.focusAgentId ? { focusAgentId: options.focusAgentId } : {}),
-			...(options?.hostId && options.hostId !== "local" ? { hostId: options.hostId } : {}),
 			...(options?.harnessView ? { harnessView: options.harnessView } : {}),
 			...(options?.startLogin && options.focusAgentId ? { startLogin: true } : {}),
 			...(options?.showDiagnostics && options.focusAgentId ? { showDiagnostics: options.showDiagnostics } : {}),
@@ -808,15 +802,13 @@ export const useUiStore = create<UiState>((set, get) => ({
 		},
 	})),
 	openProjectSettings: (projectId, options) => {
-		const hostId = typeof options === "string" ? options : options?.hostId;
 		set({
 			accountLogin: null,
 			settingsModal: {
 				scope: "project",
 				projectId,
-				...(hostId && hostId !== "local" ? { hostId } : {}),
-				...(typeof options === "object" && options.section ? { section: options.section } : {}),
-				...(typeof options === "object" && options.cloudOrgId !== undefined ? { cloudOrgId: options.cloudOrgId } : {}),
+				...(options?.section ? { section: options.section } : {}),
+				...(options?.cloudOrgId !== undefined ? { cloudOrgId: options.cloudOrgId } : {}),
 			},
 		});
 	},
@@ -826,10 +818,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 	})),
 	loginReturn: null,
 	startLoginReturn: (intent) => set({ loginReturn: intent }),
-	completeLoginReturn: (agentId, hostId, accountId) => set((state) => {
+	completeLoginReturn: (agentId, accountId) => set((state) => {
 		const waiting = state.loginReturn;
 		if (!waiting || waiting.loggedInAt !== undefined || waiting.agentId !== agentId) return {};
-		if ((waiting.hostId ?? "local") !== (hostId ?? "local")) return {};
 		// Settings reports a login once: kept until the account is known, then matched.
 		if (waiting.accountPending) return { loginReturn: { ...waiting, heldLogin: accountId ? { accountId } : {} } };
 		if (waiting.accountId !== undefined && waiting.accountId !== accountId) return {};
@@ -1115,10 +1106,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 		}),
 	setCommandPaletteOpen: (isCommandPaletteOpen) => set({ isCommandPaletteOpen }),
 	setNewChatSending: (newChatSending) => set({ newChatSending }),
-	setProjectRestarting: (projectId, restarting, hostId) =>
+	setProjectRestarting: (projectId, restarting) =>
 		set((state) => {
 			const restartingProjectIds = new Set(state.restartingProjectIds);
-			const key = sessionUiKey(projectId, hostId);
+			const key = sessionUiKey(projectId);
 			if (restarting) {
 				restartingProjectIds.add(key);
 			} else {
@@ -1135,10 +1126,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 			else autoStartOrchestratorProjectIds.delete(projectId);
 			return { autoStartOrchestratorProjectIds };
 		}),
-	setProjectProvisioning: (projectId, provisioning, hostId) =>
+	setProjectProvisioning: (projectId, provisioning) =>
 		set((state) => {
 			const provisioningProjectIds = new Set(state.provisioningProjectIds);
-			const key = sessionUiKey(projectId, hostId);
+			const key = sessionUiKey(projectId);
 			if (provisioning) {
 				provisioningProjectIds.add(key);
 			} else {
@@ -1156,10 +1147,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 			}
 			return { orchestratorReplacementErrors };
 		}),
-	setOrchestratorStartupError: (projectId, message, hostId) =>
+	setOrchestratorStartupError: (projectId, message) =>
 		set((state) => {
 			const orchestratorStartupErrors = { ...state.orchestratorStartupErrors };
-			const key = sessionUiKey(projectId, hostId);
+			const key = sessionUiKey(projectId);
 			if (message) {
 				orchestratorStartupErrors[key] = message;
 			} else {
@@ -1188,11 +1179,11 @@ export const useUiStore = create<UiState>((set, get) => ({
 			globalToast: state.globalToast?.nonce === nonce ? null : state.globalToast,
 		})),
 	clearGlobalToast: () => set({ globalToast: null, globalToasts: [], globalToastSequence: 0 }),
-	requestNewTask: (projectId, hostId, options) => {
+	requestNewTask: (projectId, options) => {
 		// Central gate: every New Task entry point (buttons, sidebar menus,
 		// shortcuts) funnels through here, so a project whose orchestrator is
 		// still provisioning cannot start tasks before it exists.
-		if (get().provisioningProjectIds.has(sessionUiKey(projectId, hostId))) {
+		if (get().provisioningProjectIds.has(sessionUiKey(projectId))) {
 			get().showGlobalToast(
 				"Project is still being set up",
 				"The orchestrator is starting. Try again in a moment.",
@@ -1200,7 +1191,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 			);
 			return;
 		}
-		set((state) => ({ newTaskRequest: { projectId, hostId, report: options?.report, nonce: (state.newTaskRequest?.nonce ?? 0) + 1 } }));
+		set((state) => ({ newTaskRequest: { projectId, report: options?.report, nonce: (state.newTaskRequest?.nonce ?? 0) + 1 } }));
 	},
 	openArchive: (request) =>
 		set(() => {
@@ -1208,12 +1199,11 @@ export const useUiStore = create<UiState>((set, get) => ({
 			return { archiveModal: { ...request, nonce: archiveModalNonce } };
 		}),
 	closeArchive: () => set((state) => (state.archiveModal ? { archiveModal: null } : state)),
-	requestWorkspaceFileOpen: (sessionId, path, hostId, source, line) =>
+	requestWorkspaceFileOpen: (sessionId, path, source, line) =>
 		set((state) => ({
 			workspaceFileOpenRequest: {
 				sessionId,
 				path,
-				...(hostId ? { hostId } : {}),
 				...(source ? { source } : {}),
 				...(line ? { line } : {}),
 				nonce: (state.workspaceFileOpenRequest?.nonce ?? 0) + 1,

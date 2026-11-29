@@ -23,13 +23,13 @@ export function optimisticSessionKillsVersion(): number {
 	return optimisticKillVersion;
 }
 
-function sessionKey(sessionId: string, hostId?: string): string {
-	return refKey({ host: hostId ?? LOCAL_HOST, id: sessionId });
+function sessionKey(sessionId: string): string {
+	return refKey({ host: LOCAL_HOST, id: sessionId });
 }
 
-function markTerminated(sessionId: string, hostId?: string) {
+function markTerminated(sessionId: string) {
 	return (session: WorkspaceSession): WorkspaceSession =>
-		session.id === sessionId && session.hostId === hostId
+		session.id === sessionId
 			? {
 				...session,
 				isTerminated: true,
@@ -39,25 +39,24 @@ function markTerminated(sessionId: string, hostId?: string) {
 			: session;
 }
 
-export function trackOptimisticSessionKill(sessionId: string, hostId?: string): void {
-	const key = sessionKey(sessionId, hostId);
+export function trackOptimisticSessionKill(sessionId: string): void {
+	const key = sessionKey(sessionId);
 	if (optimisticKillIds.has(key)) return;
 	optimisticKillIds.add(key);
 	notifyOptimisticKillChange();
 }
 
-export function clearOptimisticSessionKill(sessionId: string, hostId?: string): void {
-	if (optimisticKillIds.delete(sessionKey(sessionId, hostId))) notifyOptimisticKillChange();
+export function clearOptimisticSessionKill(sessionId: string): void {
+	if (optimisticKillIds.delete(sessionKey(sessionId))) notifyOptimisticKillChange();
 }
 
 export function applyTerminatedSession(
 	workspaces: WorkspaceSummary[] | undefined,
 	sessionId: string,
-	hostId?: string,
 ): WorkspaceSummary[] | undefined {
 	return workspaces?.map((workspace) => ({
 		...workspace,
-		sessions: workspace.sessions.map(markTerminated(sessionId, hostId)),
+		sessions: workspace.sessions.map(markTerminated(sessionId)),
 	}));
 }
 
@@ -70,9 +69,9 @@ export function applyOptimisticSessionKills(
 	const next = workspaces.map((workspace) => {
 		let sessionsChanged = false;
 		const sessions = workspace.sessions.map((session) => {
-			if (!optimisticKillIds.has(sessionKey(session.id, session.hostId)) || session.isTerminated === true) return session;
+			if (!optimisticKillIds.has(sessionKey(session.id)) || session.isTerminated === true) return session;
 			sessionsChanged = true;
-			return markTerminated(session.id, session.hostId)(session);
+			return markTerminated(session.id)(session);
 		});
 		if (!sessionsChanged) return workspace;
 		changed = true;

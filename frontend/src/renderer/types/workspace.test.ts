@@ -135,7 +135,7 @@ describe("sessionIsActive", () => {
 describe("canArchiveWorkerSession", () => {
 	it("lets a live local, remote, or Cloud worker be archived from its own session", () => {
 		expect(canArchiveWorkerSession(sessionWith({ status: "working" }))).toBe(true);
-		expect(canArchiveWorkerSession(sessionWith({ status: "working", hostId: "host-1" }))).toBe(true);
+		expect(canArchiveWorkerSession(sessionWith({ status: "working" }))).toBe(true);
 		expect(canArchiveWorkerSession(sessionWith({ status: "working", cloud: { orgId: "org-1" } }))).toBe(true);
 	});
 

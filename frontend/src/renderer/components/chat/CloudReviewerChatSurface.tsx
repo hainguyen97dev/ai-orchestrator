@@ -21,7 +21,7 @@ export function CloudReviewerChatSurface({ session, reviewId, harness, hideHeade
 }) {
 	const { t } = useTranslation();
 	const conversation = useCloudReviewerConversation(session, reviewId, harness);
-	const openSessionLink = useSessionLinkNavigation(undefined, "cloud");
+	const openSessionLink = useSessionLinkNavigation("cloud");
 	const draftOwner = useMemo(() => ({ sessionId: sessionUiKey(`review:${reviewId}`), incarnation: reviewId }), [reviewId]);
 	const { snapshot } = conversation;
 	if (conversation.isLoading)

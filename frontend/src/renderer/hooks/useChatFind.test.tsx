@@ -8,7 +8,10 @@ import { aoBridge } from "../lib/bridge";
 import { ChatMarkdown } from "../components/chat/ChatMarkdown";
 
 const get = vi.hoisted(() => vi.fn());
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost: () => ({ GET: get }) }));
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: get }))()[key as never] }),
+}));
 vi.mock("./useConversation", () => ({
 	toSnapshot: (value: unknown) => value,
 	mergeConversationPages: (pages: ConversationSnapshot[]) => ({ ...pages[0], items: [...pages[1].items, ...pages[0].items] }),

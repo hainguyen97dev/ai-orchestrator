@@ -1,14 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { components } from "../../api/schema";
 import { renameReadStarted, resetOptimisticRenamesForTest } from "../hooks/optimistic-renames";
-import { applyOptimisticCloudSessionTitles, applyOptimisticSessionViewTitles } from "../hooks/optimistic-session-titles";
-import { cloudSessionsQueryKey, remoteSessionsQueryKey, remoteWorkspaceQueryKey } from "../hooks/useWorkspaceQuery";
+import { applyOptimisticCloudSessionTitles, applyOptimisticSessionTitles } from "../hooks/optimistic-session-titles";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useUiStore } from "../stores/ui-store";
 import type { WorkspaceSummary } from "../types/workspace";
 import type { CloudCpSession } from "./cloud-cp";
-
-type SessionView = components["schemas"]["ControllersSessionView"];
 
 const h = vi.hoisted(() => ({ renameSession: vi.fn(), renameCloudSession: vi.fn() }));
 vi.mock("./rename-session", () => ({ renameSession: h.renameSession, renameCloudSession: h.renameCloudSession }));
@@ -33,52 +30,45 @@ beforeEach(() => {
 	h.renameCloudSession.mockReset();
 });
 
-describe("renaming a session on a remote host", () => {
-	const target = { id: "s-1", hostId: "box", title: "Old" };
+describe("renaming a local session", () => {
+	const target = { id: "s-1", title: "Old" };
 	const workspaces = (title: string): WorkspaceSummary[] => [
-		{ id: "p-1", name: "repo", path: "/repo", hostId: "box", sessions: [{ ...target, workspaceId: "p-1", workspaceName: "repo", title }] } as unknown as WorkspaceSummary,
+		{ id: "p-1", name: "repo", path: "/repo", sessions: [{ ...target, workspaceId: "p-1", workspaceName: "repo", title }] } as unknown as WorkspaceSummary,
 	];
-	const views = [{ id: "s-1", projectId: "p-1", displayName: "Old", terminalTitle: "vim", isTerminated: false, updatedAt: "" }] as SessionView[];
-	const remoteClient = () => {
+	const localClient = () => {
 		const queryClient = new QueryClient();
-		queryClient.setQueryData(remoteWorkspaceQueryKey("box"), workspaces("Old"));
-		queryClient.setQueryData(remoteSessionsQueryKey("box"), views);
+		queryClient.setQueryData(workspaceQueryKey, workspaces("Old"));
 		return queryClient;
 	};
 	const shownIn = (queryClient: QueryClient) => ({
-		list: queryClient.getQueryData<WorkspaceSummary[]>(remoteWorkspaceQueryKey("box"))?.[0]?.sessions[0]?.title,
-		view: queryClient.getQueryData<typeof views>(remoteSessionsQueryKey("box"))?.[0],
+		list: queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey)?.[0]?.sessions[0]?.title,
 	});
 
-	it("writes the new name to the host's lists before the request returns", () => {
+	it("writes the new name to the lists before the request returns", () => {
 		h.renameSession.mockReturnValue(new Promise(() => {}));
-		const queryClient = remoteClient();
+		const queryClient = localClient();
 
 		void commitSessionRename(queryClient, target, "  New  ");
 
-		expect(h.renameSession).toHaveBeenCalledWith("s-1", "New", "box");
-		const shown = shownIn(queryClient);
-		expect(shown.list).toBe("New");
-		// A given name hides the program's title, as it does on the daemon.
-		expect(shown.view).toMatchObject({ displayName: "New" });
-		expect(shown.view?.terminalTitle).toBeUndefined();
+		expect(h.renameSession).toHaveBeenCalledWith("s-1", "New");
+		expect(shownIn(queryClient).list).toBe("New");
 	});
 
 	it("sends a newer name only after the older request answers, and keeps it", async () => {
 		const older = deferred<void>();
 		const newer = deferred<void>();
 		h.renameSession.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
-		const queryClient = remoteClient();
+		const queryClient = localClient();
 		vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
 
 		const first = commitSessionRename(queryClient, target, "First");
 		const second = commitSessionRename(queryClient, { ...target, title: "First" }, "Second");
-		// The host stores renames in arrival order, so the newer one waits.
+		// The daemon stores renames in arrival order, so the newer one waits.
 		expect(h.renameSession).toHaveBeenCalledTimes(1);
 		older.resolve();
 		await first;
 		await vi.waitFor(() => expect(h.renameSession).toHaveBeenCalledTimes(2));
-		expect(h.renameSession).toHaveBeenLastCalledWith("s-1", "Second", "box");
+		expect(h.renameSession).toHaveBeenLastCalledWith("s-1", "Second");
 		// The older answer does not bring its name back.
 		expect(shownIn(queryClient).list).toBe("Second");
 		newer.resolve();
@@ -89,7 +79,7 @@ describe("renaming a session on a remote host", () => {
 
 	it("still sends a newer name after an older request fails", async () => {
 		h.renameSession.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce(undefined);
-		const queryClient = remoteClient();
+		const queryClient = localClient();
 		vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
 
 		const first = commitSessionRename(queryClient, target, "First");
@@ -102,25 +92,22 @@ describe("renaming a session on a remote host", () => {
 		expect(useUiStore.getState().globalToasts).toHaveLength(0);
 	});
 
-	it("rolls a failure back to the program's title, not a given name made from it", async () => {
+	it("rolls a failure back to the title it showed", async () => {
 		h.renameSession.mockRejectedValue(new Error("boom"));
 		const queryClient = new QueryClient();
 		// The tab shows the program's title ("vim"); the given name is still "Old".
-		queryClient.setQueryData(remoteWorkspaceQueryKey("box"), workspaces("vim"));
-		queryClient.setQueryData(remoteSessionsQueryKey("box"), views);
+		queryClient.setQueryData(workspaceQueryKey, workspaces("vim"));
 		vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
 
 		await expect(commitSessionRename(queryClient, { ...target, title: "vim" }, "New")).resolves.toBe(false);
 
-		const shown = shownIn(queryClient);
-		expect(shown.list).toBe("vim");
-		expect(shown.view).toMatchObject({ displayName: "Old", terminalTitle: "vim" });
+		expect(shownIn(queryClient).list).toBe("vim");
 	});
 
-	it("shows its rename over a host read that began before the answer", async () => {
+	it("shows its rename over a read that began before the answer", async () => {
 		const answer = deferred<void>();
 		h.renameSession.mockReturnValue(answer.promise);
-		const queryClient = remoteClient();
+		const queryClient = localClient();
 		vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue();
 		const pending = commitSessionRename(queryClient, target, "New");
 		const staleRead = renameReadStarted();
@@ -128,10 +115,10 @@ describe("renaming a session on a remote host", () => {
 		await pending;
 		const freshRead = renameReadStarted();
 
-		expect(applyOptimisticSessionViewTitles(views, "box", staleRead)[0]).toMatchObject({ displayName: "New", terminalTitle: undefined });
-		// The same id on another host, or a read begun after the answer, is left alone.
-		expect(applyOptimisticSessionViewTitles(views, "other", staleRead)).toBe(views);
-		expect(applyOptimisticSessionViewTitles(views, "box", freshRead)).toBe(views);
+		expect(applyOptimisticSessionTitles(workspaces("Old"), staleRead)[0]?.sessions[0]?.title).toBe("New");
+		// A read begun after the answer is left alone.
+		const fresh = workspaces("New");
+		expect(applyOptimisticSessionTitles(fresh, freshRead)).toBe(fresh);
 	});
 });
 

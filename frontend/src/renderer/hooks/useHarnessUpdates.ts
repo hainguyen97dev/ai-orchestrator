@@ -5,8 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { appI18n } from "../i18n";
 import { AGENT_OPTIONS, agentLabel, type AgentId } from "../lib/agent-options";
-import { apiErrorCode, apiErrorDetails, apiErrorMessage } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorCode, apiErrorDetails, apiErrorMessage, apiClient } from "../lib/api-client";
 import { LOCAL_HOST } from "../lib/session-keys";
 import type { AgentAuthPlan } from "./useAgentAuth";
 import type { AgentReadiness } from "./useAgentReadinessQuery";
@@ -16,32 +15,32 @@ export type UpdateWhileRunningLevel = components["schemas"]["AgentUpdateInUse"][
 export type InstallJob = components["schemas"]["InstallJob"];
 export const installerQueryKey = ["agent-installers"] as const;
 export const installJobsQueryKey = ["agent-install-jobs"] as const;
-export const installerQueryKeyForHost = (hostId?: string) => hostId ? [...installerQueryKey, hostId] as const : installerQueryKey;
-export const installJobsQueryKeyForHost = (hostId?: string) => hostId ? [...installJobsQueryKey, hostId] as const : installJobsQueryKey;
-export const updateAdvisoryQueryKey = (agentId: AgentId, hostId?: string) => ["agent-update-advisory", hostId ?? LOCAL_HOST, agentId] as const;
+export const installerQueryKeyForHost = () => installerQueryKey;
+export const installJobsQueryKeyForHost = () => installJobsQueryKey;
+export const updateAdvisoryQueryKey = (agentId: AgentId) => ["agent-update-advisory", LOCAL_HOST, agentId] as const;
 const INSTALL_JOB_POLL_MS = 1_000;
 
-export async function fetchInstallers(hostId?: string): Promise<components["schemas"]["AgentInstallPlan"][]> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/agents/installers");
+export async function fetchInstallers(): Promise<components["schemas"]["AgentInstallPlan"][]> {
+	const { data, error } = await apiClient.GET("/api/v1/agents/installers");
 	if (error || !data) throw apiErrorException(error, appI18n.t("settings.harness.loadFailed"));
 	return data.agents;
 }
 
-export async function fetchInstallJobs(hostId?: string): Promise<InstallJob[]> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/agents/install-jobs");
+export async function fetchInstallJobs(): Promise<InstallJob[]> {
+	const { data, error } = await apiClient.GET("/api/v1/agents/install-jobs");
 	if (error || !data) throw apiErrorException(error, appI18n.t("settings.harness.loadFailed"));
 	return data.jobs;
 }
 
-export function installersQueryOptions(hostId?: string) {
-	return queryOptions({ queryKey: installerQueryKeyForHost(hostId), queryFn: () => fetchInstallers(hostId), staleTime: 60_000 });
+export function installersQueryOptions() {
+	return queryOptions({ queryKey: installerQueryKeyForHost(), queryFn: () => fetchInstallers(), staleTime: 60_000 });
 }
 
 /** One jobs query per host, shared by the notice and the Harness page; it polls only while a job runs. */
-export function installJobsQueryOptions(hostId?: string) {
+export function installJobsQueryOptions() {
 	return queryOptions({
-		queryKey: installJobsQueryKeyForHost(hostId),
-		queryFn: () => fetchInstallJobs(hostId),
+		queryKey: installJobsQueryKeyForHost(),
+		queryFn: () => fetchInstallJobs(),
 		retry: false,
 		refetchInterval: (query) => query.state.data?.some(isActiveInstallJob) ? INSTALL_JOB_POLL_MS : false,
 	});
@@ -60,8 +59,8 @@ export function isWaitingForIdleJob(job?: Pick<InstallJob, "status">): boolean {
 export const IDLE_WAIT_DETAIL_MS = 5 * 60_000;
 
 /** Cancels an update still waiting for idle sessions; sessions are left untouched. */
-export async function cancelHarnessUpdate(agentId: AgentId, hostId?: string): Promise<InstallJob> {
-	const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/agents/{agent}/install/cancel", { params: { path: { agent: agentId } } });
+export async function cancelHarnessUpdate(agentId: AgentId): Promise<InstallJob> {
+	const { data, error } = await apiClient.POST("/api/v1/agents/{agent}/install/cancel", { params: { path: { agent: agentId } } });
 	if (error || !data) throw apiErrorException(error, appI18n.t("settings.harness.cancelUpdateFailed"));
 	return data;
 }
@@ -98,11 +97,11 @@ export function updateAdvisoryRefreshInterval(hasError = false): number {
 	return hasError ? 5 * 60_000 : 15 * 60_000;
 }
 
-export function useHarnessUpdates(installed: ReadonlySet<AgentId>, hostId?: string, enabled = true) {
+export function useHarnessUpdates(installed: ReadonlySet<AgentId>, enabled = true) {
 	const queryClient = useQueryClient();
 	const queries = useQueries({ queries: AGENT_OPTIONS.map((agentId) => queryOptions({
-		queryKey: updateAdvisoryQueryKey(agentId, hostId),
-		queryFn: async () => syncInstallerMethods(queryClient, await fetchUpdateAdvisory(agentId, hostId), hostId),
+		queryKey: updateAdvisoryQueryKey(agentId),
+		queryFn: async () => syncInstallerMethods(queryClient, await fetchUpdateAdvisory(agentId)),
 		enabled: enabled && installed.has(agentId),
 		staleTime: (query) => updateAdvisoryRefreshInterval(query.state.status === "error"),
 		refetchInterval: (query) => updateAdvisoryRefreshInterval(query.state.status === "error"),
@@ -119,17 +118,17 @@ export function useHarnessUpdates(installed: ReadonlySet<AgentId>, hostId?: stri
  * methods). Reload the methods then, so Update doesn't depend on which
  * request finished first.
  */
-function syncInstallerMethods(queryClient: QueryClient, advisory: AgentUpdateAdvisory, hostId?: string): AgentUpdateAdvisory {
+function syncInstallerMethods(queryClient: QueryClient, advisory: AgentUpdateAdvisory): AgentUpdateAdvisory {
 	const methodId = maintenanceMethodId(advisory);
 	if (!methodId || !hasConfirmedHarnessUpdate(advisory)) return advisory;
-	const plans = queryClient.getQueryData<components["schemas"]["AgentInstallPlan"][]>(installerQueryKeyForHost(hostId));
+	const plans = queryClient.getQueryData<components["schemas"]["AgentInstallPlan"][]>(installerQueryKeyForHost());
 	const method = plans?.find((plan) => plan.agentId === advisory.agentId)?.methods.find((candidate) => candidate.id === methodId);
-	if (!method?.available || !method.updateAvailable) void queryClient.invalidateQueries({ queryKey: installerQueryKeyForHost(hostId), exact: true });
+	if (!method?.available || !method.updateAvailable) void queryClient.invalidateQueries({ queryKey: installerQueryKeyForHost(), exact: true });
 	return advisory;
 }
 
-export async function fetchUpdateAdvisory(agentId: AgentId, hostId?: string, refresh = false): Promise<AgentUpdateAdvisory> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/agents/{agent}/update-advisory", { params: { path: { agent: agentId }, ...(refresh ? { query: { refresh: true } } : {}) } });
+export async function fetchUpdateAdvisory(agentId: AgentId, refresh = false): Promise<AgentUpdateAdvisory> {
+	const { data, error } = await apiClient.GET("/api/v1/agents/{agent}/update-advisory", { params: { path: { agent: agentId }, ...(refresh ? { query: { refresh: true } } : {}) } });
 	if (error || !data) throw apiErrorException(error, appI18n.t("settings.harness.updateCheckUnavailable"));
 	return data;
 }
@@ -186,7 +185,7 @@ export function harnessInUseFromError(error: unknown): HarnessInUse | undefined 
  * card was last checked is the update they asked for, not a reason to stop.
  * The started job lands in the shared jobs query.
  */
-export function useStartHarnessUpdate(hostId?: string) {
+export function useStartHarnessUpdate() {
 	const queryClient = useQueryClient();
 	const { t } = useTranslation();
 	return useCallback(async ({ agentId, methodId, canStart }: {
@@ -196,26 +195,26 @@ export function useStartHarnessUpdate(hostId?: string) {
 		canStart?: () => boolean;
 	}): Promise<HarnessUpdateStart> => {
 		try {
-			const key = updateAdvisoryQueryKey(agentId, hostId);
+			const key = updateAdvisoryQueryKey(agentId);
 			await queryClient.cancelQueries({ queryKey: key });
-			const fresh = syncInstallerMethods(queryClient, await fetchUpdateAdvisory(agentId, hostId, true), hostId);
+			const fresh = syncInstallerMethods(queryClient, await fetchUpdateAdvisory(agentId, true));
 			queryClient.setQueryData(key, fresh);
 			// No longer behind: the refreshed advisory already shows why.
 			if (!hasConfirmedHarnessUpdate(fresh) || canStart?.() === false) return {};
 			if (maintenanceMethodId(fresh) !== methodId) return { error: t("settings.harness.updateMethodChanged", { agent: agentLabel(agentId) }) };
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/agents/{agent}/install", {
+			const { data, error } = await apiClient.POST("/api/v1/agents/{agent}/install", {
 				params: { path: { agent: agentId } },
 				body: { method: methodId, operation: "update", expectedVersion: fresh.latestVersion },
 			});
 			const inUse = harnessInUseFromError(error);
 			if (inUse) return { inUse };
 			if (error || !data) return { error: apiErrorMessage(error, t("settings.harness.updateFailed")), advisory: fresh };
-			queryClient.setQueryData<InstallJob[]>(installJobsQueryKeyForHost(hostId), (current) => upsertInstallJob(current, data));
+			queryClient.setQueryData<InstallJob[]>(installJobsQueryKeyForHost(), (current) => upsertInstallJob(current, data));
 			return { job: data, advisory: fresh };
 		} catch (error) {
 			return { error: error instanceof Error ? error.message : t("settings.harness.updateFailed") };
 		}
-	}, [hostId, queryClient, t]);
+	}, [queryClient, t]);
 }
 
 export function maintenanceMethodId(advisory?: AgentUpdateAdvisory): string {
@@ -228,6 +227,7 @@ export function versionLabel(version: string): string {
 	return !/^\d{4}[.-]\d{2}[.-]\d{2}/.test(version) && /^\d+\.\d+\.\d+(?:[-+].*)?$/.test(version) ? `v${version}` : version;
 }
 
-export function harnessUpdateNoticeKey(agentId: AgentId, latestVersion: string, hostId = LOCAL_HOST): string {
-	return JSON.stringify([hostId, agentId, latestVersion]);
+/** `scope` names where the harness runs (this computer, or AO Cloud); the dismissal stays stored under it. */
+export function harnessUpdateNoticeKey(agentId: AgentId, latestVersion: string, scope: string = LOCAL_HOST): string {
+	return JSON.stringify([scope, agentId, latestVersion]);
 }

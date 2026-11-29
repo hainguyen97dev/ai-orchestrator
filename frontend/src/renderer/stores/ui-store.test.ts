@@ -440,28 +440,13 @@ describe("project UI state across hosts", () => {
 		});
 	});
 
-	it("keeps equal project IDs on two hosts and local separate", () => {
+	it("blocks a new task only for the project still provisioning", () => {
 		const state = useUiStore.getState();
-		state.setProjectRestarting("project", true, "host-a");
-		state.setProjectProvisioning("project", true, "host-a");
-		state.setOrchestratorStartupError("project", "Host A failed", "host-a");
-		state.setOrchestratorStartupError("project", "Host B failed", "host-b");
-
-		expect(useUiStore.getState().restartingProjectIds.has(sessionUiKey("project", "host-a"))).toBe(true);
-		expect(useUiStore.getState().restartingProjectIds.has(sessionUiKey("project", "host-b"))).toBe(false);
-		expect(useUiStore.getState().restartingProjectIds.has("project")).toBe(false);
-		expect(useUiStore.getState().orchestratorStartupErrors[sessionUiKey("project", "host-b")]).toBe("Host B failed");
-		state.setOrchestratorStartupError("project", null, "host-a");
-		expect(useUiStore.getState().orchestratorStartupErrors[sessionUiKey("project", "host-b")]).toBe("Host B failed");
-	});
-
-	it("blocks a new task only for the project still provisioning on its host", () => {
-		const state = useUiStore.getState();
-		state.setProjectProvisioning("project", true, "host-a");
-		state.requestNewTask("project", "host-a");
+		state.setProjectProvisioning("project", true);
+		state.requestNewTask("project");
 		expect(useUiStore.getState().newTaskRequest).toBeNull();
-		state.requestNewTask("project", "host-b");
-		expect(useUiStore.getState().newTaskRequest).toMatchObject({ projectId: "project", hostId: "host-b" });
+		state.requestNewTask("other-project");
+		expect(useUiStore.getState().newTaskRequest).toMatchObject({ projectId: "other-project" });
 	});
 });
 
@@ -521,20 +506,19 @@ describe("workspace file open requests", () => {
 	});
 
 	it("increments its nonce even when the same file is requested twice", () => {
-		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx", "host-a");
+		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx");
 		const first = useUiStore.getState().workspaceFileOpenRequest;
-		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx", "host-a");
+		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx");
 		const second = useUiStore.getState().workspaceFileOpenRequest;
 
-		expect(first).toMatchObject({ sessionId: "session-1", hostId: "host-a", path: "src/App.tsx" });
+		expect(first).toMatchObject({ sessionId: "session-1", path: "src/App.tsx" });
 		expect(second?.nonce).toBe((first?.nonce ?? 0) + 1);
 	});
 
 	it("stores the artifact source only when one is given", () => {
-		useUiStore.getState().requestWorkspaceFileOpen("session-1", "out/report.md", "host-a", "artifact");
+		useUiStore.getState().requestWorkspaceFileOpen("session-1", "out/report.md", "artifact");
 		expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({
 			sessionId: "session-1",
-			hostId: "host-a",
 			path: "out/report.md",
 			source: "artifact",
 		});
@@ -557,7 +541,7 @@ describe("workspace file open requests", () => {
 
 describe("palette search requests", () => {
 	it("carries a line with a file open request", () => {
-		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx", undefined, undefined, 42);
+		useUiStore.getState().requestWorkspaceFileOpen("session-1", "src/App.tsx", undefined, 42);
 		expect(useUiStore.getState().workspaceFileOpenRequest).toMatchObject({ sessionId: "session-1", path: "src/App.tsx", line: 42 });
 	});
 

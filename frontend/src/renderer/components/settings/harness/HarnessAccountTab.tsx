@@ -6,7 +6,6 @@ import { advisoryInUse, isWaitingForIdleJob, versionLabel, type HarnessInUse, ty
 import { IdleUpdateStatus } from "./HarnessSessionsDialog";
 import type { TerminalSessionState } from "../../../hooks/useTerminalSession";
 import { aoBridge } from "../../../lib/bridge";
-import { labelForHost } from "../../../lib/local-daemon-client";
 import { MiddleTruncatedText } from "../../MiddleTruncatedText";
 import { Button } from "../../ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui/tooltip";
@@ -20,9 +19,8 @@ import { HarnessDetailGroup, HarnessDetailRow, HarnessStatusDot, HarnessTimestam
 
 /** Install, update and login each own one row. While a job or login runs,
 	* the row that started it shows progress instead. */
-export function HarnessAccountTab({ details, hostId, cloud, authWorkflowActive, signedIn, loginPanel, savedKeys, copied, diagnosticsExpanded, onToggleDiagnostics, onCopyDiagnostics, onInstall, onSelectMethod, onCopyCommand, onUpdate, onCloudUpdate, onCloudReset, onLogin, onLogout, onVerify, onCloseAuth, onRetryAuth, onTerminalState, onViewSessions }: {
+export function HarnessAccountTab({ details, cloud, authWorkflowActive, signedIn, loginPanel, savedKeys, copied, diagnosticsExpanded, onToggleDiagnostics, onCopyDiagnostics, onInstall, onSelectMethod, onCopyCommand, onUpdate, onCloudUpdate, onCloudReset, onLogin, onLogout, onVerify, onCloseAuth, onRetryAuth, onTerminalState, onViewSessions }: {
 	details: HarnessDetails;
-	hostId?: string;
 	/** AO Cloud's side of this harness, when AO Cloud runs it: a second line of the installation row. */
 	cloud?: HarnessCloudState;
 	/** A login or logout terminal is open for any harness. */
@@ -114,7 +112,7 @@ export function HarnessAccountTab({ details, hostId, cloud, authWorkflowActive, 
 		) : cloudUpdate ? <Tooltip>
 			<TooltipTrigger asChild>{updateButton}</TooltipTrigger>
 			<TooltipContent>{!localUpdate ? t("settings.harness.cloud.updatesCloud")
-				: hostId ? t("settings.harness.cloud.updatesBoth", { host: labelForHost(hostId) ?? hostId }) : t("settings.harness.cloud.updatesBothLocal")}</TooltipContent>
+				: t("settings.harness.cloud.updatesBothLocal")}</TooltipContent>
 		</Tooltip>
 		: localUpdate ? updateButton
 		: details.showUpdate && !details.needsLogin && plan?.documentationUrl ? <Button type="button" data-harness-primary-action="" size="default" variant="secondary" className="min-w-20" onClick={() => void aoBridge.app.openExternal(plan.documentationUrl)}>{t("settings.harness.manualUpdate")}</Button>
@@ -149,7 +147,7 @@ export function HarnessAccountTab({ details, hostId, cloud, authWorkflowActive, 
 				<span className="text-xs text-settings-label"><HarnessTimestamp value={details.updatedAt} /></span>
 			</HarnessDetailRow> : null}
 		</HarnessDetailGroup>
-		{job && isWaitingForIdleJob(job) ? <div className="-mt-3"><IdleUpdateStatus agentId={details.agentId} job={job} hostId={hostId} onViewSessions={(waiting) => onViewSessions?.(waiting)} /></div> : null}
+		{job && isWaitingForIdleJob(job) ? <div className="-mt-3"><IdleUpdateStatus agentId={details.agentId} job={job} onViewSessions={(waiting) => onViewSessions?.(waiting)} /></div> : null}
 		{isInstalled && details.showUpdate && !details.canUpdate ? <p className="-mt-3 text-xs text-settings-muted">{details.updateReason}</p> : null}
 		{isInstalled && details.updateUnknown && !details.advisoryQuery?.isPending && !details.manualOnly ? <p className="-mt-3 text-xs text-settings-muted">{t("settings.harness.updateCheckUnavailable")}</p> : null}
 		{/* A harness with no installable method explains how it is maintained instead. */}
@@ -169,7 +167,7 @@ export function HarnessAccountTab({ details, hostId, cloud, authWorkflowActive, 
 			{loginPanel}
 		</HarnessDetailGroup> : null}
 		{savedKeys}
-		{accountProvider ? <AgentAccountsPanel provider={accountProvider} hostId={hostId} loginMethods={authPlan?.methods} cliLogin={{
+		{accountProvider ? <AgentAccountsPanel provider={accountProvider} loginMethods={authPlan?.methods} cliLogin={{
 			disabled: authBusy || authWorkflowActive || details.busy || !authPlan?.available || authPlan.action === "instructions",
 			canLogout: Boolean(authPlan?.logoutCommand),
 			onSignIn: onLogin,
@@ -180,7 +178,6 @@ export function HarnessAccountTab({ details, hostId, cloud, authWorkflowActive, 
 		{authPlan?.action === "instructions" && authPlan.documentationUrl ? <div><Button type="button" size="sm" variant="secondary" onClick={() => void aoBridge.app.openExternal(authPlan.documentationUrl)}><BookOpen aria-hidden="true" />{t("settings.harness.instructions")}</Button></div> : null}
 		{rowAuthWorkflow ? <HarnessAuthTerminalPanel
 			workflow={rowAuthWorkflow}
-			hostId={hostId}
 			onClose={onCloseAuth}
 			onRetry={onRetryAuth}
 			onTerminalState={onTerminalState}

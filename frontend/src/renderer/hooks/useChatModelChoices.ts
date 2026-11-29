@@ -19,7 +19,6 @@ export function useChatModelChoices(
 	controllerModels: ChatModel[],
 	options: ChatConfigOption[] | undefined,
 	currentModel: string | undefined,
-	hostId?: string,
 	liveModelsLoaded = true,
 	runsOnDevice = true,
 ) {
@@ -36,7 +35,7 @@ export function useChatModelChoices(
 	// Other agents show their saved catalog until the live list arrives, then the
 	// live list, which reflects this account's entitlements, replaces it.
 	const showSavedCatalog = (isClaude && !ownList) || (!liveModelsLoaded && !providerModelOption);
-	const savedCatalog = useQuery({ ...agentModelsQueryOptions(harness ?? "", "", hostId), enabled: Boolean(harness) && showSavedCatalog }).data;
+	const savedCatalog = useQuery({ ...agentModelsQueryOptions(harness ?? "", ""), enabled: Boolean(harness) && showSavedCatalog }).data;
 	const catalogModels = useMemo(() => {
 		// A catalog response may omit models (an older daemon or a mock); treat that
 		// like an empty catalog rather than reading through it.
@@ -74,7 +73,6 @@ export function useChatModelChoices(
 	);
 	const currentModels = [currentModel, providerModelOption?.currentValue];
 	const { models } = useOfferedModels(harness, catalogModels, {
-		hostId,
 		keep: [...currentModels, ...currentModels.map((id) => id ? resolveClaudeChoice?.(id)?.id : undefined)],
 	});
 	// Claude's choices are family aliases ("sonnet"); Settings names catalog ids.
@@ -82,7 +80,7 @@ export function useChatModelChoices(
 		() => resolveClaudeChoice && ((choice: { id: string; name?: string }) => resolveClaudeChoice(choice.id, choice.name)?.id ?? choice.id),
 		[resolveClaudeChoice],
 	);
-	const { models: offeredProviderModels } = useOfferedModels(harness, providerModelChoices, { hostId, keep: [providerModelOption?.currentValue], modelID: claudeChoiceID });
+	const { models: offeredProviderModels } = useOfferedModels(harness, providerModelChoices, { keep: [providerModelOption?.currentValue], modelID: claudeChoiceID });
 	const configOptions = useMemo(() => {
 		if (!providerModelOption) return options;
 		const offered = new Set(offeredProviderModels.map((choice) => choice.id));

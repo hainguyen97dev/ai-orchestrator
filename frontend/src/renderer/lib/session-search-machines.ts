@@ -59,7 +59,6 @@ export type MachineSearchOutcome =
 /** One machine's answer, or the reason there is none. */
 export type MachineSearchAnswer = {
 	/** LOCAL_HOST for this machine. */
-	hostId: HostId;
 	label: string;
 	outcome: MachineSearchOutcome;
 	results: readonly SessionSearchResult[];
@@ -71,7 +70,6 @@ export type MachineSearchAnswer = {
 /** A result as the desktop shows it: stamped with the machine it is on. */
 export type MachineSearchResult = SessionSearchResult & {
 	/** The remote machine the session is on; absent for this machine. */
-	hostId?: HostId;
 	/** That machine's name, shown on the row. */
 	machineLabel?: string;
 };
@@ -84,8 +82,8 @@ export function mergeNewestFirst(local: { sort?: string } | undefined): boolean 
 	return local?.sort === "recent";
 }
 
-function machineOf(result: MachineSearchResult): HostId {
-	return result.hostId ?? LOCAL_HOST;
+function machineOf(_result: MachineSearchResult): HostId {
+	return LOCAL_HOST;
 }
 
 /** One row per session per machine: the same session id can exist on two machines. */
@@ -123,9 +121,7 @@ export function orderMachineSearchResults(
 ): MachineSearchResult[] {
 	const answered = answers.filter((answer) => answer.results.length > 0);
 	const lists = answered.map((answer) =>
-		answer.results.map((result): MachineSearchResult =>
-			answer.hostId === LOCAL_HOST ? { ...result } : { ...result, hostId: answer.hostId, machineLabel: answer.label },
-		),
+		answer.results.map((result): MachineSearchResult => ({ ...result })),
 	);
 	if (newestFirst) {
 		// Stable: on equal times a machine earlier in the list stays first.

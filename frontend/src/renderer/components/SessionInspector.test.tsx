@@ -114,11 +114,6 @@ vi.mock("../hooks/useCloudCp", async (importOriginal) => {
   };
 });
 
-vi.mock("../lib/local-daemon-client", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../lib/local-daemon-client")>(),
-  clientForSessionHost: () => ({ GET: getMock, POST: postMock, PATCH: patchMock, PUT: putMock }),
-  clientForHost: () => ({ GET: getMock, POST: postMock, PATCH: patchMock, PUT: putMock }),
-}));
 
 const pr = (
   n: number,
@@ -421,7 +416,7 @@ describe("SessionInspector tabs", () => {
   });
 
   it("gives a remote orchestrator the same tabs with its host's account", () => {
-    renderWithQuery(<SessionInspector orchestrator hostId="box-a" session={session([], { kind: "orchestrator", hostId: "box-a" })} />);
+    renderWithQuery(<SessionInspector orchestrator session={session([], { kind: "orchestrator" })} />);
     expect(screen.getByRole("tab", { name: "Summary" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Browser" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Files" })).not.toBeInTheDocument();
@@ -448,13 +443,6 @@ describe("SessionInspector tabs", () => {
       useUiStore.getState().openTaskTab(sessionUiKey("sess-1"), devServer);
       renderWithQuery(<SessionInspector isInspectorVisible orchestrator session={session([], { kind: "orchestrator", mode: "chat" })} view="task" />);
       expect(await screen.findByRole("tab", { name: "Background tasks" })).toHaveAttribute("aria-selected", "true");
-    });
-
-    it("never polls this daemon for a session on another host", async () => {
-      respondWithTask();
-      renderWithQuery(<SessionInspector hostId="box-a" session={session([], { mode: "chat" })} />);
-      await screen.findByRole("tab", { name: "Summary" });
-      expect(getMock.mock.calls.some(([path]) => String(path).includes("/background-tasks"))).toBe(false);
     });
   });
 
@@ -3051,18 +3039,17 @@ describe("SessionInspector Activity section", () => {
 	});
 
   describe("Activity timeline (rendered directly while sidebar section is commented out)", () => {
-  function ActivityTimelineSection({ hostId, session: target }: { hostId?: string; session: WorkspaceSession }) {
+  function ActivityTimelineSection({ session: target }: { session: WorkspaceSession }) {
     const query = useSessionScmSummary(
       target.id,
       true,
       target.cloud?.orgId,
       target.cloud ? target.autoInjectCI === true : false,
-      hostId,
     );
     const prSummaries = sessionPRDisplaySummaries(target, query.data?.prs);
     return (
       <InspectorSection title="Activity">
-        <ActivityTimeline hostId={hostId} prs={prSummaries} session={target} />
+        <ActivityTimeline prs={prSummaries} session={target} />
       </InspectorSection>
     );
   }

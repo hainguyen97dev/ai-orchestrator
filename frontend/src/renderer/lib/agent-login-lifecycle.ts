@@ -14,10 +14,10 @@ let snapshot: ReadonlySet<string> = new Set();
 const RETRY_FIRST_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 
-export const agentLoginKey = (agentId: string, hostId?: string) => JSON.stringify([hostId || LOCAL_HOST, agentId]);
+export const agentLoginKey = (agentId: string) => JSON.stringify([LOCAL_HOST, agentId]);
 export const pendingAgentLogins = () => snapshot;
-export const isAgentLoginPending = (agentId: string, hostId?: string) => {
-	const key = agentLoginKey(agentId, hostId);
+export const isAgentLoginPending = (agentId: string) => {
+	const key = agentLoginKey(agentId);
 	return tasks.has(key) || unsettled.has(key);
 };
 export function subscribeAgentLogins(listener: () => void) {
@@ -53,18 +53,18 @@ async function settleDisposals(key: string) {
 	publish();
 }
 
-function scheduleRetry(agentId: string, hostId: string | undefined, delay = RETRY_FIRST_MS) {
-	const key = agentLoginKey(agentId, hostId);
+function scheduleRetry(agentId: string, delay = RETRY_FIRST_MS) {
+	const key = agentLoginKey(agentId);
 	if (retries.has(key) || !unsettled.has(key)) return;
 	retries.set(key, setTimeout(() => {
 		retries.delete(key);
-		void runAgentLoginTask(agentId, hostId, async () => undefined)
-			.catch(() => scheduleRetry(agentId, hostId, Math.min(delay * 2, RETRY_MAX_MS)));
+		void runAgentLoginTask(agentId, async () => undefined)
+			.catch(() => scheduleRetry(agentId, Math.min(delay * 2, RETRY_MAX_MS)));
 	}, delay));
 }
 
-export function runAgentLoginTask<T>(agentId: string, hostId: string | undefined, task: () => Promise<T>): Promise<T> {
-	const key = agentLoginKey(agentId, hostId);
+export function runAgentLoginTask<T>(agentId: string, task: () => Promise<T>): Promise<T> {
+	const key = agentLoginKey(agentId);
 	const previous = tasks.get(key);
 	const run = async () => {
 		await settleDisposals(key);
@@ -83,17 +83,17 @@ export function runAgentLoginTask<T>(agentId: string, hostId: string | undefined
 
 // retainAgentLoginDisposal records a disposal that already failed inside a
 // login task. It is retried, and the harness stays pending until it succeeds.
-export function retainAgentLoginDisposal(agentId: string, hostId: string | undefined, dispose: () => Promise<unknown>) {
-	retain(agentLoginKey(agentId, hostId), dispose);
-	scheduleRetry(agentId, hostId);
+export function retainAgentLoginDisposal(agentId: string, dispose: () => Promise<unknown>) {
+	retain(agentLoginKey(agentId), dispose);
+	scheduleRetry(agentId);
 }
 
 // disposeAgentLogin stops a login the caller no longer shows. A failed attempt
 // is retained and retried instead of releasing the harness.
-export function disposeAgentLogin(agentId: string, hostId: string | undefined, dispose: () => Promise<unknown>): Promise<void> {
-	retain(agentLoginKey(agentId, hostId), dispose);
-	return runAgentLoginTask(agentId, hostId, async () => undefined).catch((err: unknown) => {
-		scheduleRetry(agentId, hostId);
+export function disposeAgentLogin(agentId: string, dispose: () => Promise<unknown>): Promise<void> {
+	retain(agentLoginKey(agentId), dispose);
+	return runAgentLoginTask(agentId, async () => undefined).catch((err: unknown) => {
+		scheduleRetry(agentId);
 		throw err;
 	});
 }

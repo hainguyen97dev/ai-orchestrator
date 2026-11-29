@@ -579,16 +579,6 @@ describe("artifact activity", () => {
 		expect(expanded.className).toContain("max-h-[calc(100svh-8rem)]");
 	});
 
-	it("shows the remote-host note instead of a frame", () => {
-		render(
-			<ChatImageSourceProvider sessionId="proj-1" remoteHost>
-				<ActivityRow activity={artifactActivity} />
-			</ChatImageSourceProvider>,
-		);
-		expect(document.querySelector("iframe")).toBeNull();
-		expect(screen.getByText(/Q3 \(final\)\.html/)).toHaveTextContent("Q3 (final).html · Open this session on its host to see the page.");
-	});
-
 	it("heads the dialog with the artifact's name and has no Save as artifact", async () => {
 		const { dialog } = await expandArtifact();
 		expect(within(dialog).getByRole("heading", { name: "Q3 (final).html" })).toBeInTheDocument();

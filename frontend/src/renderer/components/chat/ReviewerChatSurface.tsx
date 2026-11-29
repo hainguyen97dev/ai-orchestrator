@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { AlertTriangle, Loader2 } from "@/components/app-icons";
 import { useTranslation } from "react-i18next";
 import { useReviewerConversation, useReviewerConversationCommands, useReviewerConversationModels } from "../../hooks/useReviewerConversation";
-import { useHostConnection } from "../../hooks/useLocalHostConnection";
 import { useChatMessageFocus, useChatNavigationRequest, type ChatMessageFocusTarget } from "../../hooks/useChatMessageFocus";
 import { sessionUiKey } from "../../lib/session-keys";
 import { useSessionLinkNavigation } from "../../lib/use-session-link-navigation";
@@ -11,7 +10,6 @@ import { ChatWorkspace } from "./ChatWorkspace";
 export function ReviewerChatSurface({
 	reviewId,
 	workerSessionId,
-	hostId,
 	hostUnreachable = false,
 	hideHeader = false,
 	onOpenShell,
@@ -20,7 +18,6 @@ export function ReviewerChatSurface({
 }: {
 	reviewId: string;
 	workerSessionId: string;
-	hostId?: string;
 	hostUnreachable?: boolean;
 	hideHeader?: boolean;
 	/** Opens a shell in the worker's worktree: the stopped banner's other way on. */
@@ -29,15 +26,14 @@ export function ReviewerChatSurface({
 	shellError?: string;
 }) {
 	const { t } = useTranslation();
-	const { snapshot, isLoading, error, hasOlder, isLoadingOlder, loadOlder } = useReviewerConversation(reviewId, hostId);
-	const catalog = useReviewerConversationModels(reviewId, Boolean(snapshot && snapshot.controller.state !== "stopped") && !hostUnreachable, hostId);
-	const commands = useReviewerConversationCommands(reviewId, hostId);
-	const openSessionLink = useSessionLinkNavigation(hostId);
-	const { baseUrl: remoteBase } = useHostConnection(hostId);
-	const draftOwner = useMemo(() => ({ sessionId: sessionUiKey(`review:${reviewId}`, hostId), incarnation: reviewId }), [hostId, reviewId]);
+	const { snapshot, isLoading, error, hasOlder, isLoadingOlder, loadOlder } = useReviewerConversation(reviewId);
+	const catalog = useReviewerConversationModels(reviewId, Boolean(snapshot && snapshot.controller.state !== "stopped") && !hostUnreachable);
+	const commands = useReviewerConversationCommands(reviewId);
+	const openSessionLink = useSessionLinkNavigation();
+	const draftOwner = useMemo(() => ({ sessionId: sessionUiKey(`review:${reviewId}`), incarnation: reviewId }), [reviewId]);
 	// One surface shows each review's chat in turn: a target is for its review, once.
 	const annotationNavigation = useChatNavigationRequest<ChatMessageFocusTarget>(reviewId);
-	useChatMessageFocus(sessionUiKey(workerSessionId, hostId), reviewId, Boolean(snapshot), annotationNavigation.navigate);
+	useChatMessageFocus(sessionUiKey(workerSessionId), reviewId, Boolean(snapshot), annotationNavigation.navigate);
 	if (isLoading)
 		return (
 			<Centered>
@@ -56,9 +52,7 @@ export function ReviewerChatSurface({
 		<ChatWorkspace
 			annotationNavigationRequest={annotationNavigation.request}
 			onAnnotationNavigationHandled={annotationNavigation.handled}
-			uiSessionId={hostId ? sessionUiKey(reviewId, hostId) : undefined}
-			assetBaseUrl={remoteBase}
-			remoteHostId={hostId}
+			uiSessionId={undefined}
 			snapshot={snapshot}
 			newWorkDisabled={hostUnreachable}
 			composerLockedPlaceholder={hostUnreachable ? t("remote.offlineCopy") : undefined}

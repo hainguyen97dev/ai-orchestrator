@@ -1,14 +1,14 @@
+import { apiClient } from "../../lib/api-client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { QueryClientContext, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ChatFileReference, OpenFileAnnotation } from "../../../shared/chat-file-reference";
 import { CapturedFileAnnotation } from "./CapturedFileAnnotation";
 import { Button } from "../ui/button";
-import { clientForSessionHost } from "../../lib/local-daemon-client";
 import { subscribeWorkspaceFileChanges } from "../../lib/workspace-file-events";
 
 export const FileAnnotationContext = createContext<
-	{ sessionId: string; hostId?: string; onOpen?: OpenFileAnnotation; generation?: { current: number } } | undefined
+	{ sessionId: string; onOpen?: OpenFileAnnotation; generation?: { current: number } } | undefined
 >(undefined);
 
 export function FileAnnotationPreview({ reference, index, onNavigate }: { reference: ChatFileReference; index?: number; onNavigate?: () => void }) {
@@ -60,12 +60,10 @@ function ResolvedPreview({
 	}, []);
 	const queryClient = useQueryClient();
 	const query = useQuery({
-		queryKey: context.hostId
-			? ["file-annotation-source", context.hostId, context.sessionId, reference.id]
-			: ["file-annotation-source", context.sessionId, reference.id],
+		queryKey: ["file-annotation-source", context.sessionId, reference.id],
 		queryFn: async ({ signal }) => {
 			if (reference.sessionId !== context.sessionId) throw new Error("CHAT_FILE_REFERENCE_INVALID");
-			const { data, error } = await clientForSessionHost(context.hostId).POST("/api/v1/sessions/{sessionId}/conversation/file-references/resolve", {
+			const { data, error } = await apiClient.POST("/api/v1/sessions/{sessionId}/conversation/file-references/resolve", {
 				params: { path: { sessionId: context.sessionId } },
 				body: reference,
 				signal,
@@ -77,7 +75,7 @@ function ResolvedPreview({
 		staleTime: 0,
 		refetchOnWindowFocus: false,
 	});
-	useEffect(() => subscribeWorkspaceFileChanges(context.sessionId, queryClient, context.hostId), [context.sessionId, context.hostId, queryClient]);
+	useEffect(() => subscribeWorkspaceFileChanges(context.sessionId, queryClient), [context.sessionId, queryClient]);
 	const invalid = query.error?.message === "CHAT_FILE_REFERENCE_INVALID";
 	const state = query.isError ? undefined : query.data?.state;
 	return (

@@ -6,7 +6,6 @@ import {
 	ActivityRow,
 	AdaptiveStreamPacingContext,
 	AssistantMessage,
-	ChatHostId,
 	HumanMessage,
 	LiveResponseStatus,
 	liveTaskLabel,
@@ -936,24 +935,6 @@ describe("HumanMessage", () => {
 });
 
 describe("ProviderSwitchMarker", () => {
-	it("names a remote session's models from its host's catalog", () => {
-		const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-		client.setQueryData(agentModelsQueryKey("codex", "", "host-1"), { models: [{ id: "gpt-6", label: "GPT Six" }] });
-		client.setQueryData(agentModelsQueryKey("codex", ""), { models: [{ id: "gpt-6", label: "Local name" }] });
-		render(
-			<QueryClientProvider client={client}>
-				<ChatHostId.Provider value="host-1">
-					<ProviderSwitchMarker activity={{
-						kind: "activity", id: "switch", sequence: 1, revision: 1, activityKind: "system", status: "completed",
-						summary: "Switched provider", createdAt: "2026-01-01T00:00:00Z",
-						detail: { event: "provider_switch", sourceHarness: "claude-code", targetHarness: "codex", targetModel: "gpt-6" },
-					}} />
-				</ChatHostId.Provider>
-			</QueryClientProvider>,
-		);
-		expect(screen.getByText("GPT Six")).toBeInTheDocument();
-	});
-
 	const switched = (sourceHarness: string, targetHarness: string, extra: Record<string, string> = {}) => {
 		// A seeded catalog keeps the recorded-model case off the network.
 		const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });

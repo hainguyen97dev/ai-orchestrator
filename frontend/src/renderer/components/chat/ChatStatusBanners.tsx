@@ -21,7 +21,6 @@ import { useSettings } from "../../hooks/useSettings";
 import { versionLabel } from "../../hooks/useHarnessUpdates";
 import { agentLabel } from "../../lib/agent-options";
 import type { AgentBlock } from "../../lib/session-import";
-import { labelForHost } from "../../lib/local-daemon-client";
 import { cn, truncateMiddle } from "../../lib/utils";
 import { useUiStore } from "../../stores/ui-store";
 import type { SessionStaleBinary } from "../../types/workspace";
@@ -66,7 +65,6 @@ export const ReauthBanner = memo(function ReauthBanner({
 	account,
 	harness,
 	sessionId,
-	hostId,
 	cloud = false,
 	onLogIn,
 }: {
@@ -74,7 +72,6 @@ export const ReauthBanner = memo(function ReauthBanner({
 	harness: string;
 	sessionId?: string;
 	/** The remote host that runs the session; omitted for this computer's. */
-	hostId?: string;
 	/** The session runs in the cloud, so its login is the cloud connection's. */
 	cloud?: boolean;
 	/** Starts the login so that it brings the user back to this chat once it takes. */
@@ -85,7 +82,7 @@ export const ReauthBanner = memo(function ReauthBanner({
 		(account.authenticationState === undefined && Boolean(account.reauthRequiredAt));
 	if (!required) return null;
 	const agent = agentLabel(harness);
-	const host = hostId ? labelForHost(hostId) ?? hostId : undefined;
+	const host = undefined;
 	return (
 		<div role="status" className="flex shrink-0 items-center gap-2.5 border-b border-border bg-surface px-4 py-2">
 			<KeyRound aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -97,22 +94,21 @@ export const ReauthBanner = memo(function ReauthBanner({
 				<Button type="button" size="sm" variant="secondary" className="shrink-0" onClick={onLogIn}>
 					{t("chat.reauth.logInAgain")}
 				</Button>
-			) : <ReauthLogInButton harness={harness} sessionId={sessionId} hostId={hostId} cloud={cloud} />}
+			) : <ReauthLogInButton harness={harness} sessionId={sessionId} cloud={cloud} />}
 		</div>
 	);
 });
 
-function ReauthLogInButton({ harness, sessionId, hostId, cloud }: { harness: string; sessionId?: string; hostId?: string; cloud: boolean }) {
+function ReauthLogInButton({ harness, sessionId, cloud }: { harness: string; sessionId?: string; cloud: boolean }) {
 	const { t } = useTranslation();
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
-	const provider = !hostId && !cloud && sessionId ? agentAccountProviderFor(harness) : null;
+	const provider = !cloud && sessionId ? agentAccountProviderFor(harness) : null;
 	const sessionAccounts = useSessionAgentAccounts(provider ? sessionId : undefined);
 	const sessionAccountId = provider ? sessionAccounts.data?.[provider] : undefined;
 	return (
 		<Button type="button" size="sm" variant="secondary" className="shrink-0" disabled={provider !== null && sessionAccounts.isPending}
 			onClick={() => openGlobalSettings("harness", {
 				focusAgentId: harness,
-				...(hostId ? { hostId } : {}),
 				harnessView: cloud ? "cloud" : "local",
 				...(sessionAccountId ? { loginAccountId: sessionAccountId } : { startLogin: true }),
 				preserveProject: true,
@@ -278,14 +274,12 @@ export const McpServerBanner = memo(function McpServerBanner({
  */
 export const VersionSwitchChip = memo(function VersionSwitchChip({
 	staleBinary,
-	hostId,
 	harness,
 	agentStopped,
 	onResume,
 	resuming,
 }: {
 	staleBinary?: SessionStaleBinary;
-	hostId?: string;
 	/** The session's harness, named in the popover title. */
 	harness: string;
 	/** The agent controller stopped and waits for the user to resume it. */
@@ -304,10 +298,10 @@ export const VersionSwitchChip = memo(function VersionSwitchChip({
 		<>
 			{/* Mounted for every session, so a chip that appears mid-session is announced, not only drawn. */}
 			<span role="status" className="sr-only">
-				{waiting ? <VersionSwitchAnnouncement staleBinary={waiting} hostId={hostId} harness={harness} /> : null}
+				{waiting ? <VersionSwitchAnnouncement staleBinary={waiting} harness={harness} /> : null}
 				{failedVersion ? t("chat.versionSwitch.failedTitle", { version: failedVersion }) : null}
 			</span>
-			{waiting ? <VersionSwitchPopover staleBinary={waiting} hostId={hostId} harness={harness} agentStopped={agentStopped} /> : null}
+			{waiting ? <VersionSwitchPopover staleBinary={waiting} harness={harness} agentStopped={agentStopped} /> : null}
 			{failedVersion ? <VersionSwitchRetry version={failedVersion} onResume={onResume} resuming={resuming} /> : null}
 		</>
 	);
@@ -349,22 +343,22 @@ function VersionSwitchRetry({ version, onResume, resuming }: { version: string; 
 	);
 }
 
-function useVersionSwitchCopy(staleBinary: SessionStaleBinary, hostId: string | undefined, harness: string) {
+function useVersionSwitchCopy(staleBinary: SessionStaleBinary, harness: string) {
 	const { t } = useTranslation();
-	const { settings } = useSettings(hostId);
+	const { settings } = useSettings();
 	if (!settings?.versionRefresh) return null;
 	const version = truncateMiddle(versionLabel(staleBinary.version));
 	return { chip: t("chat.versionSwitch.chip"), title: t("chat.versionSwitch.title", { agent: agentLabel(harness), version }) };
 }
 
-function VersionSwitchAnnouncement({ staleBinary, hostId, harness }: { staleBinary: SessionStaleBinary; hostId?: string; harness: string }) {
-	const copy = useVersionSwitchCopy(staleBinary, hostId, harness);
+function VersionSwitchAnnouncement({ staleBinary, harness }: { staleBinary: SessionStaleBinary; harness: string }) {
+	const copy = useVersionSwitchCopy(staleBinary, harness);
 	return copy ? `${copy.chip}: ${copy.title}` : null;
 }
 
-function VersionSwitchPopover({ staleBinary, hostId, harness, agentStopped }: { staleBinary: SessionStaleBinary; hostId?: string; harness: string; agentStopped?: boolean }) {
+function VersionSwitchPopover({ staleBinary, harness, agentStopped }: { staleBinary: SessionStaleBinary; harness: string; agentStopped?: boolean }) {
 	const { t } = useTranslation();
-	const copy = useVersionSwitchCopy(staleBinary, hostId, harness);
+	const copy = useVersionSwitchCopy(staleBinary, harness);
 	if (!copy) return null;
 	const { chip, title } = copy;
 	// Its own action group: the class gives it the topbar's no-drag region,

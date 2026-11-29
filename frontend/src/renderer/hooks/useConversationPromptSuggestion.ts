@@ -1,6 +1,6 @@
+import { apiClient } from "../lib/api-client";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import type { ConversationMessage, ConversationSnapshot } from "../types/conversation";
 
 const inactiveQueryKey = ["conversation-prompt-suggestion", "inactive"] as const;
@@ -24,10 +24,9 @@ function replyFingerprint(text: string): string {
 export function useConversationPromptSuggestion(
 	snapshot: ConversationSnapshot | undefined,
 	enabled: boolean,
-	hostId?: string,
 ): { id: string; text: string; onDismiss: () => void } | undefined {
-	return usePromptSuggestion(snapshot, enabled, hostId ?? "local", async ({ sessionId, turnId, signal }) => {
-		const { data, error, response } = await clientForSessionHost(hostId).POST(
+	return usePromptSuggestion(snapshot, enabled, "local", async ({ sessionId, turnId, signal }) => {
+		const { data, error, response } = await apiClient.POST(
 			"/api/v1/sessions/{sessionId}/conversation/prompt-suggestion",
 			{ params: { path: { sessionId } }, body: { turnId }, signal },
 		);

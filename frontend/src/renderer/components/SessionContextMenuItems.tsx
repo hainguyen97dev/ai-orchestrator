@@ -7,7 +7,7 @@ import { resumeAgentOnOpen, useCanResumeAgent } from "../hooks/useCanResumeAgent
 import { conversationQueryKey } from "../hooks/useConversation";
 import { editorHandoffErrorMessage, useEditorHandoffState, useOpenSessionTarget } from "../hooks/useEditorHandoff";
 import { usePinSession, useUnpinSession } from "../hooks/usePinSession";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { aoBridge } from "../lib/bridge";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { useUiStore } from "../stores/ui-store";
@@ -55,9 +55,9 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	const { mutate: unpinSession } = useUnpinSession();
 	// A local worker whose agent exited and that is not switching interfaces;
 	// orchestrators and remote sessions resume elsewhere, so they skip the check.
-	const canResume = useCanResumeAgent(!session || session.hostId || isOrchestratorSession(session) ? undefined : session);
+	const canResume = useCanResumeAgent(!session || isOrchestratorSession(session) ? undefined : session);
 	// Remote and Cloud sessions have no local workspace for Electron to hand off.
-	const hasLocalWorkspace = Boolean(session && !session.hostId && !session.cloud);
+	const hasLocalWorkspace = Boolean(session && !session.cloud);
 	const workspaceEntries = useSessionWorkspaceEntries(hasLocalWorkspace ? session : undefined);
 	const forkSession = useForkSessionFromMenu();
 	// Cloud sessions can't be forked here; for the rest the daemon says
@@ -79,7 +79,7 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 				showGlobalToast(t("inspector.resumeAgent"), error instanceof Error ? error.message : undefined, "error");
 			})
 			.finally(() => {
-				void queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(session.hostId) });
+				void queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 				void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) });
 			});
 	};

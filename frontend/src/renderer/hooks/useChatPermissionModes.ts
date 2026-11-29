@@ -1,13 +1,13 @@
+import { apiClient } from "../lib/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import type { ApprovalMode } from "../types/conversation";
 
 /** The permission modes the picked chat agent runs in, strictest first, as the daemon reports them without starting anything. */
-export function useChatPermissionModesQuery(hostId: string | undefined, pendingHarness: string | undefined) {
+export function useChatPermissionModesQuery(pendingHarness: string | undefined) {
 	return useQuery({
-		queryKey: ["chat-permission-modes", hostId ?? "", pendingHarness ?? ""],
+		queryKey: ["chat-permission-modes", "", pendingHarness ?? ""],
 		queryFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/agents/chat/permission-modes", {
+			const { data, error } = await apiClient.GET("/api/v1/agents/chat/permission-modes", {
 				params: { query: { agents: pendingHarness ?? "" } },
 			});
 			if (error) throw error;
@@ -22,6 +22,6 @@ export function useChatPermissionModesQuery(hostId: string | undefined, pendingH
 }
 
 /** Existing Chat switches consume the catalog; new launches also need its loading state. */
-export function useChatPermissionModes(hostId: string | undefined, pendingHarness: string | undefined) {
-	return useChatPermissionModesQuery(hostId, pendingHarness).data;
+export function useChatPermissionModes(pendingHarness: string | undefined) {
+	return useChatPermissionModesQuery(pendingHarness).data;
 }

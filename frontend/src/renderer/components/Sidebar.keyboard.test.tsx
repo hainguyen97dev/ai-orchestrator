@@ -79,8 +79,6 @@ function renderSidebar() {
 						onCreateProject={noop()}
 						onInitializeProject={noop()}
 						onRemoveProject={noop()}
-						onCreateRemoteProject={noop()}
-						onInitializeRemoteProject={noop()}
 					/>
 				</SidebarProvider>
 			</TooltipProvider>

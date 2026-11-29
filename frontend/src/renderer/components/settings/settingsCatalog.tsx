@@ -63,7 +63,6 @@ type CatalogContext = {
 	 */
 	teams?: TeamsPage;
 	focusAgentId?: string;
-	hostId?: string;
 	harnessView?: "local" | "cloud";
 	startLogin?: boolean;
 	showDiagnostics?: HarnessDiagnosticsRequest;

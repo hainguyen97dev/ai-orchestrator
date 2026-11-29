@@ -1,3 +1,4 @@
+import { apiClient } from "../../lib/api-client";
 /**
  * One menu for who answers next: saved setups, Agent/Model/Effort rows, then toggles.
  * The running agent's settings apply at once; another agent is only held as pending
@@ -17,7 +18,6 @@ import { useSettings } from "../../hooks/useSettings";
 import { agentModelDisplayLabel, mergeSameNamedModels, offeredCatalogModels, recordedModelName, splitClaudeModels } from "../../lib/agent-model-choices";
 import { agentLabel } from "../../lib/agent-options";
 import { CHAT_SWITCH_TARGETS, TERMINAL_ONE_SHOT_TARGETS, TERMINAL_SWITCH_TARGETS } from "../../lib/agent-switch-targets";
-import { clientForSessionHost } from "../../lib/local-daemon-client";
 import { toggleModelFavorite, useModelFavorites, type ModelFavorite } from "../../lib/model-favorites";
 import {
 	collapseModelVariants,
@@ -91,7 +91,6 @@ export interface AgentSwitchProps {
 	 * account (the ones its sessions run), not this computer's.
 	 */
 	cloudOrgId?: string;
-	hostId?: string;
 	pending?: PendingAgentSwitch;
 	/** The permission modes the pending agent runs in, strictest first, once known. */
 	pendingPermissionModes?: ApprovalMode[];
@@ -245,22 +244,22 @@ export function AgentModelPicker({
 	onCloseAutoFocus?: (event: Event) => void;
 }) {
 	const { t } = useTranslation();
-	const { pending, onPendingChange, projectId, hostId } = agentSwitch;
+	const { pending, onPendingChange, projectId } = agentSwitch;
 	const cloudCatalogOptions = useCloudAgentCatalogOptions(agentSwitch.cloudOrgId);
 	// Each agent's model list: Cloud's for a Cloud task, else this computer's.
 	// Both resolve to the pickers' catalog shape (Cloud's through its select),
 	// which is all the queries below read.
 	const catalogOptions = (harness: string) =>
-		(cloudCatalogOptions(harness) ?? agentModelsQueryOptions(harness, projectId, hostId)) as ReturnType<typeof agentModelsQueryOptions>;
+		(cloudCatalogOptions(harness) ?? agentModelsQueryOptions(harness, projectId)) as ReturnType<typeof agentModelsQueryOptions>;
 	// The agents to offer before a session exists, in place of the chat switch targets.
 	const choices = agentSwitch.agents;
-	const readiness = useAgentReadinessQuery(true, hostId).data?.agents;
+	const readiness = useAgentReadinessQuery(true).data?.agents;
 	// An agent can be ready in a terminal and still miss the adapter its chat
 	// needs (Pi's pi-acp). The daemon checks that without starting anything.
 	const chatUnavailable = useQuery({
-		queryKey: ["chat-unavailable-agents", hostId ?? ""],
+		queryKey: ["chat-unavailable-agents", ""],
 		queryFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/agents/chat/unavailable", {
+			const { data, error } = await apiClient.GET("/api/v1/agents/chat/unavailable", {
 				params: { query: { agents: CHAT_SWITCH_TARGETS.join(",") } },
 			});
 			if (error) throw error;
@@ -299,7 +298,7 @@ export function AgentModelPicker({
 		() => railAgents.filter((agent) => !agent.unavailable || agent.id === currentHarness || agent.id === pending?.harness),
 		[railAgents, currentHarness, pending?.harness],
 	);
-	const management = useAgentManagementMenu(undefined, hostId, agentSwitch.harnessView);
+	const management = useAgentManagementMenu(undefined, agentSwitch.harnessView);
 	const [open, setOpen] = useState(false);
 	// The composer's model menu; a terminal's agent menu is not counted as one.
 	const markModelPick = useTelemetrySurface("model_picker", open && !terminal, { choice: true });
@@ -309,7 +308,7 @@ export function AgentModelPicker({
 	const live = listsModelVariants(currentHarness) && current.efforts.length === 0 && current.thinking === undefined
 		? variantSource(current.models, current.modelId, current.modelLabel, current.onPickModel && ((variant) => current.onPickModel?.(variant.id)), t)
 		: listsModelVariants(currentHarness) ? { ...current, models: groupModelsByVendor(current.models) } : current;
-	const { settings: hostSettings } = useSettings(hostId);
+	const { settings: hostSettings } = useSettings();
 	// The agent's list is shared by every session, so it names the saved model at once.
 	// No saved model means the agent's own default, which Claude Code leaves unset.
 	const savedCatalog = useQuery({ ...catalogOptions(currentHarness), enabled: Boolean(loadingModels) }).data;

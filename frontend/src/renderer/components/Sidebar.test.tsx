@@ -39,8 +39,6 @@ import { useSidebarOrderStore } from "../stores/sidebar-order-store";
 import { useSessionImportStore } from "../stores/session-import-store";
 import { sessionInterfaceTransitionQueryKey } from "../hooks/useSessionInterfaceTransition";
 import { resetSessionPreviewWarmth } from "../hooks/useSessionPreviewHover";
-type RemoteHost = { hostId: string; label: string; url?: string; status?: string };
-import { useRemoteUnpinStore } from "../stores/session-pin-cache";
 
 type DragOverTestEvent = {
 	active: {
@@ -89,7 +87,7 @@ const {
 		postMock: vi.fn(),
 		navigateMock: vi.fn(),
 		mockLocation: { pathname: "/" },
-		mockParams: { hostId: undefined as string | undefined, projectId: undefined as string | undefined, sessionId: undefined as string | undefined },
+		mockParams: { projectId: undefined as string | undefined, sessionId: undefined as string | undefined },
 		// The router hooks subscribe to the route, as the real ones do, so a
 		// memoized Sidebar still sees a route change without new props.
 		routeStore: { version: 0, listeners: new Set<() => void>() },
@@ -341,11 +339,6 @@ function renderSidebar({
 	onRemoveProject = vi.fn().mockResolvedValue(undefined) as RemoveProjectHandler,
 	seedAgents = true,
 	workspaces = [workspace],
-	remoteHosts = [],
-	remoteWorkspaces = [],
-	onCreateRemoteProject = vi.fn().mockResolvedValue(undefined),
-	onInitializeRemoteProject = vi.fn().mockResolvedValue(undefined),
-	onRemoveRemoteProject = vi.fn().mockResolvedValue(undefined),
 	initialOpen = true,
 	topbarOffset = "toolbar",
 	expandedProjectIds,
@@ -358,11 +351,6 @@ function renderSidebar({
 	onRemoveProject?: RemoveProjectHandler;
 	seedAgents?: boolean;
 	workspaces?: WorkspaceSummary[];
-	remoteHosts?: RemoteHost[];
-	remoteWorkspaces?: WorkspaceSummary[];
-	onCreateRemoteProject?: (hostId: string, input: CreateProjectInput) => Promise<void>;
-	onInitializeRemoteProject?: (hostId: string, path: string) => Promise<void>;
-	onRemoveRemoteProject?: (hostId: string, projectId: string) => Promise<void>;
 	initialOpen?: boolean;
 	topbarOffset?: "toolbar" | "titlebar" | "trafficLights" | "session";
 	expandedProjectIds?: string[];
@@ -393,11 +381,6 @@ function renderSidebar({
 				onInitializeProject={onInitializeProject}
 				onRemoveProject={onRemoveProject}
 				workspaces={workspaces}
-				remoteHosts={remoteHosts}
-				remoteWorkspaces={remoteWorkspaces}
-				onCreateRemoteProject={onCreateRemoteProject}
-				onInitializeRemoteProject={onInitializeRemoteProject}
-				onRemoveRemoteProject={onRemoveRemoteProject}
 			/>
 		</SidebarProvider>
 	);
@@ -419,7 +402,7 @@ it("keeps new projects at the top across refreshes and restores the order after 
 	const noop = vi.fn().mockResolvedValue(undefined);
 	const tree = (workspaces: WorkspaceSummary[]) => (
 		<QueryClientProvider client={client}><TooltipProvider><SidebarProvider>
-			<Sidebar workspaces={workspaces} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} onCreateRemoteProject={noop} onInitializeRemoteProject={noop} />
+			<Sidebar workspaces={workspaces} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} />
 		</SidebarProvider></TooltipProvider></QueryClientProvider>
 	);
 	const view = render(tree([alpha, beta]));
@@ -446,7 +429,7 @@ it("shows the creation order before the new project snapshot arrives and preserv
 	const noop = vi.fn().mockResolvedValue(undefined);
 	const tree = (workspaces: WorkspaceSummary[]) => (
 		<QueryClientProvider client={client}><TooltipProvider><SidebarProvider>
-			<Sidebar workspaces={workspaces} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} onCreateRemoteProject={noop} onInitializeRemoteProject={noop} />
+			<Sidebar workspaces={workspaces} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} />
 		</SidebarProvider></TooltipProvider></QueryClientProvider>
 	);
 	window.localStorage.setItem("ao.sidebar.project-order", JSON.stringify(["beta", "alpha", "zulu"]));
@@ -622,7 +605,6 @@ beforeEach(() => {
 	checkUpdateMock.mockReset().mockResolvedValue(undefined);
 	mockParams.projectId = undefined;
 	mockParams.sessionId = undefined;
-	mockParams.hostId = undefined;
 	mockLocation.pathname = "/";
 });
 
@@ -3349,7 +3331,7 @@ describe("Sidebar", () => {
 		const noop = vi.fn().mockResolvedValue(undefined);
 		const tree = (sessions: WorkspaceSession[]) => (
 			<QueryClientProvider client={client}><TooltipProvider><SidebarProvider>
-				<Sidebar workspaces={[{ ...workspace, sessions }]} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} onCreateRemoteProject={noop} onInitializeRemoteProject={noop} />
+				<Sidebar workspaces={[{ ...workspace, sessions }]} onCloneProject={noop} onCreateProject={noop} onInitializeProject={noop} onRemoveProject={noop} />
 			</SidebarProvider></TooltipProvider></QueryClientProvider>
 		);
 		// The open session's project starts expanded; the user collapses it.
@@ -4545,8 +4527,6 @@ describe("Sidebar session switch rendering", () => {
 			onCreateProject: noop(),
 			onInitializeProject: noop(),
 			onRemoveProject: noop(),
-			onCreateRemoteProject: noop(),
-			onInitializeRemoteProject: noop(),
 		};
 		const tree = () => (
 			<QueryClientProvider client={client}>
@@ -4624,8 +4604,6 @@ describe("Sidebar active-session reveal", () => {
 							onCreateProject={noop()}
 							onInitializeProject={noop()}
 							onRemoveProject={noop()}
-							onCreateRemoteProject={noop()}
-							onInitializeRemoteProject={noop()}
 						/>
 					</SidebarProvider>
 				</TooltipProvider>
@@ -4808,8 +4786,6 @@ describe("Memoized Sidebar with unchanged props", () => {
 		onCreateProject: vi.fn().mockResolvedValue(undefined),
 		onInitializeProject: vi.fn().mockResolvedValue(undefined),
 		onRemoveProject: vi.fn().mockResolvedValue(undefined),
-		onCreateRemoteProject: vi.fn().mockResolvedValue(undefined),
-		onInitializeRemoteProject: vi.fn().mockResolvedValue(undefined),
 	};
 	const alpha: WorkspaceSummary = {
 		...workspace,
@@ -4845,7 +4821,6 @@ describe("Memoized Sidebar with unchanged props", () => {
 	}
 
 	afterEach(() => {
-		useRemoteUnpinStore.setState({ unpins: {} });
 	});
 
 	it("moves a project pinned through the order store to the top, and back", () => {
@@ -4946,7 +4921,7 @@ describe("Sidebar pins in their home group", () => {
 			(node) => node.getAttribute("aria-label")?.replace(/^Open /, ""),
 		);
 
-	function mount(workspaces: WorkspaceSummary[], expandedProjectIds: string[], remote?: { hosts: RemoteHost[]; workspaces: WorkspaceSummary[] }) {
+	function mount(workspaces: WorkspaceSummary[], expandedProjectIds: string[]) {
 		window.localStorage.setItem("ao.sidebar.expanded-projects", JSON.stringify(expandedProjectIds));
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		const tree = (current: WorkspaceSummary[]) => (
@@ -4955,14 +4930,10 @@ describe("Sidebar pins in their home group", () => {
 					<SidebarProvider>
 						<Sidebar
 							workspaces={current}
-							remoteHosts={remote?.hosts}
-							remoteWorkspaces={remote?.workspaces}
 							onCloneProject={noop()}
 							onCreateProject={noop()}
 							onInitializeProject={noop()}
 							onRemoveProject={noop()}
-							onCreateRemoteProject={noop()}
-							onInitializeRemoteProject={noop()}
 						/>
 					</SidebarProvider>
 				</TooltipProvider>

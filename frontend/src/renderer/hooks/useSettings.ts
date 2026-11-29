@@ -9,7 +9,6 @@
 import { type Query, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { components } from "../../api/schema";
 import { apiClient, apiErrorMessage } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import type { SessionMode } from "../types/workspace";
 
 /** `disabledModels` lists the models pickers leave out; empty or unset means every catalog model. */
@@ -53,9 +52,9 @@ const settingsReadTimeoutMs = 10_000;
 // once the daemon is ready.
 const settingsRefetchInterval = 15_000;
 
-function settingsQueryOptions(hostId?: string) {
+function settingsQueryOptions() {
 	return {
-		queryKey: hostId ? ["settings", hostId] : settingsQueryKey,
+		queryKey: settingsQueryKey,
 		retry: 5,
 		queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Settings> => {
 			// The read is one SQLite row, but the renderer shares six connections
@@ -63,7 +62,7 @@ function settingsQueryOptions(hostId?: string) {
 			// sit queued behind them. Bound it: a read that never completes would
 			// otherwise hold the query in loading, with no retry or refetch, until
 			// the app restarts.
-			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).GET("/api/v1/settings", {
+			const { data, error } = await (apiClient).GET("/api/v1/settings", {
 				signal: AbortSignal.any([signal, AbortSignal.timeout(settingsReadTimeoutMs)]),
 			});
 			if (error) throw error;
@@ -92,12 +91,12 @@ function settingsQueryOptions(hostId?: string) {
 	};
 }
 
-export function useSettings(hostId?: string, enabled = true) {
+export function useSettings(enabled = true) {
 	// A function default would need the query's own types; treat it as 0.
 	const clientStaleTime = useQueryClient().getDefaultOptions().queries?.staleTime;
 	const defaultStaleTime = typeof clientStaleTime === "function" ? 0 : clientStaleTime;
 	const query = useQuery({
-		...settingsQueryOptions(hostId),
+		...settingsQueryOptions(),
 		enabled,
 		// Each observer runs its own refetch-interval and stale timers, and every
 		// settings update re-arms all of them. The local query has hundreds of
@@ -105,9 +104,7 @@ export function useSettings(hostId?: string, enabled = true) {
 		// refetches on mount once the data is older than the client's stale time,
 		// but its own stale time is only 0 or Infinity, and neither arms a timer. A
 		// disabled reader is never stale, so it stays at Infinity.
-		...(hostId
-			? { refetchInterval: settingsRefetchInterval }
-			: {
+		...({
 					staleTime: enabled
 						? (settingsQuery: Query<Settings>) =>
 								settingsQuery.isStaleByTime(defaultStaleTime) ? 0 : Infinity
@@ -153,12 +150,12 @@ export function useUpdateSessionInterface() {
 }
 
 /** Saves which models one harness offers without replacing other harnesses' entries. */
-export function useUpdateHarnessDefault(hostId?: string) {
+export function useUpdateHarnessDefault() {
 	const queryClient = useQueryClient();
-	const key = hostId ? ["settings", hostId] : settingsQueryKey;
+	const key = settingsQueryKey;
 	const mutation = useMutation({
 		mutationFn: async ({ agentId, disabledModels }: { agentId: string; disabledModels: string[] }) => {
-			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).PATCH("/api/v1/settings/harness-defaults/{agent}", {
+			const { data, error } = await (apiClient).PATCH("/api/v1/settings/harness-defaults/{agent}", {
 				params: { path: { agent: agentId } }, body: { disabledModels },
 			});
 			if (error) throw error;

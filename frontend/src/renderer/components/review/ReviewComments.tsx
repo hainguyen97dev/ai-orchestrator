@@ -84,7 +84,6 @@ export function summaryPreview(lines: string[], verdictLabels: string[]): string
 export function ReviewCommentsSection({
 	actions,
 	blocks,
-	hostId,
 	loading,
 	noPR,
 	readOnly,
@@ -92,7 +91,6 @@ export function ReviewCommentsSection({
 }: {
 	actions: ReviewCommentActions;
 	blocks: ReviewPRBlock[];
-	hostId?: string;
 	loading: boolean;
 	noPR: boolean;
 	/** Reached through a share: the comments show, but only the owner acts on them. */
@@ -123,7 +121,6 @@ export function ReviewCommentsSection({
 						<ReviewPRBlockView
 							actions={readOnly ? readOnlyActions(actions) : actions}
 							block={block}
-							hostId={hostId}
 							key={block.key}
 							onResolved={(comment) => setResolvedHere((current) => new Set(current).add(resolvedKey(block, comment)))}
 							resolvedHere={resolvedHere}
@@ -146,14 +143,12 @@ function readOnlyActions(actions: ReviewCommentActions): ReviewCommentActions {
 function ReviewPRBlockView({
 	actions,
 	block,
-	hostId,
 	onResolved,
 	resolvedHere,
 	sessionId,
 }: {
 	actions: ReviewCommentActions;
 	block: ReviewPRBlock;
-	hostId?: string;
 	onResolved: (comment: ReviewComment) => void;
 	resolvedHere: ReadonlySet<string>;
 	sessionId: string;
@@ -165,7 +160,7 @@ function ReviewPRBlockView({
 	// sent to the worker starts open, so its Send to agent is in reach, and the rest fold.
 	const [expandedHere, setExpandedHere] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 	// Sent by hand, remembered per session so a reopened tab still shows it and Send all skips it.
-	const sentStoreKey = sessionUiKey(sessionId, hostId);
+	const sentStoreKey = sessionUiKey(sessionId);
 	const sent = useReviewSentKeys(sentStoreKey);
 	// Comments on their way to the worker, from a row or Send all, so the other cannot send them twice.
 	// A ref, so two clicks before the next render still see each other.
@@ -191,10 +186,10 @@ function ReviewPRBlockView({
 	const listId = useId();
 	const queryClient = useQueryClient();
 	// The SCM observer reads a PR's threads only for PRs it follows; ask once for the rest.
-	const detailsFailed = usePRDetailsLoad(block.provider, sessionId, hostId, open);
+	const detailsFailed = usePRDetailsLoad(block.provider, sessionId, open);
 	// Resetting the one-shot read runs it again.
 	const retryDetails = () => {
-		if (block.provider) void queryClient.resetQueries({ queryKey: prDetailsLoadQueryKey(block.provider.url, hostId) });
+		if (block.provider) void queryClient.resetQueries({ queryKey: prDetailsLoadQueryKey(block.provider.url) });
 	};
 
 	const comments = block.comments.map((comment) => (resolvedHere.has(resolvedKey(block, comment)) ? { ...comment, resolved: true } : comment));

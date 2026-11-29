@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Loader2, Share } from "@/components/app-icons";
 import {
 	type CloudShareAccess,
@@ -12,7 +12,6 @@ import {
 	type CloudShareLinks,
 	type CloudSharePageFiles,
 	type CloudSharePublishResult,
-	type HostShareLink,
 	artifactShareUrl,
 	isPrivateShare,
 	isUnplayableShareVideo,
@@ -22,7 +21,7 @@ import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
 import { useCloudOrg } from "../hooks/useCloudOrg";
 import { useTeamsEnabled } from "../hooks/useTeamsEnabled";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useSettings } from "../hooks/useSettings";
 import { aoBridge } from "../lib/bridge";
 import { publishResultEvent } from "../lib/artifact-telemetry";
@@ -110,9 +109,9 @@ function usePublishing(key: string): boolean {
 	return useSyncExternalStore(subscribePending, () => pendingShares.has(key));
 }
 
-function pendingKey(baseUrl: string, file: Pick<CloudShareFile, "sessionId" | "path" | "hostId">): string {
+function pendingKey(baseUrl: string, file: Pick<CloudShareFile, "sessionId" | "path">): string {
 	// A remote host's session ID can equal one on this computer.
-	return JSON.stringify(file.hostId ? [baseUrl, file.sessionId, file.path, file.hostId] : [baseUrl, file.sessionId, file.path]);
+	return JSON.stringify([baseUrl, file.sessionId, file.path]);
 }
 
 /** The panel names a file without its extension: `report.html` is `report`. A dotfile keeps its name. */
@@ -313,35 +312,13 @@ export function useReconciledShareLinks(): ShareAccessByUrl {
 		reconciledReads.add(read);
 		read
 			.then(() => Promise.all([
-				queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost() }),
+				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 				queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey }),
-				queryClient.invalidateQueries({ queryKey: HOST_SHARE_LINKS_KEY }),
 			]))
 			// Offline or signed out: the records stay as they are until the next list.
 			.catch(() => undefined);
 	}, [available, signedIn, scope, queryClient, revision]);
 	return available && signedIn && cached ? shareAccessOf(cached.links) : NO_SHARE_ACCESS;
-}
-
-const HOST_SHARE_LINKS_KEY = ["host-share-links"] as const;
-const NO_HOST_SHARE_LINKS: readonly HostShareLink[] = [];
-
-/**
- * The links this computer published remote hosts' files to, for the files'
- * Published marks: a remote daemon has no copy of the records, so its list
- * carries no link. Read again whenever a panel changes a link.
- */
-export function useHostShareLinks(): readonly HostShareLink[] {
-	const available = useShareAvailable();
-	const { baseUrl, signedIn } = useShareAccess();
-	const revision = useSyncExternalStore(subscribeShareLinks, () => shareLinksRevision);
-	const query = useQuery({
-		queryKey: [...HOST_SHARE_LINKS_KEY, baseUrl, revision],
-		queryFn: () => aoBridge.cloudShare.hostLinks(baseUrl),
-		enabled: Boolean(available) && signedIn,
-		staleTime: 60_000,
-	});
-	return available && signedIn ? query.data ?? NO_HOST_SHARE_LINKS : NO_HOST_SHARE_LINKS;
 }
 
 /** The control plane URL and whether the person is signed in to share. */
@@ -366,7 +343,7 @@ export function useShareAccess(): { baseUrl: string; signedIn: boolean; scope: S
  * and not once they are shared. A Scratchpad file belongs to the Scratchpad
  * workspace, as in the session view.
  */
-export function useArtifactShareFile(artifact: Pick<ArtifactRow, "id" | "cloud" | "hostId" | "sessionId" | "path" | "projectId" | "sha256" | "shared"> | null): Omit<CloudShareFile, "baseUrl" | "shareId"> | undefined {
+export function useArtifactShareFile(artifact: Pick<ArtifactRow, "id" | "cloud" | "sessionId" | "path" | "projectId" | "sha256" | "shared"> | null): Omit<CloudShareFile, "baseUrl" | "shareId"> | undefined {
 	const cloudUserId = useCloudMeUserId(Boolean(artifact?.cloud));
 	// Someone else's link is theirs to share; it has no file here.
 	if (!artifact || artifact.shared) return undefined;
@@ -380,8 +357,6 @@ export function useArtifactShareFile(artifact: Pick<ArtifactRow, "id" | "cloud" 
 		return { source: "cloud", orgId: artifact.cloud.orgId, sessionId: artifact.sessionId, path: artifact.path, projectId: "", ...artifactId, ...version };
 	}
 	const projectId = artifact.projectId ?? STANDALONE_WORKSPACE_ID;
-	// A remote host's file is downloaded from the host through its proxy, then uploaded from here.
-	if (artifact.hostId) return { source: "host", hostId: artifact.hostId, sessionId: artifact.sessionId, path: artifact.path, projectId, ...artifactId };
 	return { sessionId: artifact.sessionId, path: artifact.path, projectId, ...artifactId };
 }
 
@@ -653,7 +628,7 @@ function SharePanel({
 	 * serves each artifact's shareUrl from the publish records this panel changed.
 	 */
 	const refreshArtifacts = () => {
-		void queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost() });
+		void queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 		// Kept artifacts get their shareUrl from their own list.
 		void queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey });
 		shareLinksChanged();

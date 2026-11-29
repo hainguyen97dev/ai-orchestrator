@@ -91,7 +91,6 @@ function VersionItem({
 export function ArtifactHistoryMenu({
 	cloud,
 	fallbackHarness,
-	hostId,
 	onSelect,
 	path,
 	selectedVersion,
@@ -101,7 +100,6 @@ export function ArtifactHistoryMenu({
 	cloud?: CloudArtifactVersions;
 	/** The session's agent, shown for versions recorded before their own agent was kept. */
 	fallbackHarness: string;
-	hostId?: string;
 	onSelect: (version: number | null) => void;
 	path: string;
 	/** The previewed version; null is the live file. */
@@ -110,8 +108,8 @@ export function ArtifactHistoryMenu({
 }) {
 	const { t } = useTranslation();
 	const [showAll, setShowAll] = useState(false);
-	const versions = useArtifactVersions({ cloud, enabled: true, hostId, path, sessionId });
-	const syncVersions = useSyncArtifactVersions({ cloud, hostId, path, sessionId });
+	const versions = useArtifactVersions({ cloud, enabled: true, path, sessionId });
+	const syncVersions = useSyncArtifactVersions({ cloud, path, sessionId });
 	// Whose avatar marks a version saved in the app: the GitHub account the daemon is signed in as.
 	const { data: github } = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000 });
 	const login = github?.login;
@@ -186,7 +184,6 @@ export function ArtifactVersionPreview({
 	active = true,
 	artifactOrigin,
 	cloud,
-	hostId,
 	onBack,
 	onRestore,
 	path,
@@ -200,7 +197,6 @@ export function ArtifactVersionPreview({
 	active?: boolean;
 	artifactOrigin?: string;
 	cloud?: CloudArtifactVersions;
-	hostId?: string;
 	onBack: () => void;
 	/** Absent when this person only views the file. */
 	onRestore?: () => void;
@@ -215,8 +211,8 @@ export function ArtifactVersionPreview({
 	const { t } = useTranslation();
 	const media = fileMediaKind(path);
 	// A media version is loaded by its viewer, so only its row is read here.
-	const query = useArtifactVersion({ cloud, hostId, path, sessionId, version: media ? null : version });
-	const versions = useArtifactVersions({ cloud, enabled: Boolean(media), hostId, path, sessionId });
+	const query = useArtifactVersion({ cloud, path, sessionId, version: media ? null : version });
+	const versions = useArtifactVersions({ cloud, enabled: Boolean(media), path, sessionId });
 	const createdAt = media ? versions.data?.find((item) => item.version === version)?.createdAt : query.data?.createdAt;
 	const markdown = /\.(md|markdown)$/i.test(path);
 	return (
@@ -238,7 +234,7 @@ export function ArtifactVersionPreview({
 			</div>
 			{media ? (
 				<div className="flex min-h-0 flex-1 flex-col">
-					<FileMediaPreview active={active} hostId={hostId} kind={media} path={path} sessionId={sessionId} source={{ kind: "artifact", rawUrl, savedVersion: version }} version={version} />
+					<FileMediaPreview active={active} kind={media} path={path} sessionId={sessionId} source={{ kind: "artifact", rawUrl, savedVersion: version }} version={version} />
 				</div>
 			) : <div className="board-scrollbar min-h-0 flex-1 select-text overflow-x-hidden overflow-y-auto overscroll-contain">
 				{query.isPending ? (
@@ -253,7 +249,7 @@ export function ArtifactVersionPreview({
 							<div className="border-b border-border bg-warning/10 px-3 py-1.5 text-xs text-warning">{t("artifacts.history.truncated")}</div>
 						) : null}
 						{markdown ? (
-							<MarkdownFileView artifactOrigin={artifactOrigin} content={query.data.content} filePath={path} hostId={hostId} sessionId={sessionId} truncated={false} version={query.dataUpdatedAt} />
+							<MarkdownFileView artifactOrigin={artifactOrigin} content={query.data.content} filePath={path} sessionId={sessionId} truncated={false} version={query.dataUpdatedAt} />
 						) : (
 							<pre className="whitespace-pre-wrap break-words p-4 font-mono text-sm text-foreground">{query.data.content}</pre>
 						)}

@@ -13,10 +13,9 @@ afterEach(async () => {
 });
 
 it.each([
-	{ hostId: undefined, method: "browser", opensAutomatically: false, showsLink: true },
-	{ hostId: "local", method: "browser", opensAutomatically: false, showsLink: true },
-	{ hostId: undefined, method: "device_code", opensAutomatically: true, showsLink: true },
-])("restricts browser opening for a recovered $method login on $hostId", async ({ hostId, method, opensAutomatically, showsLink }) => {
+	{ method: "browser", opensAutomatically: false, showsLink: true },
+	{ method: "device_code", opensAutomatically: true, showsLink: true },
+])("restricts browser opening for a recovered $method login", async ({ method, opensAutomatically, showsLink }) => {
 	const client = apiClient;
 	const recovered: AgentLoginSnapshot = {
 		id: "recovered-" + method, agentId: "codex", method, status: "running", expiresAt: "2026-11-02T12:00:00Z",
@@ -31,7 +30,7 @@ it.each([
 		render(<HarnessLoginPanel agentId="codex" methods={[
 			{ id: "browser", label: "ChatGPT in browser", secret: false },
 			{ id: "device_code", label: "Device code", secret: false },
-		]} hostId={hostId} onVerify={vi.fn().mockResolvedValue(true)} onClose={vi.fn()} onTerminal={vi.fn()} />);
+		]} onVerify={vi.fn().mockResolvedValue(true)} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		await userEvent.setup().click(screen.getByRole("button", { name: "Device code" }));
 		await waitFor(() => expect(screen.getByRole("status")).toBeVisible());
 		expect(post).toHaveBeenCalledWith("/api/v1/agents/{agent}/auth/operations", { params: { path: { agent: "codex" } }, body: { method: "device_code" } });
@@ -63,7 +62,7 @@ it.each(["old-login", "recovered-login"])("finishes stale startup and disposal b
 		const first = render(<HarnessLoginPanel {...props} />);
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		first.unmount();
-		render(<HarnessLoginPanel {...props} hostId="local" />);
+		render(<HarnessLoginPanel {...props} />);
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		expect(post).toHaveBeenCalledTimes(1);
 		await act(async () => finishStart({ data: old }));

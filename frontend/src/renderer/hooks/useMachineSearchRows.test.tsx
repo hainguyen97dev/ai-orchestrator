@@ -16,8 +16,8 @@ function local(query: string, ids: string[]): SessionSearchResponse {
 	};
 }
 
-function remoteAnswer(hostId: string, results: ReturnType<typeof hit>[]): MachineSearchAnswer {
-	return { hostId, label: hostId, outcome: "searched", results, total: results.length };
+function remoteAnswer(results: ReturnType<typeof hit>[]): MachineSearchAnswer {
+	return { label: "machine", outcome: "searched", results, total: results.length };
 }
 
 function remote(query: string, answers: MachineSearchAnswer[], settled: boolean): RemoteMachineSearch {
@@ -49,7 +49,7 @@ describe("useMachineSearchRows", () => {
 	it("waits briefly for the other machines, so the ones that answer in time are ranked in", () => {
 		const { result, rerender } = render({ query: "standup", local: local("standup", ["a1", "a2"]), localFailed: false, remote: remote("standup", [], false), limit: 8 });
 		expect(result.current).toEqual({ rows: [], current: false });
-		rerender({ query: "standup", local: local("standup", ["a1", "a2"]), localFailed: false, remote: remote("standup", [remoteAnswer("h_air", [hit("named", true)])], true), limit: 8 });
+		rerender({ query: "standup", local: local("standup", ["a1", "a2"]), localFailed: false, remote: remote("standup", [remoteAnswer([hit("named", true)])], true), limit: 8 });
 		// The remote session named for the query leads, though it answered second.
 		expect(ids(result.current.rows)).toEqual(["named", "a1", "a2"]);
 		expect(result.current.current).toBe(true);
@@ -57,7 +57,7 @@ describe("useMachineSearchRows", () => {
 
 	// QA: one slow machine held every other machine's rows back for six seconds.
 	it("shows what has answered once the wait is over, and adds a slow machine's rows below later", () => {
-		const fast = remoteAnswer("h_air", [hit("air-1")]);
+		const fast = remoteAnswer([hit("air-1")]);
 		const { result, rerender } = render({ query: "deploy", local: local("deploy", ["a1", "a2"]), localFailed: false, remote: remote("deploy", [fast], false), limit: 8 });
 		expect(result.current.rows).toEqual([]);
 		act(() => {
@@ -65,7 +65,7 @@ describe("useMachineSearchRows", () => {
 		});
 		expect(ids(result.current.rows)).toEqual(["a1", "air-1", "a2"]);
 		expect(result.current.current).toBe(true);
-		const slow = remoteAnswer("h_slow", [hit("slow-named", true)]);
+		const slow = remoteAnswer([hit("slow-named", true)]);
 		rerender({ query: "deploy", local: local("deploy", ["a1", "a2"]), localFailed: false, remote: remote("deploy", [fast, slow], true), limit: 8 });
 		// Named for the query, but late: it goes below, so nothing moves under the cursor.
 		expect(ids(result.current.rows)).toEqual(["a1", "air-1", "a2", "slow-named"]);
@@ -108,7 +108,7 @@ describe("useMachineSearchRows", () => {
 
 	// Review: a local search that never answers must not hide the machines that did.
 	it("shows the other machines' rows once this machine misses its deadline, and adds its rows if they come later", () => {
-		const air = remote("flaky", [remoteAnswer("h_air", [hit("air-1")])], true);
+		const air = remote("flaky", [remoteAnswer([hit("air-1")])], true);
 		const { result, rerender } = render({ query: "flaky", local: undefined, localFailed: false, remote: air, limit: 8 });
 		expect(result.current).toEqual({ rows: [], current: false });
 		act(() => {
@@ -121,12 +121,12 @@ describe("useMachineSearchRows", () => {
 	});
 
 	it("shows the other machines' rows when this machine's search failed", () => {
-		const { result } = render({ query: "flaky", local: undefined, localFailed: true, remote: remote("flaky", [remoteAnswer("h_air", [hit("air-1")])], true), limit: 8 });
+		const { result } = render({ query: "flaky", local: undefined, localFailed: true, remote: remote("flaky", [remoteAnswer([hit("air-1")])], true), limit: 8 });
 		expect(ids(result.current.rows)).toEqual(["air-1"]);
 	});
 
 	it("ignores answers that belong to another query", () => {
-		const { result } = render({ query: "flaky", local: local("flaky", ["a1"]), localFailed: false, remote: remote("flak", [remoteAnswer("h_air", [hit("old")])], true), limit: 8 });
+		const { result } = render({ query: "flaky", local: local("flaky", ["a1"]), localFailed: false, remote: remote("flak", [remoteAnswer([hit("old")])], true), limit: 8 });
 		expect(result.current.rows).toEqual([]);
 		act(() => {
 			vi.advanceTimersByTime(MACHINE_SEARCH_GATHER_MS);

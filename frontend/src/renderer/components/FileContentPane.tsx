@@ -20,7 +20,7 @@ import {
 	type FilesSource,
 } from "../hooks/useSessionWorkspaceFiles";
 import { usePierreFileHighlightReady } from "../hooks/usePierreFileHighlight";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { subscribeWorkspaceFileChanges } from "../lib/workspace-file-events";
 import { sessionUiKey } from "../lib/session-keys";
 import { cn } from "../lib/utils";
@@ -99,7 +99,6 @@ export function FileContentPane({
 	previousPath,
 	rememberDisplayMode = false,
 	sessionId,
-	hostId,
 	split,
 	scope = "combined",
 	source = DEFAULT_FILES_SOURCE,
@@ -125,7 +124,6 @@ export function FileContentPane({
 	/** Restore the display mode picked in the toolbar when this pane remounts (centre file tabs). */
 	rememberDisplayMode?: boolean;
 	sessionId: string;
-	hostId?: string;
 	split: boolean;
 	scope?: WorkspaceDiffScope;
 	source?: FilesSource;
@@ -177,7 +175,7 @@ export function FileContentPane({
 	const queryClient = useQueryClient();
 	const openInBrowser = useContext(AppBrowserLinkContext);
 	const setFileDisplayMode = useUiStore((state) => state.setFileDisplayMode);
-	const uiSessionId = sessionUiKey(sessionId,hostId);
+	const uiSessionId = sessionUiKey(sessionId);
  const displayModePath = source.kind === "snapshot" ? `${JSON.stringify(source)}:${path}` : path;
 	// A mode picked in the toolbar outlives the pane: switching sessions
 	// unmounts it, and coming back should not drop Rich preview.
@@ -196,26 +194,26 @@ export function FileContentPane({
 	const sourceHighlightReady = usePierreFileHighlightReady(path);
 	useEffect(() => {
 		if (!path || source.kind !== "workspace" || commitSha) return;
-		return subscribeWorkspaceFileChanges(sessionId, queryClient, hostId);
-	}, [path, source.kind, commitSha, sessionId, queryClient, hostId]);
+		return subscribeWorkspaceFileChanges(sessionId, queryClient);
+	}, [path, source.kind, commitSha, sessionId, queryClient]);
 	// A background refetch mid-selection would re-render the pane out from under
 	// an active native text selection.
 	const [selectionOrMenuActive, setSelectionOrMenuActive] = useState(false);
 	const selectionPane = useRef<HTMLDivElement>(null);
-	const selectionIdentity = JSON.stringify([sessionId, hostId, path, source, scope, commitSha, mode, editing, initialRequestKey, annotationRange?.requestKey]);
+	const selectionIdentity = JSON.stringify([sessionId, path, source, scope, commitSha, mode, editing, initialRequestKey, annotationRange?.requestKey]);
 	// The daemon serves workspace files by relative path only. An absolute path
 	// that reaches here was not inside the session, so say that rather than
 	// sending a request that can only fail.
 	const outsideWorkspace = source.kind === "workspace" && isAbsoluteFileReference(path ?? "");
 	const queryResult = useQuery({
-		...sessionSourceFileQueryOptions(sessionId, source, path ?? "", t(source.kind === "artifact" ? "files.error.loadArtifact" : "files.error.loadWorkspaceFile"), scope, commitSha, previousPath, hostId),
+		...sessionSourceFileQueryOptions(sessionId, source, path ?? "", t(source.kind === "artifact" ? "files.error.loadArtifact" : "files.error.loadWorkspaceFile"), scope, commitSha, previousPath),
 		refetchOnWindowFocus: true,
 		enabled: Boolean(path) && !outsideWorkspace && !selectionOrMenuActive,
 	});
 	const query = { ...queryResult, data: useSelectionSnapshot(selectionPane, queryResult.data, selectionIdentity) };
 	const canReadLiveText = Boolean(path) && !fileMediaKind(path ?? "") && !outsideWorkspace && mode === "file" && !editing && !initialEditing && !selectionOrMenuActive && source.kind === "workspace" && !commitSha && (scope === "combined" || scope === "uncommitted" || scope === "unstaged" || scope === "untracked");
 	const liveTextResult = useQuery({
-		...sessionSourceFileRevisionQueryOptions({ path: path ?? "", scope, sessionId, hostId, side: "after", source }),
+		...sessionSourceFileRevisionQueryOptions({ path: path ?? "", scope, sessionId, side: "after", source }),
 		enabled: canReadLiveText,
 		staleTime: 5_000,
 		refetchOnWindowFocus: true,
@@ -225,7 +223,7 @@ export function FileContentPane({
 
  // Each annotation open must verify rows from this request's fresh source,
  // rather than a still-mounted pane's previous query cache.
-	const annotationRequest = annotationRange ? JSON.stringify([hostId, sessionId, path, source, scope, commitSha, annotationRange.requestKey]) : undefined;
+	const annotationRequest = annotationRange ? JSON.stringify([sessionId, path, source, scope, commitSha, annotationRange.requestKey]) : undefined;
 	const [annotationReadyRequest, setAnnotationReadyRequest] = useState<string>();
 	const refreshGeneration = useRef(0);
 	const refreshSource = useCallback(async () => {
@@ -262,7 +260,7 @@ export function FileContentPane({
 		setEditing(initialEditing && source.kind !== "snapshot");
 		setDraft("");
 		setSaveError("");
-	}, [commitSha, hostId, initialEditing, initialMode, initialRequestKey, path, rememberDisplayMode, scope, sessionId, source, uiSessionId,displayModePath]);
+	}, [commitSha, initialEditing, initialMode, initialRequestKey, path, rememberDisplayMode, scope, sessionId, source, uiSessionId,displayModePath]);
 	const selectMode = (next: FileViewMode) => {
 		setMode(next);
 		if (rememberDisplayMode && path) setFileDisplayMode(uiSessionId, displayModePath!, next, initialRequestKey);
@@ -288,7 +286,6 @@ export function FileContentPane({
 						expectedFileFingerprint: detail.fileFingerprint,
 						path,
 						sessionId,
-						hostId,
 					});
 				queryClient.setQueryData(sessionArtifactFileQueryOptions(sessionId, path, source.rawUrl).queryKey, {
 					...detail,
@@ -297,7 +294,7 @@ export function FileContentPane({
 					size: saved.size,
 				});
 				// The session's artifact list carries each file's modified time.
-				await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
+				await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 				setEditing(false);
 				setDraft("");
 				setMode(initialMode);
@@ -308,12 +305,10 @@ export function FileContentPane({
 				expectedFileFingerprint: detail.fileFingerprint,
 				path,
 				sessionId,
-				hostId,
 			});
-			queryClient.setQueryData(sessionWorkspaceFileQueryKey(sessionId, path, scope, commitSha, hostId), saved);
+			queryClient.setQueryData(sessionWorkspaceFileQueryKey(sessionId, path, scope, commitSha), saved);
 			await queryClient.invalidateQueries({
-				predicate: ({ queryKey }) => queryKey[1] === (hostId ?? sessionId)
-					&& (!hostId || queryKey[2] === sessionId) && [
+				predicate: ({ queryKey }) => queryKey[1] === (sessionId) && [
 					"session-workspace-files",
 					"session-workspace-history",
 					"session-workspace-tree",
@@ -330,7 +325,7 @@ export function FileContentPane({
 		} finally {
 			setSaving(false);
 		}
-	}, [commitSha, draft, initialMode, path, query.data, queryClient, saving, scope, sessionId, source, hostId, t]);
+	}, [commitSha, draft, initialMode, path, query.data, queryClient, saving, scope, sessionId, source, t]);
 	useEffect(() => {
 		if (!active || !editing) return;
 		const onSaveShortcut = (event: KeyboardEvent) => {
@@ -372,7 +367,7 @@ export function FileContentPane({
 				<WorkspaceEntryIcon className="size-icon-base" kind="file" name={path.split("/").pop() ?? path} />
 				<span className="truncate">{path}</span>
 			</div>
-			<ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={{ ...annotation, begin: () => {} }} detail={preview} sessionId={sessionId} hostId={hostId} scope={scope} onContentReady={onContentReady} revealLine={initialLine ? { line: initialLine, requestKey: initialRequestKey } : undefined} onRevealLineConsumed={onInitialLineConsumed} />
+			<ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={{ ...annotation, begin: () => {} }} detail={preview} sessionId={sessionId} scope={scope} onContentReady={onContentReady} revealLine={initialLine ? { line: initialLine, requestKey: initialRequestKey } : undefined} onRevealLineConsumed={onInitialLineConsumed} />
 			{query.error ? <PanelMessage action={retryAction}>{query.error.message}</PanelMessage> : null}
 		</div>;
 	}
@@ -430,7 +425,6 @@ export function FileContentPane({
 				scope={scope}
 				sessionId={sessionId}
 				commitSha={commitSha}
-				hostId={hostId}
 				source={source}
 				markdownEditing={editing && markdownAvailable}
 				mediaKind={mediaKind}
@@ -440,7 +434,7 @@ export function FileContentPane({
 	);
 
 	const renderedView = markdownAvailable
-		? <MarkdownFileView content={detail.content} filePath={path} hostId={hostId} sessionId={sessionId} artifactOrigin={artifactOriginOf(source)} snapshotSource={source.kind === "snapshot" ? source : undefined} truncated={detail.contentTruncated} version={query.dataUpdatedAt} />
+		? <MarkdownFileView content={detail.content} filePath={path} sessionId={sessionId} artifactOrigin={artifactOriginOf(source)} snapshotSource={source.kind === "snapshot" ? source : undefined} truncated={detail.contentTruncated} version={query.dataUpdatedAt} />
 		: canRenderTable(path, detail) ? <TableFileView content={detail.content} path={path} />
 		: canRenderMermaid(path, detail) ? <div className="p-3"><MermaidBlock code={detail.content} /></div>
 		: <SvgFileView content={detail.content} path={path} />;
@@ -613,13 +607,12 @@ export function FileContentPane({
 				detailLoadedAt={query.dataUpdatedAt}
 				emptyFallback={
 					!detail.binary && !detail.contentTruncated && !detail.deleted && detail.content ? (
-						<ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={annotation} detail={detail} hostId={hostId} scope={scope} sessionId={sessionId} />
+						<ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={annotation} detail={detail} scope={scope} sessionId={sessionId} />
 					) : undefined
 				}
 				filePath={path}
 				onActiveSelectionChange={setSelectionOrMenuActive}
 				sessionId={sessionId}
-				hostId={hostId}
 				split={split && canSplitCompare(detail.status)}
 				wrap
 			/>
@@ -638,7 +631,6 @@ export function FileContentPane({
 						sessionId={sessionId}
 						split={split && canSplitCompare(detail.status)}
 						commitSha={commitSha}
-						hostId={hostId}
 						source={source}
 						// Files panel preview: the compact toolbar already shows the name
 						// and counts, and its filler gutters sit on the canvas.
@@ -679,14 +671,14 @@ function artifactOriginOf(source: FilesSource): string | undefined {
 	}
 }
 
-function CompleteFileView({ active = true, annotationReady = true, annotationRange, annotation, commitSha, detail, editing, markdownEditing = false, mediaKind, onContentReady, onEditChange, onRevealLineConsumed, revealLine, scope, sessionId, hostId, source, version }: { active?: boolean; annotationReady?: boolean; annotationRange?: FileAnnotationRange; annotation: FileAnnotationModel; commitSha?: string; detail: WorkspaceFileDetail; editing: boolean; markdownEditing?: boolean; mediaKind?: FileMediaKind; onContentReady?: () => void; onEditChange: (content: string) => void; onRevealLineConsumed?: (requestKey: number) => void; revealLine?: { line: number; requestKey: number }; scope: WorkspaceDiffScope; sessionId: string; hostId?: string; source: FilesSource; version: number | string }) {
+function CompleteFileView({ active = true, annotationReady = true, annotationRange, annotation, commitSha, detail, editing, markdownEditing = false, mediaKind, onContentReady, onEditChange, onRevealLineConsumed, revealLine, scope, sessionId, source, version }: { active?: boolean; annotationReady?: boolean; annotationRange?: FileAnnotationRange; annotation: FileAnnotationModel; commitSha?: string; detail: WorkspaceFileDetail; editing: boolean; markdownEditing?: boolean; mediaKind?: FileMediaKind; onContentReady?: () => void; onEditChange: (content: string) => void; onRevealLineConsumed?: (requestKey: number) => void; revealLine?: { line: number; requestKey: number }; scope: WorkspaceDiffScope; sessionId: string; source: FilesSource; version: number | string }) {
 	const { t } = useTranslation();
 	const needsRevision = !mediaKind && source.kind !== "artifact" && source.kind !== "snapshot" && (detail.deleted || detail.contentTruncated) && !detail.imageMediaType;
 	const revision = useQuery({
-		...sessionSourceFileRevisionQueryOptions({ commitSha, path: detail.path, scope, sessionId, hostId, side: detail.deleted ? "before" : "after", source, workspaceVersion: detail.workspaceVersion }),
+		...sessionSourceFileRevisionQueryOptions({ commitSha, path: detail.path, scope, sessionId, side: detail.deleted ? "before" : "after", source, workspaceVersion: detail.workspaceVersion }),
 		enabled: needsRevision,
 	});
-	if (mediaKind && !editing) return <FileMediaPreview active={active} hostId={hostId} kind={mediaKind} path={detail.path} sessionId={sessionId} source={source} side={detail.deleted ? "before" : "after"} version={version} />;
+	if (mediaKind && !editing) return <FileMediaPreview active={active} kind={mediaKind} path={detail.path} sessionId={sessionId} source={source} side={detail.deleted ? "before" : "after"} version={version} />;
 	if (needsRevision && revision.isPending && revision.isFetching) return <PanelMessage>{t("files.loading")}</PanelMessage>;
 	const retryRevision = <span data-file-annotation-retry={annotationRange?.requestKey}><RetryButton onClick={() => void revision.refetch({ cancelRefetch: false })} /></span>;
 	if (needsRevision && revision.error) return <PanelMessage action={retryRevision}>{revision.error.message}</PanelMessage>;
@@ -709,14 +701,13 @@ function CompleteFileView({ active = true, annotationReady = true, annotationRan
 				onRevealLineConsumed={onRevealLineConsumed}
 				revealLine={revealLine}
 				sessionId={sessionId}
-				hostId={hostId}
 				side={detail.deleted ? "before" : "after"}
 				scope={scope}
 			/>
 		);
 	}
 	if (markdownEditing) return <MarkdownEditor filePath={detail.path} onChange={onEditChange} value={detail.content} />;
-	return <ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={annotation} detail={detail} side={detail.deleted ? "before" : "after"} editing={editing} imageUrl={artifactImageUrl(source, version)} onContentReady={onContentReady} onEditChange={onEditChange} onRevealLineConsumed={onRevealLineConsumed} revealLine={revealLine} scope={scope} sessionId={sessionId} hostId={hostId} />;
+	return <ReadOnlyFileView annotationRange={annotationRange} annotationReady={annotationReady} source={source} commitSha={commitSha} annotation={annotation} detail={detail} side={detail.deleted ? "before" : "after"} editing={editing} imageUrl={artifactImageUrl(source, version)} onContentReady={onContentReady} onEditChange={onEditChange} onRevealLineConsumed={onRevealLineConsumed} revealLine={revealLine} scope={scope} sessionId={sessionId} />;
 }
 
 // An artifact image loads from its raw URL. The load time joins the URL so a

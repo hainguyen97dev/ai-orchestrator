@@ -1,10 +1,10 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Play } from "@/components/app-icons";
 import { aoBridge } from "../lib/bridge";
-import { clientForSessionHost } from "../lib/local-daemon-client";
-import { cloudSessionsQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { useCanResumeAgent } from "../hooks/useCanResumeAgent";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
@@ -22,23 +22,21 @@ export function ResumeAgentControl({
 	className,
 	containerClassName,
 	session,
-	hostId,
 }: {
 	className?: string;
 	containerClassName?: string;
 	session: WorkspaceSession;
-	hostId?: string;
 }) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const canResume = useCanResumeAgent(session, hostId);
+	const canResume = useCanResumeAgent(session);
 	// A Cloud session's exited agent starts again in its live worker, through
 	// the control plane rather than this machine's daemon.
 	const canResumeCloud = Boolean(session.cloud) && sessionAgentExited(session);
 	const { client: cloudClient } = useCloudCp(Boolean(session.cloud));
-	const resuming = useIsMutating({ mutationKey: ["resume-agent", hostId ?? "local", session.id] }) > 0;
+	const resuming = useIsMutating({ mutationKey: ["resume-agent", "local", session.id] }) > 0;
 	const resume = useMutation({
-		mutationKey: ["resume-agent", hostId ?? "local", session.id],
+		mutationKey: ["resume-agent", "local", session.id],
 		mutationFn: async () => {
 			if (usePreviewData) return;
 			if (session.cloud) {
@@ -46,18 +44,18 @@ export function ResumeAgentControl({
 				if (!restarted.requested) throw new Error(t("inspector.resumeAgentAlreadyRunning"));
 				return undefined;
 			}
-			const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/resume-agent", {
+			const { data, error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/resume-agent", {
 				params: { path: { sessionId: session.id } },
 			});
 			if (error) throw apiErrorException(error, `Failed to resume agent (${response.status})`);
 			return data;
 		},
 		onSuccess: async (data) => {
-			await queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKeyForHost(hostId) });
+			await queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKey });
 			if (data?.resumeMode === "saved_prompt") {
 				void aoBridge.notifications
 					.show({
-						id: `resume-agent-fallback:${hostId ?? "local"}:${session.id}:${Date.now()}`,
+						id: `resume-agent-fallback:local:${session.id}:${Date.now()}`,
 						title: t("inspector.startedFromPrompt"),
 						body: t("inspector.resumeFallbackBody"),
 					})

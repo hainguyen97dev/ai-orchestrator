@@ -1,10 +1,10 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { sessionScmSummaryQueryKey, type SessionPRSummary } from "./useSessionScmSummary";
 
-export const prDetailsLoadQueryKey = (url: string, hostId?: string) => ["pr-details-load", hostId ?? "local", url] as const;
+export const prDetailsLoadQueryKey = (url: string) => ["pr-details-load", "local", url] as const;
 
 /**
  * Asks the daemon, once, to read a PR's details when none are stored. The SCM
@@ -12,23 +12,23 @@ export const prDetailsLoadQueryKey = (url: string, hostId?: string) => ["pr-deta
  * closed before then would otherwise show them loading for good. Returns true
  * when that read failed, so the view can say so instead of waiting.
  */
-export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: string, hostId?: string, enabled = true): boolean {
+export function usePRDetailsLoad(pr: SessionPRSummary | undefined, sessionId: string, enabled = true): boolean {
 	const queryClient = useQueryClient();
 	const query = useQuery({
-		queryKey: prDetailsLoadQueryKey(pr?.url ?? "", hostId),
+		queryKey: prDetailsLoadQueryKey(pr?.url ?? ""),
 		enabled: enabled && !usePreviewData && Boolean(pr?.url) && !pr?.detailsObservedAt,
 		// One read per PR: the observer keeps an open PR's details current after it.
 		staleTime: Infinity,
 		retry: false,
 		queryFn: async () => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/details", {
+			const { error } = await apiClient.POST("/api/v1/prs/{id}/details", {
 				params: { path: { id: String(pr!.number) } },
 				body: { prUrl: pr!.url },
 			});
 			if (error) throw apiErrorException(error);
 			// The details are stored apart from the PR's row, so no change event
 			// follows: refresh every session on this host that shows the PR.
-			const [scope, host] = sessionScmSummaryQueryKey(sessionId, hostId);
+			const [scope, host] = sessionScmSummaryQueryKey(sessionId);
 			await queryClient.invalidateQueries({
 				predicate: ({ queryKey, state }) => queryKey[0] === scope && queryKey[1] === host && (queryKey[2] === sessionId || showsPR(state.data, pr!.url)),
 			});

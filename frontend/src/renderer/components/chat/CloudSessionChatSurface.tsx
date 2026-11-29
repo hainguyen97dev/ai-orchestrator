@@ -1608,7 +1608,7 @@ export function CloudSessionChatSurface({
 	}) => void;
 }) {
 	const cloud = session.cloud;
-	const openSessionLink = useSessionLinkNavigation(undefined, "cloud");
+	const openSessionLink = useSessionLinkNavigation("cloud");
 	const openLinkInBrowser = useSessionBrowserLink(session, onOpenLinkInBrowser);
 	const { client, ready, userId, baseUrl } = useCloudCp();
 	const restoreSession = useRestoreSession();
@@ -2413,7 +2413,7 @@ export function CloudSessionChatSurface({
 			if (!artifactAtPath(session.artifactFiles, artifact)) {
 				void queryClient.invalidateQueries({ queryKey: cloud?.shared ? sharedCloudWorkspacesQueryKey : cloudSessionsQueryKey });
 			}
-			requestWorkspaceFileOpen(session.id, artifact, undefined, "artifact");
+			requestWorkspaceFileOpen(session.id, artifact, "artifact");
 			return;
 		}
 		if (!path.startsWith("/") || !cloud) {
@@ -2469,7 +2469,7 @@ export function CloudSessionChatSurface({
 		harnessView: "cloud",
 	}), [activeTurn, agentSwitchAllowed, cloud?.orgId, cloudSwitch.agents, cloudSwitch.switching, pendingSwitch, session.provider, session.workspaceId]);
 	// The worker runs its own Claude Code, so this computer's CLI version gates nothing here.
-	const { models: choiceModels, configOptions } = useChatModelChoices(session.provider, listedModels, providerOptions.length ? providerOptions : undefined, shownSettings.model, undefined, true, false);
+	const { models: choiceModels, configOptions } = useChatModelChoices(session.provider, listedModels, providerOptions.length ? providerOptions : undefined, shownSettings.model, true, false);
 	// With no list of the session's own yet, Claude's choices come from the device's
 	// own catalog, which marks its own default: not the session's either until its
 	// messages have loaded.

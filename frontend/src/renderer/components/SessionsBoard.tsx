@@ -35,7 +35,7 @@ import { useBackgroundTaskReadings } from "../hooks/useBackgroundTasks";
 import { BackgroundTasksBadge } from "./BackgroundTasks";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { useSessionParticipants } from "../hooks/useSessionParticipants";
-import { useCloudProjectsQuery, useRemoteProjectQuery, useWorkspaceQuery, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { useCloudProjectsQuery, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { useCloudOffering } from "../hooks/useCloudOffering";
 import { FREESTYLE_PROVIDER, projectSandboxProvider, SHARE_FEATURE } from "../lib/cloud-offering";
 import { useTeamsEnabled } from "../hooks/useTeamsEnabled";
@@ -51,12 +51,7 @@ import { useUiStore } from "../stores/ui-store";
 import { DaemonStartupLoader } from "./DaemonStartupLoader";
 import { useBoardPresentation } from "../hooks/useBoardPresentation";
 import { useProjectOrchestratorAction } from "../hooks/useProjectOrchestratorAction";
-import { openRemoteOrchestrator } from "../lib/local-daemon-client";
-import { labelForHost } from "../lib/local-daemon-client";
-import { cn } from "../lib/utils";
-import { useConnectedHosts } from "../hooks/useLocalHostConnection";
 import { LOCAL_HOST, refKey, sessionUiKey } from "../lib/session-keys";
-import { useShellMaybe } from "../lib/shell-context";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { ProjectTerminationFeedback } from "./SessionTopbarActions";
 import { ProjectBoardActions } from "./ProjectBoardActions";
@@ -75,37 +70,28 @@ const BOARD_FIND_YIELDS_TO = "[role='dialog'], input, textarea, [contenteditable
 type SessionsBoardProps = {
 	/** When set, the board shows only this project's sessions. */
 	projectId?: string;
-	hostId?: string;
 };
 
-export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
+export function SessionsBoard({ projectId }: SessionsBoardProps) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const shell = useShellMaybe();
-	const connected = useConnectedHosts().includes(hostId ?? "");
-	const hostOffline = Boolean(hostId) && !connected;
-	const savedHost = hostId ? shell?.remoteHosts?.find((host) => host.hostId === hostId) : undefined;
-	const hostLabel = hostId ? labelForHost(hostId) ?? savedHost?.label ?? hostId : undefined;
-	const scopeKey = refKey({ host: hostId ?? LOCAL_HOST, id: projectId ?? "all" });
+	const scopeKey = refKey({ host: LOCAL_HOST, id: projectId ?? "all" });
 	// Lanes follow the daemon's delivery order: building -> validating ->
 	// in review -> ready. The middle two are one review-feedback loop, split by
 	// whose turn it is.
 	const columns: KanbanColumnView[] = boardKanbanColumnOrder.map((column) => getKanbanColumnView(column, t));
 	const localWorkspaceQuery = useWorkspaceQuery();
-	const remoteProjectQuery = useRemoteProjectQuery(hostId ?? "", projectId ?? "");
 	const all = localWorkspaceQuery.data ?? [];
-	const workspaces = hostId
-		? remoteProjectQuery.data ? [remoteProjectQuery.data] : []
-		: projectId ? all.filter((candidate) => candidate.id === projectId) : all;
+	const workspaces = projectId ? all.filter((candidate) => candidate.id === projectId) : all;
 	const workspace = projectId ? workspaces[0] : undefined;
 	// A Freestyle cloud project's orchestrator starts in place (see
 	// OrchestratorStartingChat); its session does not exist yet, so the
 	// project's provider decides, as the control plane's does.
 	// Only this machine's cloud projects start in place: a remote host's board
 	// never reads this machine's cloud settings (as useCloudCp below).
-	const localCloudBoard = !hostId && workspace?.kind === CLOUD_PROJECT_KIND;
-	const backgroundTasks = useBackgroundTaskReadings(!hostId && !localCloudBoard, projectId);
+	const localCloudBoard = workspace?.kind === CLOUD_PROJECT_KIND;
+	const backgroundTasks = useBackgroundTaskReadings(!localCloudBoard, projectId);
 	const cloudProjects = useCloudProjectsQuery({ enabled: localCloudBoard });
 	const offering = useCloudOffering(localCloudBoard);
 	const cloudProject = cloudProjects.data?.find((candidate) => candidate.id === projectId);
@@ -115,7 +101,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const boardLabel = t("shell.board");
 	const liveSessions = workspaces.flatMap((workspace) => workerSessions(workspace.sessions)).filter((session) => !session.needsResume || isArchivedSession(session));
 	const demoWorkspaceId = projectId ?? workspaces[0]?.id;
-	const sessions = !hostId && usesPreviewWorkspaceData && demoWorkspaceId && liveSessions.length === 0
+	const sessions = usesPreviewWorkspaceData && demoWorkspaceId && liveSessions.length === 0
 		? demoBoardSessions(demoWorkspaceId)
 		: liveSessions;
 	const orchestrator = projectId ? newestActiveOrchestrator(workspaces[0]?.sessions ?? []) : undefined;
@@ -124,13 +110,12 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 		project: workspace,
 		orchestrator,
 		source: "board",
-		hostId,
 	});
 	const { isProjectRestarting, isProvisioning } = projectActions;
 	// A Freestyle cloud project just created starts its orchestrator on its own
 	// (only those are flagged, see CreateProjectFlow), so it opens on the
 	// orchestrator starting in place rather than on an empty board.
-	const autoStartFlagged = useUiStore((state) => !hostId && projectId !== undefined && state.autoStartOrchestratorProjectIds.has(projectId));
+	const autoStartFlagged = useUiStore((state) => projectId !== undefined && state.autoStartOrchestratorProjectIds.has(projectId));
 	const autoStartPending = autoStartFlagged && !orchestrator;
 	const { openOrchestrator } = projectActions;
 	useEffect(() => {
@@ -161,7 +146,6 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	);
 	const setProjectRestarting = useUiStore((state) => state.setProjectRestarting);
 	const setOrchestratorReplacementError = useUiStore((state) => state.setOrchestratorReplacementError);
-	const setOrchestratorStartupError = useUiStore((state) => state.setOrchestratorStartupError);
 	const health = workspace ? orchestratorHealth(workspace, isProjectRestarting) : { state: "ok" as const };
 	// Someone this project was shared with works through what was shared and
 	// the owner's orchestrator: they can't start tasks or an orchestrator
@@ -171,8 +155,8 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const archivedCount = sessions.filter(isArchivedSession).length;
 	const activeSessions = sessions.filter((candidate) => !isArchivedSession(candidate));
 	// Who is in each shared cloud session, read without joining any of them.
-	const participantsBySession = useSessionParticipants(activeSessions, !hostId);
-	const cloudBoard = !hostId && activeSessions.some((session) => Boolean(session.cloud));
+	const participantsBySession = useSessionParticipants(activeSessions, true);
+	const cloudBoard = activeSessions.some((session) => Boolean(session.cloud));
 	const { userId: cloudUserId } = useCloudCp(cloudBoard);
 	// Share on a card, as the session header has it: only the session's own
 	// organization shares it, once WorkOS enables sharing for that organization,
@@ -244,23 +228,21 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 		hasProjects: workspaces.length > 0,
 		hasWorkerSessions: liveSessions.length > 0,
 	});
-	const showStartup = !hostId && presentation.showStartup;
-	const showWelcome = !hostId && presentation.showWelcome;
-	const showProjectEmpty = hostId
-		? connected && remoteProjectQuery.isSuccess && Boolean(workspace) && liveSessions.length === 0
-		: presentation.showProjectEmpty;
+	const showStartup = presentation.showStartup;
+	const showWelcome = presentation.showWelcome;
+	const showProjectEmpty = presentation.showProjectEmpty;
 	// Memory and CPU monitoring is a developer tool: the light, the card chips
 	// and the window behind them only exist with Diagnostics on in Developer mode.
 	// They read this machine, so another machine's board shows none of them.
 	const diagnostics = useDiagnosticsEnabled();
 	// The light leads the board's actions, before the Task button, not in the archive bar.
-	const memoryLight = diagnostics && !hostId ? <AppMemoryIndicator /> : null;
+	const memoryLight = diagnostics ? <AppMemoryIndicator /> : null;
 	// Per-session readings feed each card's resource chip. Chips are grey
 	// unless the machine is tight and the card is part of the fix (idle, or
 	// the single largest).
-	const sessionMemory = useSessionMemory(projectId, !hostId).data;
+	const sessionMemory = useSessionMemory(projectId, true).data;
 	const memoryBySession = diagnostics ? sessionMemory : undefined;
-	const pressure = usePressureState(!hostId);
+	const pressure = usePressureState(true);
 	const chipToneOf = useMemo(() => {
 		const now = Date.now();
 		const facts = sessions
@@ -275,38 +257,23 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const activeScopeRef = useRef(scopeKey);
 	activeScopeRef.current = scopeKey;
 	const openSession = useCallback((session: WorkspaceSession) => {
-		if (session.kind === "worker") recordManualWorkerOpen(session.id, hostId);
-		void navigate(sessionNavigateTarget(session.workspaceId, session.id, hostId));
-	}, [navigate, hostId]);
+		if (session.kind === "worker") recordManualWorkerOpen(session.id);
+		void navigate(sessionNavigateTarget(session.workspaceId, session.id));
+	}, [navigate]);
 	const openSessionArtifact = useCallback((session: WorkspaceSession, path: string) => {
-		useUiStore.getState().requestWorkspaceFileOpen(session.id, path, hostId, "artifact");
+		useUiStore.getState().requestWorkspaceFileOpen(session.id, path, "artifact");
 		openSession(session);
-	}, [openSession, hostId]);
+	}, [openSession]);
 	const openSessionArtifacts = useCallback((session: WorkspaceSession) => {
-		const uiKey = sessionUiKey(session.id, hostId);
+		const uiKey = sessionUiKey(session.id);
 		useUiStore.getState().initializeInspectorSession(uiKey, Boolean(session.previewUrl), true);
 		useUiStore.getState().setInspectorView(uiKey, "artifacts");
 		useUiStore.getState().setInspectorOpen(uiKey, true);
 		openSession(session);
-	}, [openSession, hostId]);
+	}, [openSession]);
 
 	const restartOrchestrator = async () => {
 		if (!projectId || isProjectRestarting || isProvisioning) return;
-		if (hostId) {
-			if (!connected) return;
-			setProjectRestarting(projectId, true, hostId);
-			setOrchestratorStartupError(projectId, null, hostId);
-			try {
-				const sessionId = await openRemoteOrchestrator(hostId, projectId, orchestrator, undefined, true, "restart");
-				await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
-				if (activeScopeRef.current === scopeKey) void navigate(sessionNavigateTarget(projectId, sessionId, hostId));
-			} catch (error) {
-				setOrchestratorStartupError(projectId, error instanceof Error ? error.message : t("shell.couldNotSpawn"), hostId);
-			} finally {
-				setProjectRestarting(projectId, false, hostId);
-			}
-			return;
-		}
 		await restartProjectOrchestrator({
 			projectId,
 			queryClient,
@@ -317,16 +284,12 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	};
 
 	const search = <ToolbarSearch persistent inputRef={searchInputRef} label={t("board.search")} query={searchQuery} onQueryChange={setSearchQuery} />;
-	const actions = projectId && (!hostId || connected) ? (
+	const actions = projectId ? (
 		<>
-			<ProjectTerminationFeedback projectId={projectId} hostId={hostId} />
+			<ProjectTerminationFeedback projectId={projectId} />
 			{memoryLight}
 			{search}
 			{guest ? null : <ProjectBoardActions actions={projectActions} placement="header" quiet={showProjectEmpty} cloud={workspace?.kind === CLOUD_PROJECT_KIND} />}
-		</>
-	) : hostOffline ? (
-		<>
-			{search}
 		</>
 	) : (
 		<>
@@ -346,23 +309,20 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	}
 
 	return (
-		<div className="relative flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="board" data-telemetry-surface="board" ref={boardRef} data-host-id={hostId} data-project-id={projectId}>
+		<div className="relative flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="board" data-telemetry-surface="board" ref={boardRef} data-project-id={projectId}>
 			<PageTopbar
 				lead={showWelcome ? undefined : (
 					<PageTopbarTitle
 						data-testid="board-topbar-label"
 					>
 						{boardLabel}
-						{hostLabel ? <span className="truncate text-muted-foreground">· {hostLabel}</span> : null}
 					</PageTopbarTitle>
 				)}
 				actions={showWelcome ? undefined : actions}
 			/>
-			{connected && remoteProjectQuery.isError ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{t("shell.couldNotLoadProjects")}</p> : null}
-			{hostId && remoteProjectQuery.isSuccess && !workspace ? <p role="alert" className="px-4 py-3 text-sm text-destructive">{t("session.notFound")}</p> : null}
 
-			<div className={cn("min-h-0 flex-1 overflow-hidden", hostOffline && workspace && "opacity-75")} data-host-offline={hostOffline && workspace ? "" : undefined}>
-				{projectId && !guest && health.state !== "ok" && (!hostId || connected) ? (
+			<div className="min-h-0 flex-1 overflow-hidden">
+				{projectId && !guest && health.state !== "ok" ? (
 					<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
 						<AlertTriangle className="size-icon-base shrink-0 text-warning" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{health.message}</span>
@@ -394,14 +354,14 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 					</span>
 				</div>
 			) : null}
-				{!hostId && (presentation.workspaceStartupState === "error" || localWorkspaceQuery.isError) ? (
+				{(presentation.workspaceStartupState === "error" || localWorkspaceQuery.isError) ? (
 					<p className="py-10 text-center text-xs text-passive">{t("shell.couldNotLoadSessions")}</p>
-				) : hostId && !workspace ? null : showWelcome ? (
+				) : showWelcome ? (
 				<BoardWelcome />
 				) : showProjectEmpty ? (
 					<ProjectBoardEmpty
 						actions={guest ? null : <ProjectBoardActions actions={projectActions} placement="empty" />}
-						offer={projectId && !hostId ? <ProjectImportOffer className="mt-8 w-full text-left" projectId={projectId} /> : null}
+						offer={projectId ? <ProjectImportOffer className="mt-8 w-full text-left" projectId={projectId} /> : null}
 					/>
 				) : searchMissed ? (
 					<div className="flex h-full min-h-0 flex-col items-center justify-center gap-1 px-4 pb-empty-offset-y text-center" data-testid="board-search-empty">
@@ -419,7 +379,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 						labels={boardLabels}
 						renderSessionCard={(session) => (
 							<BoardSessionCardAdapter
-								backgroundTasks={!hostId && !localCloudBoard ? <BackgroundTasksBadge session={session} reading={backgroundTasks.data?.get(session.id)} stale={backgroundTasks.isError} /> : undefined}
+								backgroundTasks={!localCloudBoard ? <BackgroundTasksBadge session={session} reading={backgroundTasks.data?.get(session.id)} stale={backgroundTasks.isError} /> : undefined}
 								participants={participantsBySession.get(session.id)}
 								me={cloudUserId}
 								memory={memoryBySession?.get(session.id)}
@@ -427,7 +387,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 								onOpen={() => openSession(session)}
 								onOpenArtifact={(path) => openSessionArtifact(session, path)}
 								onOpenArtifacts={() => openSessionArtifacts(session)}
-								onTerminate={!hostId || connected ? ({ deleteArtifacts }) => terminateSession.mutate({ ...session, deleteArtifacts }) : undefined}
+								onTerminate={({ deleteArtifacts }) => terminateSession.mutate({ ...session, deleteArtifacts })}
 								onShare={canShareSession(session) ? () => {
 									setShareTarget(session);
 									setShareOpen(true);
@@ -449,7 +409,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 						aria-label={t("shell.archivedSessionsAria", { count: archivedCount })}
 						data-testid="board-archive-button"
 						// The shell's archive modal, the same one the sidebar and Cmd+K open.
-						onClick={(event) => useUiStore.getState().openArchive({ projectId, hostId, returnFocus: event.currentTarget })}
+						onClick={(event) => useUiStore.getState().openArchive({ projectId, returnFocus: event.currentTarget })}
 						// The xs button at 30px (no Button size is 30).
 						className="h-7.5 gap-1 px-2 text-xs"
 						size="none"

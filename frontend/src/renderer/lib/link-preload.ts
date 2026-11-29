@@ -5,7 +5,6 @@ import { sessionArtifactFileQueryOptions } from "../hooks/useSessionWorkspaceFil
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { isInlineArtifactUrl } from "../../shared/agent-page-url";
 import type { WorkspaceSummary } from "../types/workspace";
-import { LOCAL_HOST } from "./session-keys";
 import { isRasterImagePath, isSvgPath } from "./image-files";
 import { queryClient } from "./query-client";
 import { artifactAtPath } from "../../../../packages/shared/artifacts/deliverables";
@@ -61,7 +60,7 @@ function findLocalArtifact(target: ArtifactLinkTarget) {
 	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey);
 	const workspace = workspaces?.find((candidate) => candidate.id === target.projectId);
 	const session = workspace?.sessions.find((candidate) => candidate.id === target.sessionId);
-	if (!session || session.cloud || (session.hostId && session.hostId !== LOCAL_HOST)) return undefined;
+	if (!session || session.cloud) return undefined;
 	const artifact = artifactAtPath(session.artifactFiles, target.path);
 	return artifact ? { artifact, session } : undefined;
 }

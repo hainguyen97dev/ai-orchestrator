@@ -1,11 +1,10 @@
 import { apiErrorException } from "./api-error-exception";
-import { apiErrorCode, apiErrorDetails, apiErrorMessage, apiErrorRequestId } from "./api-client";
+import { apiErrorCode, apiErrorDetails, apiErrorMessage, apiErrorRequestId, apiClient } from "./api-client";
 import { appI18n } from "../i18n";
 import { aoBridge } from "./bridge";
 import { resumeOnce } from "../hooks/useCanResumeAgent";
 import type { OrchestratorSpawnSource } from "./orchestrator-spawn-sources";
 import { captureRendererEvent } from "./telemetry";
-import { clientForSessionHost } from "./local-daemon-client";
 import { sessionUiKey } from "./session-keys";
 import type { SessionMode } from "../types/conversation";
 
@@ -66,10 +65,9 @@ export async function spawnOrchestrator(
 	clean = false,
 	mode?: SessionMode,
 	approvalMode?: "default" | "accept-edits" | "auto" | "bypass-permissions",
-	hostId?: string,
 ): Promise<string> {
 	try {
-		const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/orchestrators", {
+		const { data, error, response } = await apiClient.POST("/api/v1/orchestrators", {
 			body: { projectId, clean, ...(mode ? { mode } : {}), ...(approvalMode ? { approvalMode } : {}) },
 		});
 
@@ -110,15 +108,15 @@ export async function spawnOrchestrator(
  * A 409 AGENT_NOT_EXITED means it is already running — the caller asked for a
  * working orchestrator and that is this one, so it resolves rather than throws.
  */
-export function resumeOrchestrator(sessionId: string, hostId?: string): Promise<void> {
+export function resumeOrchestrator(sessionId: string): Promise<void> {
 	// A resume joins the one SessionView starts when it opens the session.
-	return resumeOnce(sessionUiKey(sessionId, hostId), () => requestOrchestratorResume(sessionId, hostId)).catch((error: unknown) => {
+	return resumeOnce(sessionUiKey(sessionId), () => requestOrchestratorResume(sessionId)).catch((error: unknown) => {
 		if (apiErrorCode(error) !== "AGENT_NOT_EXITED") throw error;
 	});
 }
 
-async function requestOrchestratorResume(sessionId: string, hostId?: string): Promise<void> {
-	const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/resume-agent", {
+async function requestOrchestratorResume(sessionId: string): Promise<void> {
+	const { data, error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/resume-agent", {
 		params: { path: { sessionId } },
 	});
 	if (error && apiErrorCode(error) !== "AGENT_NOT_EXITED") {

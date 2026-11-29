@@ -114,11 +114,9 @@ import type { components } from "../../../api/schema";
 import { aoBridge } from "../../lib/bridge";
 import { isDialogOrMenuOpen } from "../../lib/dom-selectors";
 import { clampTerminalFontSize, initialTerminalFontSize, terminalFontSizeStorageKey } from "../../lib/terminal-font-size";
-import { createTerminalMux, muxUrlFromApiBase } from "../../lib/terminal-mux";
 import { isLinuxPlatform, isMacPlatform } from "../../lib/platform";
 import { handleTerminalTabListKeyDown } from "../../lib/terminal-tabs";
 import { agentLabel } from "../../lib/agent-options";
-import { labelForHost } from "../../lib/local-daemon-client";
 import type { ApprovalMode } from "../../types/conversation";
 import type { ConversationLocalEcho } from "../../hooks/useConversation";
 import type { ShellTerminal } from "../../hooks/useShellTerminals";
@@ -168,7 +166,6 @@ import {
 	stepInProgress,
 	type TurnOutcomeLogin,
 	type TurnOutcomeRetryControl,
-	ChatHostId,
 } from "./ChatTimelineItems";
 import { chatFailureReason } from "../../lib/chat-failure-reason";
 import {
@@ -460,7 +457,6 @@ export interface ChatWorkspaceProps {
 	/** Host-specific proxy origin for images and staged attachments. */
 	assetBaseUrl?: string;
 	/** Selected remote host, even while its connection has no proxy origin. */
-	remoteHostId?: string;
 	/** Session-level actions owned above the conversation surface. */
 	headerActions?: ReactNode;
 	/** Agent-session actions on the primary chat tab (interface switch, handoff). */
@@ -785,11 +781,6 @@ type ChatWorkspaceActivation =
 	| { key: string; state: "active" }
 	| { key: string; state: "failed"; reason: "obsolete" | "storage" };
 
-function OfflineRemoteTerminal() {
-	const { t } = useTranslation();
-	return <div className="flex h-full items-center justify-center text-sm text-muted-foreground" role="status">{t("remote.hostOffline")}</div>;
-}
-
 /**
  * Do not mount any renderer draft owner until the daemon incarnation has
  * authoritatively claimed its storage scope. The activation transition itself
@@ -874,7 +865,6 @@ function ChatWorkspaceContent({
 	sessionTitle,
 	sessionRole = "worker",
 	assetBaseUrl,
-	remoteHostId,
 	headerActions,
 	sessionTabAction,
 	tabStripAction,
@@ -1031,13 +1021,8 @@ function ChatWorkspaceContent({
 }) {
 	const draftScopeKey = chatDraftScopeKey(draftScope);
 	const uiSessionId = draftScope.sessionId;
-	const activeRemoteHostId = remoteHostId ?? session?.hostId;
  const fileNavigationGeneration=useRef(0);
- useEffect(()=>{fileNavigationGeneration.current++;return ()=>{fileNavigationGeneration.current++}},[snapshot.sessionId,activeRemoteHostId,workspaceActiveTabKey]);
-	const remoteCreateMux = useMemo(
-		() => assetBaseUrl ? () => createTerminalMux(muxUrlFromApiBase(assetBaseUrl)) : undefined,
-		[assetBaseUrl],
-	);
+ useEffect(()=>{fileNavigationGeneration.current++;return ()=>{fileNavigationGeneration.current++}},[snapshot.sessionId,workspaceActiveTabKey]);
 	// The turn the daemon still holds open, whatever the controller is doing. It
 	// gates history mutations (continue, rollback, edit, retry): the daemon refuses
 	// them while a turn is open, even one settled on screen for a stopped controller.
@@ -1051,7 +1036,6 @@ function ChatWorkspaceContent({
 		snapshot,
 		retryable: retryableTurns,
 		retryControl,
-		hostId: activeRemoteHostId,
 		cloud: Boolean(session?.cloud),
 		newWorkDisabled: Boolean(newWorkDisabled),
 	});
@@ -1091,7 +1075,7 @@ function ChatWorkspaceContent({
 	// A running turn cannot be running without a controller: it settles instead of
 	// spinning forever (#6064).
 	const turn = activeTurn(snapshot, { controllerStopped });
-	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null && !activeRemoteHostId && !session?.cloud;
+	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null && !session?.cloud;
 	const startupState =
 		session?.provisionState === "provisioning" || session?.provisionState === "failed"
 			? session.provisionState
@@ -2185,7 +2169,7 @@ function ChatWorkspaceContent({
 	}, [conversationEmpty]);
 
 	return (
- <FileAnnotationContext.Provider value={fileReferenceDelivery === "text" ? undefined : { sessionId: snapshot.sessionId, hostId: activeRemoteHostId, onOpen: onOpenFileAnnotation, generation: fileNavigationGeneration }}>
+ <FileAnnotationContext.Provider value={fileReferenceDelivery === "text" ? undefined : { sessionId: snapshot.sessionId, onOpen: onOpenFileAnnotation, generation: fileNavigationGeneration }}>
 		<section
 			ref={surfaceRef}
 			data-chat-find-scope=""
@@ -2218,7 +2202,6 @@ function ChatWorkspaceContent({
 					<>
 						<VersionSwitchChip
 							staleBinary={resumeHidden ? undefined : session?.staleBinary}
-							hostId={activeRemoteHostId}
 							harness={snapshot.harness}
 							// Only a resume starts a stopped agent, on the new release.
 							agentStopped={controllerStopped}
@@ -2249,10 +2232,8 @@ function ChatWorkspaceContent({
 						role="tabpanel"
 					>
 						<div className="h-full min-h-0" data-testid="chat-reviewer-terminal">
-							{activeRemoteHostId && !assetBaseUrl ? <OfflineRemoteTerminal /> : <TerminalPane
-								key={activeRemoteHostId ? `${activeRemoteHostId}:${assetBaseUrl}` : undefined}
-								createMux={activeRemoteHostId ? remoteCreateMux : undefined}
-								daemonReady={activeRemoteHostId ? Boolean(assetBaseUrl) : Boolean(daemonReady)}
+							<TerminalPane
+								daemonReady={Boolean(daemonReady)}
 								fontSize={terminalFontSize}
 								isFullscreen={isFullscreen}
 								onChangeFontSize={updateTerminalFontSize}
@@ -2260,7 +2241,7 @@ function ChatWorkspaceContent({
 								session={session}
 								terminalTarget={reviewerTarget}
 								theme={theme ?? "dark"}
-							/>}
+							/>
 						</div>
 					</div>
 				) : null}
@@ -2272,10 +2253,8 @@ function ChatWorkspaceContent({
 						role="tabpanel"
 					>
 						<div className="h-full min-h-0" data-testid="chat-shell-terminal">
-							{activeRemoteHostId && !assetBaseUrl ? <OfflineRemoteTerminal /> : <TerminalPane
-								key={activeRemoteHostId ? `${activeRemoteHostId}:${assetBaseUrl}` : undefined}
-								createMux={activeRemoteHostId ? remoteCreateMux : undefined}
-								daemonReady={activeRemoteHostId ? Boolean(assetBaseUrl) : Boolean(daemonReady)}
+							<TerminalPane
+								daemonReady={Boolean(daemonReady)}
 								fontSize={terminalFontSize}
 								focusRequested
 								isFullscreen={isFullscreen}
@@ -2284,7 +2263,7 @@ function ChatWorkspaceContent({
 								session={session}
 								terminalTarget={shellTarget}
 								theme={theme ?? "dark"}
-							/>}
+							/>
 						</div>
 					</div>
 				) : null}
@@ -2304,8 +2283,7 @@ function ChatWorkspaceContent({
 				<HoldWhileHidden hidden={reviewerActive || shellActive}>
 					{/* The band on the chat box already offers the login; the banner would say it twice. */}
 					{snapshot.account && !chatLogin.band ? (
-						<ReauthBanner key={`${snapshot.sessionId}:${snapshot.conversationId}`} account={snapshot.account} harness={snapshot.harness} sessionId={snapshot.sessionId}
-							hostId={activeRemoteHostId} cloud={Boolean(session?.cloud)} onLogIn={chatLogin.logIn} />
+						<ReauthBanner key={`${snapshot.sessionId}:${snapshot.conversationId}`} account={snapshot.account} harness={snapshot.harness} sessionId={snapshot.sessionId} cloud={Boolean(session?.cloud)} onLogIn={chatLogin.logIn} />
 					) : null}
 					{!draftPersistenceAvailable ? (
 						<div role="status" className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-2 text-xs text-muted-foreground">
@@ -2345,13 +2323,10 @@ function ChatWorkspaceContent({
 							onLinkOpen={onLinkOpen}
 							onFileOpen={onOpenFile}
 							onSessionLinkOpen={onSessionLinkOpen}
-							remoteHost={Boolean(activeRemoteHostId)}
-							sessionLinkHostId={activeRemoteHostId}
 							sessionLinkSourceKind={session?.cloud ? "cloud" : undefined}
 							workspacePaths={filePaths}
 						>
-							<ChatImageSourceProvider sessionId={snapshot.sessionId} assetBaseUrl={assetBaseUrl} remoteHost={Boolean(activeRemoteHostId)} hostId={activeRemoteHostId} artifacts={session?.artifactFiles} cloud={session?.cloud}>
-							<ChatHostId.Provider value={activeRemoteHostId}>
+							<ChatImageSourceProvider sessionId={snapshot.sessionId} assetBaseUrl={assetBaseUrl} artifacts={session?.artifactFiles} cloud={session?.cloud}>
 							<ChatTokenSkills.Provider value={skills ?? NO_SKILLS}>
 
 								{conversationEmpty ? <ForkTextCopyNotice /> : null}
@@ -2368,7 +2343,6 @@ function ChatWorkspaceContent({
 									snapshot={timelineSnapshot}
 									controllerStopped={controllerStopped}
 									assetBaseUrl={assetBaseUrl}
-									remoteHost={Boolean(activeRemoteHostId)}
 									findUnavailable={Boolean(session?.cloud)}
 									loginLines={chatLogin.lines}
 									retryableTurns={retryableTurns}
@@ -2411,7 +2385,6 @@ function ChatWorkspaceContent({
 									arriving={arrivingInChat}
 								/>
 							</ChatTokenSkills.Provider>
-							</ChatHostId.Provider>
 							</ChatImageSourceProvider>
 						</ChatLinkProvider>
 
@@ -2609,8 +2582,7 @@ function ChatWorkspaceContent({
 										handoffSessionId={queueEdit ? undefined : draftScope.sessionId}
 										assetBaseUrl={assetBaseUrl}
 										assetSessionId={snapshot.sessionId}
-										remoteHost={Boolean(activeRemoteHostId)}
-										acceptedClientMessageIds={acceptedClientMessageIds}
+											acceptedClientMessageIds={acceptedClientMessageIds}
 										parkUnsentSends={parkUnsentSends}
 									/>}
 								</div>
@@ -3399,7 +3371,6 @@ export function Timeline({
 	annotationNavigationRef,
 	snapshot: sourceSnapshot,
 	assetBaseUrl,
-	remoteHost,
 	findUnavailable = false,
 	sideChat = false,
 	draftScope,
@@ -3458,7 +3429,6 @@ export function Timeline({
 	annotationNavigationRef: MutableRefObject<((annotation: { text: string; snapshot?: ChatExcerptSnapshot; messageId?: string; revision?: number; activitySequence?: number }) => void) | null>;
 	snapshot: ConversationSnapshot;
 	assetBaseUrl?: string;
-	remoteHost?: boolean;
 	findUnavailable?: boolean;
 	sideChat?: boolean;
 	draftScope: ChatDraftScope;
@@ -3518,7 +3488,7 @@ export function Timeline({
 	const findScrollWritten = useRef<(top: number) => void>(() => {});
 	const findPausedFollow = useRef(false);
 	const [findTarget, setFindTarget] = useState<FindOccurrence>();
-	const find = useChatFind({ source: sourceSnapshot, root: findSurface, viewport: scroller, hostId: useContext(ChatHostId), unavailable: findUnavailable, sideChat, pauseFollow: () => pauseFindFollow.current(), onScrollWritten: (top) => findScrollWritten.current(top), reveal: (hit) => setFindTarget({ ...hit }) });
+	const find = useChatFind({ source: sourceSnapshot, root: findSurface, viewport: scroller, unavailable: findUnavailable, sideChat, pauseFollow: () => pauseFindFollow.current(), onScrollWritten: (top) => findScrollWritten.current(top), reveal: (hit) => setFindTarget({ ...hit }) });
 	// One open per request. openWith changes identity as find opens and closes,
 	// so it is read through a ref: only a new request may open find again. The
 	// owner is told, so it drops the request: this timeline remounts when its
@@ -4014,7 +3984,7 @@ export function Timeline({
 	const openArtifact = useStableCallback(onOpenArtifact);
 	const retryTurn = useStableCallback(retryControl?.retry);
 	const localBaseUrl = useSyncExternalStore(subscribeApiBaseUrl, getApiBaseUrl, getApiBaseUrl);
-	const apiBaseUrl = remoteHost ? assetBaseUrl ?? null : assetBaseUrl ?? localBaseUrl;
+	const apiBaseUrl = assetBaseUrl ?? localBaseUrl;
 	const editHumanMessage = useStableCallback(onEditHumanMessage);
 	const activateBranch = useStableCallback(onActivateBranch);
 	const canEditHumanMessage = Boolean(onEditHumanMessage) && !newWorkDisabled;
@@ -6312,7 +6282,6 @@ const TurnGroup = memo(function TurnGroup({
 	onSelectAnnotation?: (annotation: { text: string; snapshot?: ChatExcerptSnapshot; messageId?: string; revision?: number }) => void;
 	workerUpdates?: boolean;
 }) {
-	const hostId = useContext(ChatHostId);
 	const batched = useContext(BatchedReportsContext);
 	const updateIndex = useContext(WorkerUpdateIndexContext);
 	const { t } = useTranslation();
@@ -6675,7 +6644,7 @@ const TurnGroup = memo(function TurnGroup({
 					error={group.outcome.error}
 					failureCode={group.outcome.failureCode}
 					onConfigure={harness === "deepseek-harness" && group.outcome.failureCode === "provider_key_missing"
-						? () => useUiStore.getState().openGlobalSettings("harness", { focusAgentId: harness, ...(hostId ? { hostId } : {}), harnessView: "local", preserveProject: true, startLogin: true })
+						? () => useUiStore.getState().openGlobalSettings("harness", { focusAgentId: harness, harnessView: "local", preserveProject: true, startLogin: true })
 						: undefined}
 					login={login}
 					usageLimit={group.outcome.usageLimit}
@@ -7493,12 +7462,11 @@ function retryableFailedTurns(snapshot: ConversationSnapshot, consumed: Readonly
  * refused the same way and becomes the latest, so it is the one sent again after
  * the login: that is how it queues.
  */
-function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWorkDisabled }: {
+function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisabled }: {
 	snapshot: ConversationSnapshot;
 	/** The snapshot's failed turns a retry can pick up. */
 	retryable: ReadonlyMap<string, ConversationTurn>;
 	retryControl?: ChatRetryControl;
-	hostId?: string;
 	cloud: boolean;
 	newWorkDisabled: boolean;
 }): { band?: ChatLoginBandProps; lines: ReadonlyMap<string, TurnOutcomeLogin>; locked: boolean; logIn: () => void } {
@@ -7571,7 +7539,7 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 	// The account this session runs on, read as soon as a login is on offer, so Log
 	// in signs in that account rather than this computer's CLI login. A remote
 	// host's accounts are not readable from here, and the cloud's login is its own.
-	const readsAccount = Boolean(provider && !hostId && !cloud && (refused || needsReauth(snapshot)));
+	const readsAccount = Boolean(provider && !cloud && (refused || needsReauth(snapshot)));
 	const [sessionAccount, setSessionAccount] = useState<{ sessionId: string; provider: string; accountId?: string }>();
 	useEffect(() => {
 		if (!readsAccount || !provider) return;
@@ -7597,7 +7565,6 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 		ui.startLoginReturn({
 			sessionId,
 			agentId: snapshot.harness,
-			...(hostId ? { hostId } : {}),
 			...(accountId ? { accountId } : {}),
 			...(reading ? { accountPending: true } : {}),
 		});
@@ -7626,7 +7593,6 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 		}
 		ui.openGlobalSettings("harness", {
 			focusAgentId: snapshot.harness,
-			...(hostId ? { hostId } : {}),
 			harnessView: cloud ? "cloud" : "local",
 			...(accountId ? { loginAccountId: accountId } : { startLogin: true }),
 			preserveProject: true,
@@ -7697,7 +7663,6 @@ function useChatLogin({ snapshot, retryable, retryControl, hostId, cloud, newWor
 			band: {
 				harness: snapshot.harness,
 				agent: agentLabel(snapshot.harness),
-				...(hostId ? { host: labelForHost(hostId) ?? hostId } : {}),
 				state,
 				queued,
 				onLogin: logIn,

@@ -52,7 +52,7 @@ describe("useSettings polling", () => {
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10_000 } } });
 		const { result } = renderHook(() => {
 			useSettingsPolling();
-			return [...Array.from({ length: 10 }, () => useSettings()), ...Array.from({ length: 10 }, () => useSettings(undefined, false))];
+			return [...Array.from({ length: 10 }, () => useSettings()), ...Array.from({ length: 10 }, () => useSettings(false))];
 		}, { wrapper: wrapper(queryClient) });
 
 		await act(async () => {

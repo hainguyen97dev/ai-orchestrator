@@ -182,7 +182,6 @@ export function WorkspaceReviewPane({
 	onIncludeCommitsBetween,
 	onShowAllCommits,
 	sessionId,
-	hostId,
 	split,
 	collapseRequest,
 	onAllCollapsedChange,
@@ -207,7 +206,6 @@ export function WorkspaceReviewPane({
 	onIncludeCommitsBetween?: () => void;
 	onShowAllCommits?: () => void;
 	sessionId: string;
-	hostId?: string;
 	split: boolean;
 	/** From the Files toolbar: collapse (or expand) every file; a new key asks again. */
 	collapseRequest?: { expand: boolean; key: number };
@@ -238,7 +236,7 @@ export function WorkspaceReviewPane({
 	const allFiles = useMemo(() => target.files ?? [], [target.files]);
 	const filesKnown = target.files !== undefined;
 	const reviewSelectionKey = target.key;
-	const viewedSessionKey = sessionUiKey(sessionId, hostId);
+	const viewedSessionKey = sessionUiKey(sessionId);
 	const normalizedFilter = filter.trim().toLowerCase();
 	const filteredFiles = useMemo(
 		() => (normalizedFilter ? allFiles.filter((file) => `${file.path} ${file.previousPath ?? ""}`.toLowerCase().includes(normalizedFilter)) : allFiles),
@@ -297,7 +295,6 @@ export function WorkspaceReviewPane({
 				paths,
 				scope,
 				sessionId,
-				hostId,
 				workspaceVersion,
 				commitShas: target.commitShas,
 				view: target.view,
@@ -359,7 +356,7 @@ export function WorkspaceReviewPane({
 	const summaryById = useMemo(() => new Map(files.map((file) => [`${reviewSelectionKey}:${file.path}`, file])), [files, reviewSelectionKey]);
 	// Highlighted code gets an "Ask in chat" button (or Cmd/Ctrl+L) while the
 	// session has a Chat composer; each file's header carries its item id.
-	const askInChat = useAskInChat(sessionId, hostId);
+	const askInChat = useAskInChat(sessionId);
 	const captureSource = fileReferenceSource(target.source, target.sha);
 	const codeSelection = useCodeSelection(reviewRef, (selection) => {
 		// Pierre portals the custom header into this host's light DOM; the selected
@@ -374,7 +371,7 @@ export function WorkspaceReviewPane({
 			// the exact object stored in our parse cache, so resolve by stable path.
 			const file = files.find((candidate) => candidate.path === metadata.name);
 			if (!file) throw new Error(t("files.error.loadFile"));
-			const read = { commitShas: target.commitShas, view: target.view, sessionId, path: file.path, scope, workspaceVersion, hostId, signal };
+			const read = { commitShas: target.commitShas, view: target.view, sessionId, path: file.path, scope, workspaceVersion, signal };
 			const [before, after] = await Promise.all([
 				fetchWorkspaceFileRevision({ ...read, side: "before" }),
 				fetchWorkspaceFileRevision({ ...read, side: "after" }),
@@ -384,7 +381,7 @@ export function WorkspaceReviewPane({
 			if (metadata.type === "rename-pure") return { oldFile: null, newFile };
 			return { oldFile: { name: file.previousPath || file.path, contents: before.content, cacheKey: before.revision }, newFile };
 		},
-		[files, scope, sessionId, hostId, t, target.commitShas, target.view, workspaceVersion],
+		[files, scope, sessionId, t, target.commitShas, target.view, workspaceVersion],
 	);
 
 	// Keyed by patch content (not workspace version), so a refresh that leaves a
@@ -397,7 +394,7 @@ export function WorkspaceReviewPane({
 		queries: endOfFileFiles.map((file) => {
 			const metadata = metadataByPath.get(file.path);
 			return {
-				queryKey: filesReviewEndOfFileQueryKey(sessionId, scope, selectionKey, file.path, file.fileFingerprint ?? "", metadata ? patchIdentity(metadata) : "", hostId),
+				queryKey: filesReviewEndOfFileQueryKey(sessionId, scope, selectionKey, file.path, file.fileFingerprint ?? "", metadata ? patchIdentity(metadata) : ""),
 				queryFn: ({ signal }) => {
 					if (!metadata) throw new Error(t("files.error.loadFile"));
 					return prefetchFullContext(viewedSessionKey, (activeSignal) => loadDiffFiles(metadata, activeSignal), signal);
@@ -587,16 +584,16 @@ export function WorkspaceReviewPane({
 	}, [activeBatchCount, batches, items, pendingDiffPaths, pendingScrollPath, regularBatches.length, reviewSelectionKey]);
 	const staleSnapshot = patchQueries.some((query) => isStaleWorkspaceSnapshotError(query.error));
 	const staleRefreshVersion = useRef<string | undefined>(undefined);
-	const staleRefreshKey = `${hostId ?? "local"}:${sessionId}:${workspaceVersion ?? ""}`;
+	const staleRefreshKey = `local:${sessionId}:${workspaceVersion ?? ""}`;
 	useEffect(() => {
 		if (!staleSnapshot || staleRefreshVersion.current === staleRefreshKey) return;
 		staleRefreshVersion.current = staleRefreshKey;
-		void queryClient.invalidateQueries({ queryKey: sessionWorkspaceFilesQueryKey(sessionId, hostId) });
-	}, [hostId, queryClient, sessionId, staleSnapshot, staleRefreshKey]);
+		void queryClient.invalidateQueries({ queryKey: sessionWorkspaceFilesQueryKey(sessionId) });
+	}, [queryClient, sessionId, staleSnapshot, staleRefreshKey]);
 	const retryAll = () => {
 		if (staleSnapshot) {
 			staleRefreshVersion.current = undefined;
-			void queryClient.invalidateQueries({ queryKey: sessionWorkspaceFilesQueryKey(sessionId, hostId) });
+			void queryClient.invalidateQueries({ queryKey: sessionWorkspaceFilesQueryKey(sessionId) });
 			return;
 		}
 		patchQueries.forEach((query) => void query.refetch());
@@ -614,8 +611,8 @@ export function WorkspaceReviewPane({
 	// A moved tip or base fails the read it fenced; the views' new tips key new reads.
 	const refMoved = [...patchQueries, ...endOfFileContents].some((query) => workspaceErrorCode(query.error) === "WORKSPACE_REF_MOVED");
 	useEffect(() => {
-		if (refMoved) invalidateWorkspaceViews(queryClient, sessionId, hostId);
-	}, [hostId, queryClient, refMoved, sessionId]);
+		if (refMoved) invalidateWorkspaceViews(queryClient, sessionId);
+	}, [queryClient, refMoved, sessionId]);
 
 	const fallbackFiles = files.filter((file) => file.binary || !metadataByPath.has(file.path));
 	// Keep non-text rows in Pierre's measured scroll content, including reviews
@@ -663,7 +660,7 @@ export function WorkspaceReviewPane({
 						{!collapsed ? (
 							<div className={cn("min-w-0", !image && "p-3")}>
 								{image ? (
-									<ImageDiffView path={file.path} sessionId={sessionId} hostId={hostId} split={split} status={file.status} version={workspaceVersion ?? ""} />
+									<ImageDiffView path={file.path} sessionId={sessionId} split={split} status={file.status} version={workspaceVersion ?? ""} />
 								) : (
 									<p className="text-caption text-muted-foreground">{file.binary ? t("files.binaryUnavailable") : deferred ? t("files.deferredDiff") : serverDeferredReason ? t("files.diffUnavailableReason", { reason: serverDeferredReason }) : pending ? t("files.loadingDiff") : t("files.diffUnavailable")}</p>
 								)}

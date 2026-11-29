@@ -509,15 +509,11 @@ export function CompactionMarker({ activity }: { activity: ConversationActivity 
 	);
 }
 
-/** The remote host a chat's session runs on, whose catalogs name its models. */
-export const ChatHostId = createContext<string | undefined>(undefined);
-
 /** One side of a handoff: the agent's mark, then its model by name when one was recorded, else the agent's name. */
 function HandoffSide({ harness, model, effort, compactWindow, bright }: { harness: string; model?: string; effort?: string; compactWindow?: string; bright?: boolean }) {
 	const { t } = useTranslation();
 	// The marker stores the model id. Its name comes from the agent's catalog on the session's host.
-	const hostId = useContext(ChatHostId);
-	const catalog = useQuery({ ...agentModelsQueryOptions(harness, "", hostId), enabled: Boolean(model) }).data;
+	const catalog = useQuery({ ...agentModelsQueryOptions(harness, ""), enabled: Boolean(model) }).data;
 	const name = model ? recordedModelName(harness, model, catalog?.models ?? []) : agentLabel(harness);
 	return (
 		<span className={cn("flex min-w-0 items-center gap-1.5", bright ? "text-foreground" : undefined)}>
@@ -2356,7 +2352,6 @@ function CommandOutput({
 }) {
 	const pre = useRef<HTMLPreElement>(null);
 	const detail = activity.detail;
-	const hostId = useContext(ChatHostId);
 	const sessionId = useChatSessionId();
 	// A remote page carries only the head and tail of a long output; outputBytes is its full size.
 	const cutBytes = typeof detail?.outputBytes === "number" ? detail.outputBytes : undefined;
@@ -2366,7 +2361,7 @@ function CommandOutput({
 		if (!sessionId) return;
 		const revision = activity.revision;
 		setWhole({ revision, loading: true });
-		fetchActivityOutput(sessionId, hostId, activity.sequence, activity.id)
+		fetchActivityOutput(sessionId, activity.sequence, activity.id)
 			.then((output) => setWhole({ revision, output }))
 			.catch(() => setWhole(undefined));
 	};
@@ -3528,7 +3523,7 @@ function ProjectSetupRow({ activity }: { activity: ConversationActivity }) {
  * continues on the new account with the next message. */
 function AccountSwitchedRow({ accountId }: { accountId?: string }) {
 	const { t } = useTranslation();
-	const label = useAgentAccountLabel(true, useContext(ChatHostId));
+	const label = useAgentAccountLabel(true);
 	return <TwoRowTimelineMarker message={t("chat.accountSwitched", { email: label(accountId) })} detail={t("chat.accountSwitchedDetail")} wrapDetail />;
 }
 

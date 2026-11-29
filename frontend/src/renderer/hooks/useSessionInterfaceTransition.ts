@@ -8,12 +8,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { interfaceTransitionPollDelay } from "../../../../packages/shared/session/interface-transition-poll";
-import { apiErrorCode, apiErrorMessage, hasTrustedApiBaseUrl } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorCode, apiErrorMessage, hasTrustedApiBaseUrl, apiClient } from "../lib/api-client";
 import { CloudCpAuthError, type CloudCpInterfaceTransition } from "../lib/cloud-cp";
 import { conversationQueryKey } from "./useConversation";
 import { useCloudCp } from "./useCloudCp";
-import { cloudSessionsQueryKey, workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
 
 export type SessionInterfaceTransition = components["schemas"]["SessionInterfaceTransition"];
 export type SessionInterfaceTransitionStatus =
@@ -32,14 +31,13 @@ type StartInterfaceTransitionInput = {
 
 type InterfaceTransitionMutationTarget = {
 	targetSessionId: string;
-	targetHostId?: string;
 	targetCloudOrgId?: string;
 };
 
-export type SessionInterfaceContext = string | { orgId: string } | null;
+export type SessionInterfaceContext = { orgId: string } | null;
 
 function mutationContext(target: InterfaceTransitionMutationTarget): SessionInterfaceContext {
-	return target.targetCloudOrgId ? { orgId: target.targetCloudOrgId } : target.targetHostId ?? null;
+	return target.targetCloudOrgId ? { orgId: target.targetCloudOrgId } : null;
 }
 
 /**
@@ -94,12 +92,12 @@ function useInterfaceTransitionMutations<TInput>(mutationKey: readonly unknown[]
 
 function summarizeInterfaceTransitionMutations<
 	TInput extends InterfaceTransitionMutationTarget,
->(mutations: InterfaceTransitionMutationState<TInput>[], sessionId: string | undefined, hostId?: string, cloudOrgId?: string) {
+>(mutations: InterfaceTransitionMutationState<TInput>[], sessionId: string | undefined, cloudOrgId?: string) {
 	let latest: InterfaceTransitionMutationState<TInput> | undefined;
 	let pending: InterfaceTransitionMutationState<TInput> | undefined;
 	for (const mutation of mutations) {
 		const input = mutation.input;
-		if (!input || input.targetSessionId !== sessionId || input.targetHostId !== hostId || input.targetCloudOrgId !== cloudOrgId) continue;
+		if (!input || input.targetSessionId !== sessionId || input.targetCloudOrgId !== cloudOrgId) continue;
 		if (!latest || mutation.submittedAt >= latest.submittedAt) latest = mutation;
 		if (
 			mutation.status === "pending" &&
@@ -121,14 +119,13 @@ function clearInterfaceTransitionMutationState(
 	queryClient: QueryClient,
 	mutationKey: readonly unknown[],
 	sessionId: string | undefined,
-	hostId?: string,
 	cloudOrgId?: string,
 ) {
 	if (!sessionId) return;
 	const mutationCache = queryClient.getMutationCache();
 	for (const mutation of mutationCache.findAll({ mutationKey })) {
 		const input = mutation.state.variables as InterfaceTransitionMutationTarget | undefined;
-		if (input?.targetSessionId === sessionId && input.targetHostId === hostId && input.targetCloudOrgId === cloudOrgId && mutation.state.status !== "pending") {
+		if (input?.targetSessionId === sessionId && input.targetCloudOrgId === cloudOrgId && mutation.state.status !== "pending") {
 			mutationCache.remove(mutation);
 		}
 	}
@@ -256,7 +253,6 @@ export function interfaceTransitionHasUnacknowledgedNotice(
 }
 
 export function sessionInterfaceTransitionQueryKey(sessionId: string, context?: SessionInterfaceContext) {
-	if (typeof context === "string") return ["session-interface-transition", context, sessionId] as const;
 	if (context) return ["session-interface-transition", "cloud", context.orgId, sessionId] as const;
 	return ["session-interface-transition", sessionId] as const;
 }
@@ -268,13 +264,12 @@ function useSessionInterfaceTransitionStatusQuery(
 	hasSessionContext = false,
 ) {
 	const queryClient = useQueryClient();
-	const hostId = typeof context === "string" ? context : undefined;
 	const cloud = context && typeof context === "object" ? context : undefined;
 	const isCloud = Boolean(cloud && cloudCp.ready);
 	const isLocal = context === null || !hasSessionContext;
 	return useQuery({
 		queryKey: sessionInterfaceTransitionQueryKey(sessionId ?? "", context),
-		enabled: Boolean(sessionId && (hostId || isCloud || (isLocal && hasTrustedApiBaseUrl()))),
+		enabled: Boolean(sessionId && (isCloud || (isLocal && hasTrustedApiBaseUrl()))),
 		queryFn: async () => {
 			if (isCloud && cloud) {
 				const [sessionResponse, transitionStatus] = await Promise.all([
@@ -301,7 +296,7 @@ function useSessionInterfaceTransitionStatusQuery(
 					currentMode: sessionResponse.session.interfaceMode,
 				} as SessionInterfaceTransitionStatus & { currentMode?: SessionInterfaceMode };
 			}
-			const { data, error } = await clientForSessionHost(hostId).GET(
+			const { data, error } = await apiClient.GET(
 				"/api/v1/sessions/{sessionId}/interface-transition",
 				{ params: { path: { sessionId: sessionId as string } } },
 			);
@@ -338,7 +333,6 @@ export function useSessionInterfaceTransition(
 	context?: SessionInterfaceContext,
 ) {
 	const queryClient = useQueryClient();
-	const hostId = typeof context === "string" ? context : undefined;
 	const cloud = context && typeof context === "object" ? context : undefined;
 	const cloudOrgId = cloud?.orgId;
 	const cloudCp = useCloudCp(Boolean(cloud));
@@ -364,7 +358,6 @@ export function useSessionInterfaceTransition(
 		mutationKey: startInterfaceTransitionMutationKey,
 		mutationFn: async ({
 			targetSessionId,
-			targetHostId,
 			targetCloudOrgId,
 			targetHarness,
 			...input
@@ -384,7 +377,7 @@ export function useSessionInterfaceTransition(
 					transition: toSessionInterfaceTransition(response.transition),
 				};
 			}
-			const { data, error } = await clientForSessionHost(targetHostId).POST(
+			const { data, error } = await apiClient.POST(
 				"/api/v1/sessions/{sessionId}/interface-transition",
 				{
 					params: { path: { sessionId: targetSessionId } },
@@ -428,11 +421,11 @@ export function useSessionInterfaceTransition(
 
 	const cancel = useMutation({
 		mutationKey: cancelInterfaceTransitionMutationKey,
-		mutationFn: async ({ targetSessionId, targetHostId, targetCloudOrgId }: InterfaceTransitionMutationTarget) => {
+		mutationFn: async ({ targetSessionId, targetCloudOrgId }: InterfaceTransitionMutationTarget) => {
 			if (targetCloudOrgId) {
 				return cloudCp.client.cancelInterfaceTransition(targetCloudOrgId, targetSessionId);
 			}
-			const { error } = await clientForSessionHost(targetHostId).DELETE(
+			const { error } = await apiClient.DELETE(
 				"/api/v1/sessions/{sessionId}/interface-transition",
 				{ params: { path: { sessionId: targetSessionId } } },
 			);
@@ -450,7 +443,6 @@ export function useSessionInterfaceTransition(
 		mutationKey: acknowledgeInterfaceTransitionNoticeMutationKey,
 		mutationFn: async ({
 			targetSessionId,
-			targetHostId,
 			targetCloudOrgId,
 			transitionId,
 		}: AcknowledgeInterfaceTransitionNoticeMutationInput) => {
@@ -461,7 +453,7 @@ export function useSessionInterfaceTransition(
 					transitionId,
 				);
 			}
-			const { data, error } = await clientForSessionHost(targetHostId).PUT(
+			const { data, error } = await apiClient.PUT(
 				"/api/v1/sessions/{sessionId}/interface-transition/{transitionId}/notice-acknowledgement",
 				{
 					params: {
@@ -494,7 +486,6 @@ export function useSessionInterfaceTransition(
 			startInterfaceTransitionMutationKey,
 		),
 		sessionId,
-		hostId,
 		cloudOrgId,
 	);
 	const cancelState = summarizeInterfaceTransitionMutations(
@@ -502,7 +493,6 @@ export function useSessionInterfaceTransition(
 			cancelInterfaceTransitionMutationKey,
 		),
 		sessionId,
-		hostId,
 		cloudOrgId,
 	);
 	const acknowledgeNoticeState = summarizeInterfaceTransitionMutations(
@@ -510,7 +500,6 @@ export function useSessionInterfaceTransition(
 			acknowledgeInterfaceTransitionNoticeMutationKey,
 		),
 		sessionId,
-		hostId,
 		cloudOrgId,
 	);
 
@@ -518,7 +507,7 @@ export function useSessionInterfaceTransition(
 	const transitionActive = interfaceTransitionIsActive(transition);
 	const transitionID = transition?.id;
 	const transitionKey =
-		sessionId && transitionID ? JSON.stringify([hostId, cloudOrgId, sessionId, transitionID]) : "";
+		sessionId && transitionID ? JSON.stringify([cloudOrgId, sessionId, transitionID]) : "";
 	// A completed handoff is not visually settled until the queries invalidated by
 	// it have returned. In particular, switching TUI -> Chat necessarily has a
 	// small interval after mode=chat commits and before the Chat controller is in
@@ -538,8 +527,8 @@ export function useSessionInterfaceTransition(
 		const attempt = ++refreshAttemptRef.current;
 		setRefreshingTransition({ attempt, key: transitionKey });
 		const refreshes = [
-			queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }),
-			queryClient.invalidateQueries({ queryKey: conversationQueryKey(sessionId, hostId) }),
+			queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
+			queryClient.invalidateQueries({ queryKey: conversationQueryKey(sessionId) }),
 		];
 		if (isCloud) {
 			refreshes.push(
@@ -554,7 +543,7 @@ export function useSessionInterfaceTransition(
 					: refreshing,
 			);
 		});
-	}, [isCloud, queryClient, sessionId, hostId, transitionActive, transitionKey]);
+	}, [isCloud, queryClient, sessionId, transitionActive, transitionKey]);
 	// A local start refusal records a durable-free error. If any client then opens
 	// a real transition, that newer durable row supersedes the stale refusal: the
 	// switch is running or done, so the "could not switch" notice must not linger.
@@ -570,10 +559,9 @@ export function useSessionInterfaceTransition(
 			queryClient,
 			startInterfaceTransitionMutationKey,
 			sessionId,
-			hostId,
 			cloudOrgId,
 		);
-	}, [queryClient, sessionId, hostId, cloudOrgId, startErrorSuperseded]);
+	}, [queryClient, sessionId, cloudOrgId, startErrorSuperseded]);
 
 	const refreshStatus = useCallback(
 		async (): Promise<SessionInterfaceTransitionStatus | undefined> => {
@@ -593,7 +581,7 @@ export function useSessionInterfaceTransition(
 		statusError: query.error ? apiErrorMessage(query.error) : undefined,
 		start: (input: StartInterfaceTransitionRequest) => {
 			if (!sessionId) return Promise.reject(new Error("No session is selected."));
-			return start.mutateAsync({ ...input, targetSessionId: sessionId, targetHostId: hostId, targetCloudOrgId: cloudOrgId });
+			return start.mutateAsync({ ...input, targetSessionId: sessionId, targetCloudOrgId: cloudOrgId });
 		},
 		starting: startState.isPending,
 		startingPolicy: startState.pendingInput?.policy,
@@ -604,19 +592,18 @@ export function useSessionInterfaceTransition(
 				queryClient,
 				startInterfaceTransitionMutationKey,
 				sessionId,
-				hostId,
 				cloudOrgId,
 			);
 		},
 		cancel: () => {
 			if (!sessionId) return Promise.reject(new Error("No session is selected."));
-			return cancel.mutateAsync({ targetSessionId: sessionId, targetHostId: hostId, targetCloudOrgId: cloudOrgId });
+			return cancel.mutateAsync({ targetSessionId: sessionId, targetCloudOrgId: cloudOrgId });
 		},
 		cancelling: cancelState.isPending,
 		cancelError: cancelState.error,
 		acknowledgeNotice: (transitionId: string) => {
 			if (!sessionId) return Promise.reject(new Error("No session is selected."));
-			return acknowledgeNotice.mutateAsync({ targetSessionId: sessionId, targetHostId: hostId, targetCloudOrgId: cloudOrgId, transitionId });
+			return acknowledgeNotice.mutateAsync({ targetSessionId: sessionId, targetCloudOrgId: cloudOrgId, transitionId });
 		},
 		acknowledgingNotice: acknowledgeNoticeState.isPending,
 		acknowledgeNoticeError: acknowledgeNoticeState.error,

@@ -17,10 +17,9 @@ import { Archive, Check, Copy, File, GitBranch, LoaderCircle, RotateCcw, Share2,
 import type { MessageKey } from "../i18n";
 import { apiClient, apiErrorMessage } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
-import { clientForHost } from "../lib/local-daemon-client";
 import { commitSessionRename } from "../lib/commit-session-rename";
 import { MAX_SESSION_DISPLAY_NAME_LEN } from "../hooks/useSessionRename";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
 import { useSettings } from "../hooks/useSettings";
 import { prepareUnpublish, sessionDeleteTargets, sessionPublishedCheck, warnLinksStillLive } from "../lib/unpublish-artifacts";
@@ -51,7 +50,6 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Pressable } from "./ui/pressable";
 import { ArtifactPreviewCard } from "./SessionLinkPreviewCard";
-import { useHostShareLinks } from "./ShareArtifactPopover";
 import { Checkbox } from "./ui/checkbox";
 import { HoverCard, HoverCardTrigger } from "./ui/hover-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -292,9 +290,9 @@ function DesktopSessionCard({
 	const [renameOpen, setRenameOpen] = useState(false);
 	const summaries = sessionPRDisplaySummaries(
 		session,
-		useSessionScmSummary(session.id, live, session.cloud?.orgId, session.cloud?.orgId ? session.autoInjectCI === true : false, session.hostId).data?.prs,
+		useSessionScmSummary(session.id, live, session.cloud?.orgId, session.cloud?.orgId ? session.autoInjectCI === true : false).data?.prs,
 	);
-	const termination = useTerminateSessionState(session.id, session.hostId, live);
+	const termination = useTerminateSessionState(session.id, live);
 	// Archiving is the owner workspace's; a guest's archive would always be refused.
 	const showTerminate = interactive && session.isTerminated !== true && !session.cloud?.shared && onTerminate;
 	const keepTerminateVisible = session.status === "merged";
@@ -328,7 +326,7 @@ function DesktopSessionCard({
 								)}
 								onClick={(event) => {
 									event.stopPropagation();
-									clearTerminateSessionState(queryClient, session.id, session.hostId);
+									clearTerminateSessionState(queryClient, session.id);
 									// Always open the confirm; the modal owns its own dismissal.
 									setConfirmOpen(true);
 								}}
@@ -451,7 +449,7 @@ function DesktopSessionCard({
 				<ContextMenuContent className="min-w-44">
 					<SessionContextMenuItems
 						onArchive={showTerminate ? () => {
-							clearTerminateSessionState(queryClient, session.id, session.hostId);
+							clearTerminateSessionState(queryClient, session.id);
 							setConfirmOpen(true);
 						} : undefined}
 						onRename={() => setRenameOpen(true)}
@@ -831,10 +829,10 @@ export function DeleteArchivedSessionDialog({
 	const baseUrl = useSettings().settings?.cloudControlPlaneUrl ?? "";
 	// Only a local or remote host's session is deleted here: its files, matched
 	// to this computer's host links on a remote host, say which are published.
-	const publishedCount = sessionPublishedCheck(session, useHostShareLinks()).known;
+	const publishedCount = sessionPublishedCheck(session).known;
 	// This computer's session keeps its artifacts unless the box is checked;
 	// they stay on the Artifacts page. A remote host's are deleted with it.
-	const keepable = !session.hostId;
+	const keepable = true;
 	const artifactCount = sessionDeliverables(session).length;
 	const checkboxId = useId();
 	// An empty or stale list is no proof the folder is empty; the daemon deletes
@@ -845,8 +843,8 @@ export function DeleteArchivedSessionDialog({
 		setError(null);
 		try {
 			// Looked up while the files are there; unpublished only once they are gone.
-			const links = keeping ? null : await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ hostId: session.hostId, sessionId: session.id }] });
-			const { error: deleteError } = await (session.hostId ? clientForHost(session.hostId) : apiClient).DELETE("/api/v1/sessions/{sessionId}", {
+			const links = keeping ? null : await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ sessionId: session.id }] });
+			const { error: deleteError } = await (apiClient).DELETE("/api/v1/sessions/{sessionId}", {
 				params: { path: { sessionId: session.id }, query: { cleanup: true, ...(keeping ? { keepArtifacts: true } : {}) } },
 			});
 			if (deleteError) {
@@ -857,7 +855,7 @@ export function DeleteArchivedSessionDialog({
 			onDeleted?.();
 			if (links) warnLinksStillLive(t, await links.unpublish());
 			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(session.hostId) }),
+				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 				...(keepable ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
 			]);
 		} catch (err) {

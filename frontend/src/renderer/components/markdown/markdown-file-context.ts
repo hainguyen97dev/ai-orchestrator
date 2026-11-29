@@ -3,7 +3,6 @@ import { createContext } from "react";
 
 export type MarkdownFileContextValue = {
 	sessionId: string;
-	hostId?: string;
 	filePath: string;
 	/** Origin serving an artifact directory; set only for session artifact markdown. */
 	artifactOrigin?: string;

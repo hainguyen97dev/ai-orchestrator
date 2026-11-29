@@ -10,7 +10,6 @@ import { type FileContents, type LineAnnotation } from "@pierre/diffs";
 import { File } from "@pierre/diffs/react";
 import { getApiBaseUrl } from "../lib/api-client";
 import { useAskInChat } from "../lib/chat-context-bus";
-import { useHostConnection } from "../hooks/useLocalHostConnection";
 import { sessionUiKey } from "../lib/session-keys";
 import type { WorkspaceDiffScope, WorkspaceFileDetail } from "../hooks/useSessionWorkspaceFiles";
 import { useUiStore } from "../stores/ui-store";
@@ -29,8 +28,8 @@ export function formatBytes(bytes: number): string {
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function workspaceRawImageUrl(sessionId: string, path: string, side: "before" | "after", hostId?: string, remoteBaseUrl?: string): string | undefined {
-	const base = hostId ? remoteBaseUrl : getApiBaseUrl();
+function workspaceRawImageUrl(sessionId: string, path: string, side: "before" | "after"): string | undefined {
+	const base = getApiBaseUrl();
 	if (base === undefined) return undefined;
 	const query = new URLSearchParams({ path, side });
 	return `${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/workspace/file/blob?${query}`;
@@ -53,7 +52,6 @@ export function ReadOnlyFileView({
 	source = { kind: "workspace" },
 	commitSha,
 	sessionId,
-	hostId,
 	imageUrl,
 	side = "after",
 }: {
@@ -70,16 +68,14 @@ export function ReadOnlyFileView({
 	source?: import("../hooks/useSessionWorkspaceFiles").FilesSource;
 	commitSha?: string;
 	sessionId: string;
-	hostId?: string;
 	/** Where to load an image file from, when not the workspace blob route (an artifact's raw URL). */
 	imageUrl?: string;
 	side?: "before" | "after";
 }) {
 	const { t } = useTranslation();
-	const { baseUrl: remoteBaseUrl } = useHostConnection(hostId);
 	const resolvedTheme = useUiStore((state) => state.resolvedTheme);
 	const containerRef = useRef<HTMLDivElement>(null);
-	const selectionIdentity = JSON.stringify([sessionId, hostId, incomingDetail.path, source, scope, commitSha, side, editing, annotationRange?.requestKey]);
+	const selectionIdentity = JSON.stringify([sessionId, incomingDetail.path, source, scope, commitSha, side, editing, annotationRange?.requestKey]);
 	const detail = useSelectionSnapshot(containerRef, incomingDetail, selectionIdentity);
 	const annotationReveal=useFileAnnotationReveal(containerRef,editing ? undefined : annotationRange, {ready:annotationReady,contentKey:detail.content});
 	const pendingRevealRef = useRef(revealLine);
@@ -120,7 +116,7 @@ export function ReadOnlyFileView({
 	}, [highlightedLine]);
 	// Highlighted code gets an "Ask in chat" button (or Cmd/Ctrl+L) while the
 	// session has a Chat composer; in edit mode a selection belongs to the editor.
-	const askInChat = useAskInChat(sessionId, hostId);
+	const askInChat = useAskInChat(sessionId);
 	const captureSource = fileReferenceSource(source, commitSha);
 	const codeSelection = useCodeSelection(containerRef, (selection) => captureSource ? askInChat?.({ ...codeReference(detail.path, selection, false), side: side === "before" ? "old" : "file", endSide: side === "before" ? "old" : "file", ...captureSource, scope: source.kind === "snapshot" ? "committed" : scope, previousPath: detail.previousPath, fileFingerprint: detail.fileFingerprint, workspaceVersion: detail.workspaceVersion }) ?? false : false, askInChat !== undefined && captureSource !== undefined && !editing);
 	const onPostRender = useLatestCallback(() => {
@@ -134,10 +130,10 @@ export function ReadOnlyFileView({
 			return (
 				<div className="grid place-items-center p-3">
 					<img
-						crossOrigin={mediaCrossOrigin(imageUrl ?? workspaceRawImageUrl(sessionId, detail.path, side, hostId, remoteBaseUrl))}
+						crossOrigin={mediaCrossOrigin(imageUrl ?? workspaceRawImageUrl(sessionId, detail.path, side))}
 						alt={detail.path}
 						className="max-h-[70vh] max-w-full object-contain"
-						src={imageUrl ?? workspaceRawImageUrl(sessionId, detail.path, side, hostId, remoteBaseUrl)}
+						src={imageUrl ?? workspaceRawImageUrl(sessionId, detail.path, side)}
 					/>
 				</div>
 			);
@@ -183,7 +179,7 @@ export function ReadOnlyFileView({
 			<File<"feedback">
 				disableWorkerPool={typeof Worker === "undefined"}
 				edit={editing}
-				editStateKey={`${sessionUiKey(sessionId, hostId)}:${detail.path}:file:${editorInstanceId}`}
+				editStateKey={`${sessionUiKey(sessionId)}:${detail.path}:file:${editorInstanceId}`}
 				editorOptions={{
 					onAttach: (editor) => requestAnimationFrame(() => editor.focus({ lineNumber: "first-visible" })),
 					ownsVerticalViewport: true,

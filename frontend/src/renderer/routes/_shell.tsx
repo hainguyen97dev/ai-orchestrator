@@ -1,6 +1,5 @@
 import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { apiErrorException } from "../lib/api-error-exception";
-import { clientForHost, openRemoteOrchestrator } from "../lib/local-daemon-client";
 import { useWindowZoomFactor } from "../hooks/useWindowZoomFactor";
 import { useAutoSpawnPauseNotice } from "../hooks/useAutoSpawnPauseNotice";
 import { AppBrowserLinkContext } from "../components/AppLink";
@@ -14,7 +13,6 @@ import { useTranslation } from "react-i18next";
 import { SHELL_PANEL_SPRING } from "@/lib/motion-spring";
 import { MainViewVisibleContext } from "../lib/main-view-visibility";
 import { CommandPalette } from "../components/CommandPalette";
-import { useLatestCallback } from "../hooks/useStable";
 import { isRemoveTarget, useRemoveProject } from "../hooks/useRemoveProject";
 import { clearOptimisticProjectRemoval } from "../hooks/optimistic-project-removals";
 import { CenterPanelShell } from "../components/CenterPanelShell";
@@ -40,7 +38,6 @@ import { OrchestratorReplacementDialog } from "../components/OrchestratorReplace
 import { RestartToUpdateDialog } from "../components/RestartToUpdateDialog";
 import { SessionImportDialog } from "../components/SessionImportDialog";
 import { Sidebar } from "../components/Sidebar";
-import type { CreateProjectInput } from "../components/CreateProjectFlow";
 import { useSettingsPolling } from "../hooks/useSettings";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { TitlebarNav, useCanGoForward } from "../components/TitlebarNav";
@@ -84,17 +81,16 @@ import {
 	hidesShellTopbar,
 } from "../lib/platform";
 import { sidebarIsVisible, sidebarOccupiesLayout, useUiStore } from "../stores/ui-store";
-import { CLOUD_PROJECT_KIND, newestActiveOrchestrator, isScratchpadWorkspace, sessionIsActive, STANDALONE_WORKSPACE_ID, toProjectKind, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
+import { CLOUD_PROJECT_KIND, isScratchpadWorkspace, sessionIsActive, STANDALONE_WORKSPACE_ID, toProjectKind, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
 import type { components } from "../../api/schema";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "../lib/session-links";
 import { useAgentInventoryTelemetry, useSetupCheckedTelemetry } from "../hooks/useAgentInventoryTelemetry";
 import { useSessionSwitchSnap } from "../hooks/useSessionSwitchSnap";
 import { useHeldSession } from "../hooks/useHeldSession";
 import { useSwitchHistoryRead } from "../hooks/useSwitchHistoryRead";
-import { remoteWorkspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useCloudSession } from "../lib/cloud-session";
 import { useCloudAccountSwitchReset } from "../hooks/useCloudAccountSwitchReset";
-import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
+import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { sessionUiKey } from "../lib/session-keys";
 import { pageHasTopbar } from "../lib/shell-topbar";
 import { buildSidebarSessionOrder, sessionWantsAttention, stepSessionNav, type SidebarNavSession } from "../lib/sidebar-order";
@@ -214,7 +210,7 @@ function captureSessionViewCrash(error: Error) {
  * SessionView from each route remounted the whole session surface (chat,
  * terminals, inspector) on every switch between them. Both routes render
  * nothing; this host keeps one SessionView mounted at a stable position and
- * only swaps its props. Remote host routes stay keyed per session.
+ * only swaps its props.
  */
 function LocalSessionHost() {
 	const scratchpadSessionId = useMatch({
@@ -373,23 +369,11 @@ function ShellLayout() {
 	useSettingsPolling();
 	const workspaceQuery = useWorkspaceQuery();
 	const workspaces = workspaceQuery.data ?? [];
-	const remoteHosts: { hostId: string; label: string; status?: string }[] = [];
-	const remoteHostsListed = true;
-	const remoteHostsSettled = true;
-	const retryRemoteHostsNow = () => undefined;
-	const remoteHostIds: string[] = [];
-	const remoteWorkspaces: WorkspaceSummary[] = [];
-	const remoteFailedHostIds: string[] = [];
-	const remoteLoadedProjectHostIds: string[] = [];
-	const remoteLoadedSessionHostIds: string[] = [];
 	useAutoSpawnPauseNotice(workspaceQuery.data ?? EMPTY_PAUSE_PROJECTS);
-	// The host-qualified session model remains optional for compatibility; B1 no longer creates host IDs.
 	// Global shortcut listeners need the latest workspace list, but recreating
 	// those subscriptions for every streamed activity update is avoidable.
 	const workspacesRef = useRef(workspaces);
 	workspacesRef.current = workspaces;
-	const remoteWorkspacesRef = useRef(remoteWorkspaces);
-	remoteWorkspacesRef.current = remoteWorkspaces;
 	const daemonStatus = useDaemonStatus(queryClient);
 	const daemonIsReady = daemonStatus.state === "ready";
 	// Warm the lazy chunks the first session open needs once the app is idle, so
@@ -443,7 +427,6 @@ function ShellLayout() {
 	const [sidebarWidthPx, setSidebarWidthPx] = useState<number | null>(null);
 	const syncSystemTheme = useUiStore((state) => state.syncSystemTheme);
 	const requestNewTask = useUiStore((state) => state.requestNewTask);
-	const openProjectSettings = useUiStore((state) => state.openProjectSettings);
 	const requestCreateProjectFromPath = useUiStore((state) => state.requestCreateProjectFromPath);
 	const requestNewShellTerminal = useUiStore((state) => state.requestNewShellTerminal);
 	const newShellTerminalNonce = useUiStore((state) => state.newShellTerminalNonce);
@@ -485,14 +468,13 @@ function ShellLayout() {
 		setIsKeyboardShortcutsOpen(false);
 		useUiStore.getState().openGlobalSettings("shortcuts", { preserveProject: true });
 	}, []);
-	const routeParams = useParams({ strict: false }) as { hostId?: string; projectId?: string; sessionId?: string };
-	const openShellTerminal = useOpenShellTerminal(routeParams.hostId);
+	const routeParams = useParams({ strict: false }) as { projectId?: string; sessionId?: string };
+	const openShellTerminal = useOpenShellTerminal();
 	const routeParamsRef = useRef(routeParams);
 	routeParamsRef.current = routeParams;
 		const { status: accountStatus, session: cloudAccount } = useCloudSession();
 	useEffect(() => {
-		if (routeParams.hostId) void navigate({ to: "/", replace: true });
-	}, [navigate, routeParams.hostId]);
+	}, [navigate]);
 	useCloudAccountSwitchReset({
 		userId: cloudAccount?.user.id ?? null,
 		ready: accountStatus !== "loading",
@@ -501,9 +483,9 @@ function ShellLayout() {
 			workspaces.some((workspace) => workspace.id === routeParams.projectId && workspace.kind !== CLOUD_PROJECT_KIND),
 		leavePage: () => void navigate({ to: "/", replace: true }),
 	});
-	const linkSession = (routeParams.hostId ? remoteWorkspaces ?? [] : workspaces)
+	const linkSession = (workspaces)
 		.flatMap((workspace) => workspace.sessions)
-		.find((session) => session.id === routeParams.sessionId && session.hostId === routeParams.hostId);
+		.find((session) => session.id === routeParams.sessionId);
 	const openBrowserLink = useSessionBrowserLink(linkSession);
 	const canOpenBrowserLink = linkSession?.kind === "worker" && sessionIsActive(linkSession);
 	useEffect(() => {
@@ -597,7 +579,7 @@ function ShellLayout() {
 	// Project in scope for a new-session shortcut: the route's project, or the
 	// workspace owning the open session (so the shortcut works from a worker's
 	// detail view, where the URL carries only a sessionId).
-	const scopedProjectId = routeParams.hostId ? undefined : routeParams.projectId
+	const scopedProjectId = routeParams.projectId
 		? routeParams.projectId
 		: routeParams.sessionId
 			? workspaces.find((workspace) => workspace.sessions.some((session) => session.id === routeParams.sessionId))?.id
@@ -616,21 +598,21 @@ function ShellLayout() {
 		}
 	}, [scopedIsProject, scopedProjectId]);
 	const scopedSession = routeParams.sessionId
-		? (routeParams.hostId ? remoteWorkspaces : workspaces)
+		? (workspaces)
 			.flatMap((workspace) => workspace.sessions)
 			.find((session) => session.id === routeParams.sessionId)
 		: undefined;
 	useEffect(() => {
 		recordSessionSurface(
 			scopedSession?.kind === "orchestrator" || scopedSession?.kind === "worker"
-				? { kind: scopedSession.kind, sessionId: sessionUiKey(scopedSession.id, routeParams.hostId) }
+				? { kind: scopedSession.kind, sessionId: sessionUiKey(scopedSession.id) }
 				: null,
 		);
-	}, [routeParams.hostId, scopedSession?.id, scopedSession?.kind]);
+	}, [scopedSession?.id, scopedSession?.kind]);
 	// Counts a switch to another session and where it started (sidebar, tab, Cmd+K…).
 	useEffect(() => {
-		if (scopedSession?.id) uiUsage.sessionViewed(sessionUiKey(scopedSession.id, routeParams.hostId));
-	}, [routeParams.hostId, scopedSession?.id]);
+		if (scopedSession?.id) uiUsage.sessionViewed(sessionUiKey(scopedSession.id));
+	}, [scopedSession?.id]);
 	// Warms the New Task composer's model-catalog cache while the user is just
 	// looking at the project, so the picker never shows a loading flash the
 	// first time they actually open the dialog.
@@ -663,17 +645,13 @@ function ShellLayout() {
 	// The new chat page is a session that does not exist yet, so it takes the
 	// session frame and the session view replaces it without the chrome moving.
 	const isNewChatRoute = routeKind === "new";
-	// The new chat page keeps its host in the search, not the path.
-	const newChatHost = useRouterState({
-		select: (state) => (isNewChatRoute ? (state.location.search as { host?: string }).host : undefined),
-	});
 	// The new chat page's project is a search param, so routeParams never carries it.
 	const newChatProject = useRouterState({
 		select: (state) => (isNewChatRoute ? (state.location.search as { project?: string }).project : undefined),
 	});
 	useEffect(() => {
-		if (!routeParams.hostId && routeParams.projectId) recordProjectOpened(routeParams.projectId);
-	}, [routeParams.hostId, routeParams.projectId]);
+		if (routeParams.projectId) recordProjectOpened(routeParams.projectId);
+	}, [routeParams.projectId]);
 	const isSettingsRoute = routeKind === "settings";
 	// Welcome/settings always self-frame. Platforms that hide the shell-owned
 	// topbar (macOS) use the same full-height inset; session actions mount
@@ -693,7 +671,7 @@ function ShellLayout() {
 	const setProjectProvisioning = useUiStore((state) => state.setProjectProvisioning);
 	const openingOrchestrator = useUiStore((state) =>
 		state.projectCreationPending || Boolean(
-			routeParams.projectId && state.provisioningProjectIds.has(sessionUiKey(routeParams.projectId, routeParams.hostId)),
+			routeParams.projectId && state.provisioningProjectIds.has(sessionUiKey(routeParams.projectId)),
 		),
 	);
 	const startingWorkspace = workspaces.find((workspace) => workspace.id === routeParams.projectId);
@@ -746,7 +724,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		const { projectOrder, pinnedProjectIds, sessionOrders } = useSidebarOrderStore.getState();
 		return buildSidebarSessionOrder({
 			workspaces: workspacesRef.current,
-			remoteWorkspaces: remoteWorkspacesRef.current,
 			projectOrder,
 			pinnedProjectIds,
 			sessionOrders,
@@ -754,8 +731,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	}, []);
 	const openNavSession = useCallback(
 		(entry: SidebarNavSession) => {
-			if (entry.session.kind === "worker") recordManualWorkerOpen(sessionUiKey(entry.sessionId, entry.hostId));
-			void navigate(sessionNavigateTarget(entry.projectId, entry.sessionId, entry.hostId));
+			if (entry.session.kind === "worker") recordManualWorkerOpen(sessionUiKey(entry.sessionId));
+			void navigate(sessionNavigateTarget(entry.projectId, entry.sessionId));
 		},
 		[navigate],
 	);
@@ -765,7 +742,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			if (useUiStore.getState().settingsModal?.scope === "global") return;
 			const target = stepSessionNav(
 				sidebarSessionOrder(),
-				{ sessionId: routeParams.sessionId, hostId: routeParams.hostId },
+				{ sessionId: routeParams.sessionId },
 				direction,
 				onlyNeedingAttention ? (entry) => sessionWantsAttention(entry.session) : undefined,
 			);
@@ -775,7 +752,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				useUiStore.getState().showGlobalToast(t("shortcut.noAttentionSessions"));
 			}
 		},
-		[openNavSession, routeParams.hostId, routeParams.sessionId, sidebarSessionOrder, t],
+		[openNavSession, routeParams.sessionId, sidebarSessionOrder, t],
 	);
 
 	const updateWorkspaces = useCallback(
@@ -844,7 +821,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			// The provisioning gate stays up until the session route has landed,
 			// otherwise the board shows through for a beat between the two.
 			const current = routeParamsRef.current;
-			if (current.projectId === workspace.id && !current.sessionId && !current.hostId) {
+			if (current.projectId === workspace.id && !current.sessionId) {
 				// A failed navigation is not a failed start: the session exists.
 				await navigate({
 					to: "/projects/$projectId/sessions/$sessionId",
@@ -1075,56 +1052,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			throw failure;
 		}
 	}, []);
-	const createRemoteProject = useCallback(async (hostId: string, input: CreateProjectInput) => {
-		const host = remoteHosts.find((candidate) => candidate.hostId === hostId);
-		if (host?.status !== "connected") throw new Error(`Connect to ${host?.label ?? hostId} before adding a project.`);
-		const client = clientForHost(hostId);
-		const { data, error } = await client.POST("/api/v1/projects", { body: {
-			path: input.path,
-			asWorkspace: input.asWorkspace || undefined,
-			clonePreparationId: input.clonePreparationId,
-			config: createProjectConfig(input),
-		} });
-		let projectId = error ? undefined : data?.project.id;
-		if (input.clonePreparationId && apiErrorCode(error) === "PATH_ALREADY_REGISTERED") {
-			const existingProjectId = apiErrorDetails(error)?.existingProjectId;
-			if (typeof existingProjectId === "string" && existingProjectId !== "") {
-				const existing = await client.GET("/api/v1/projects/{id}", { params: { path: { id: existingProjectId } } });
-				if (!existing.error && existing.data?.status === "ok" && existing.data.project.id === existingProjectId) projectId = existingProjectId;
-			}
-		}
-		if (!projectId) throw Object.assign(apiErrorException(error, "Could not add project on this host."), { code: apiErrorCode(error) });
-		clearOptimisticProjectRemoval(projectId, hostId);
-		const showProject = (sessionId?: string) => {
-			void queryClient.invalidateQueries({ queryKey: remoteWorkspaceQueryKey(hostId) });
-			void navigate(sessionId ? sessionNavigateTarget(projectId, sessionId, hostId) : projectNavigateTarget(projectId, hostId));
-		};
-		showProject();
-		setOrchestratorStartupError(projectId, null, hostId);
-		setProjectProvisioning(projectId, true, hostId);
-		const provisioningGuard = window.setTimeout(() => {
-			setProjectProvisioning(projectId, false, hostId);
-			setOrchestratorStartupError(projectId, "Project added, but orchestrator startup timed out. Try starting it again.", hostId);
-		}, PROVISIONING_TIMEOUT_MS);
-		void client.POST("/api/v1/orchestrators", { body: { projectId } }).then(({ data, error }) => {
-			if (error || !data?.orchestrator?.id) throw apiErrorException(error, "Could not start the orchestrator.");
-			window.clearTimeout(provisioningGuard);
-			setProjectProvisioning(projectId, false, hostId);
-			setOrchestratorStartupError(projectId, null, hostId);
-			showProject(data.orchestrator.id);
-		}).catch((cause) => {
-			window.clearTimeout(provisioningGuard);
-			setProjectProvisioning(projectId, false, hostId);
-			const message = cause instanceof Error ? cause.message : "Try starting it from project settings.";
-			setOrchestratorStartupError(projectId, `Project added, but orchestrator did not start: ${message}`, hostId);
-			showGlobalToast("Orchestrator did not start", message, "error");
-		});
-	}, [navigate, queryClient, remoteHosts, setOrchestratorStartupError, setProjectProvisioning, showGlobalToast]);
-	const initializeRemoteProject = useCallback(async (hostId: string, path: string) => {
-		const { error } = await clientForHost(hostId).POST("/api/v1/projects/initialize", { body: { path } });
-		if (error) throw Object.assign(apiErrorException(error), { code: apiErrorCode(error) });
-	}, []);
-
 	const validateImport = useCallback(
 		async (input: { path: string; importKind: "project" | "workspace" }) => {
 			const { data, error } = await apiClient.POST("/api/v1/imports/validate", { body: input });
@@ -1137,12 +1064,11 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 
 	// Removal is optimistic: the project leaves every list on confirm and the
 	// daemon's teardown runs in the background (see useRemoveProject).
-	const findWorkspaceToRemove = useCallback((projectId: string, hostId?: string, cloud?: boolean) =>
-		(hostId ? remoteWorkspacesRef.current ?? [] : workspacesRef.current)
-			.find((workspace) => isRemoveTarget(workspace, projectId, hostId, cloud)), []);
+	const findWorkspaceToRemove = useCallback((projectId: string, cloud?: boolean) =>
+		(workspacesRef.current)
+			.find((workspace) => isRemoveTarget(workspace, projectId, cloud)), []);
 	const isViewingProject = useCallback((workspace: WorkspaceSummary) => {
 		const route = routeParamsRef.current;
-		if (route.hostId !== workspace.hostId) return false;
 		return route.projectId === workspace.id ||
 			(route.sessionId !== undefined && workspace.sessions.some((session) => session.id === route.sessionId));
 	}, []);
@@ -1153,52 +1079,9 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	});
 	// The flag tells a local project from a cloud project with the same id.
 	const removeProject = useCallback(
-		(projectId: string, cloud: boolean) => removeProjectById(projectId, undefined, cloud),
+		(projectId: string, cloud: boolean) => removeProjectById(projectId, cloud),
 		[removeProjectById],
 	);
-	const removeRemoteProjectFromSidebar = useCallback(
-		(hostId: string, projectId: string) => removeProjectById(projectId, hostId),
-		[removeProjectById],
-	);
-	const openRemoteProjectOrchestrator = useCallback(async (hostId: string, projectId: string) => {
-		const workspace = remoteWorkspaces.find((item) => item.hostId === hostId && item.id === projectId);
-		if (!workspace) return;
-		const projectKey = sessionUiKey(projectId, hostId);
-		const uiState = useUiStore.getState();
-		if (uiState.provisioningProjectIds.has(projectKey) || uiState.restartingProjectIds.has(projectKey)) return;
-		setOrchestratorStartupError(projectId, null, hostId);
-		try {
-			const activeOrchestrator = newestActiveOrchestrator(workspace.sessions);
-			const sessionId = await openRemoteOrchestrator(hostId, projectId, activeOrchestrator);
-			const refresh = queryClient.invalidateQueries({ queryKey: remoteWorkspaceQueryKey(hostId) });
-			// Only a new orchestrator must be in the list before its route can find it.
-			if (!workspace.sessions.some((session) => session.id === sessionId)) await refresh;
-			void navigate(sessionNavigateTarget(projectId, sessionId, hostId));
-		} catch (cause) {
-			if (apiErrorCode(cause) === "AGENT_REQUIRED") {
-				openProjectSettings(projectId, { hostId, section: "agents" });
-				return;
-			}
-			const message = cause instanceof Error ? cause.message : t("shell.couldNotSpawn");
-			setOrchestratorStartupError(projectId, message, hostId);
-			showGlobalToast(t("shell.couldNotSpawn"), message, "error");
-		}
-	}, [navigate, openProjectSettings, queryClient, remoteWorkspaces, setOrchestratorStartupError, showGlobalToast, t]);
-	// The sidebar is memoized, and the shell re-renders several times per route
-	// change. Handlers that keep their identity let those renders skip it.
-	const openRemoteProjectFromSidebar = useCallback((hostId: string, projectId: string) => {
-		void navigate(projectNavigateTarget(projectId, hostId));
-	}, [navigate]);
-	const openRemoteOrchestratorFromSidebar = useLatestCallback((hostId: string, projectId: string) => {
-		void openRemoteProjectOrchestrator(hostId, projectId);
-	});
-	const configureRemoteProjectFromSidebar = useCallback(
-		(hostId: string, projectId: string) => openProjectSettings(projectId, hostId),
-		[openProjectSettings],
-	);
-	const retryRemoteHosts = useCallback(() => {
-			void queryClient.invalidateQueries({ queryKey: ["remote-workspaces"] });
-	}, [queryClient, retryRemoteHostsNow]);
 	// A new handler on every shell render would rebuild the sidebar context and
 	// re-render every row button that reads it.
 	const handleSidebarOpenChange = useCallback((open: boolean) => {
@@ -1396,18 +1279,9 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	useEffect(
 		() =>
 			onDedicatedShortcut("new-session", (handler) => aoBridge.app.onNewSessionShortcut(handler), () => {
-			// On the new chat page, stay with the project and host it shows.
-			if (newChatHost) {
-				requestNewTask(newChatProject ?? STANDALONE_WORKSPACE_ID, newChatHost);
-				return;
-			}
+			// On the new chat page, stay with the project it shows.
 			if (isNewChatRoute) {
 				requestNewTask(newChatProject ?? STANDALONE_WORKSPACE_ID);
-				return;
-			}
-			if (routeParams.hostId) {
-				if (routeParams.projectId) requestNewTask(routeParams.projectId, routeParams.hostId);
-				else requestNewTask(STANDALONE_WORKSPACE_ID, routeParams.hostId);
 				return;
 			}
 				if (scopedProjectId) {
@@ -1416,7 +1290,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 					requestNewTask(lastProjectId(workspaces) ?? STANDALONE_WORKSPACE_ID);
 				}
 			}),
-		[isNewChatRoute, newChatHost, newChatProject, routeParams.hostId, routeParams.projectId, scopedProjectId, requestNewTask, workspaces],
+		[isNewChatRoute, newChatProject, routeParams.projectId, scopedProjectId, requestNewTask, workspaces],
 	);
 
 	// ⌘/ toggles: a second press closes the sheet.
@@ -1468,7 +1342,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		handledShellNonceRef.current = newShellTerminalNonce;
 		if (!routeParams.sessionId) return;
 		const shell = openShellTerminal.open({
-			projectId: routeParams.hostId ? routeParams.projectId : scopedProjectId,
+			projectId: scopedProjectId,
 			sessionId: routeParams.sessionId,
 			cloud: scopedSession?.cloud,
 		});
@@ -1480,7 +1354,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		scopedProjectId,
 		scopedSession?.cloud,
 		routeParams.sessionId,
-		routeParams.hostId,
 		routeParams.projectId,
 		setActiveShellTerminal,
 	]);
@@ -1507,20 +1380,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	// - the confirmed startup fetch has landed — a green query alone is not
 	//   enough, since the route loader can cache a stale [] from before the
 	//   daemon port was known (same gate the startup loader uses);
-	// - remote hosts that are on have finished loading (or failed) — a
-	//   cold-start link must not race a host's project query, whose workspaces
-	//   carry sessions only after the session query lands too. An offline host
-	//   has concluded its connect attempt, so it counts as settled and never
-	//   holds the gate open;
-	// - the remote side has concluded — useRemoteHosts' settled flag mirrors
-	//   its own enable rule (disabled or signed out never lists), so the gate
-	//   cannot drift from it; a listed host counts as settled once offline,
-	//   failed, or its project and session queries have both landed.
-	const remoteWorkspaceLoadSettled = remoteHostsSettled
-		&& (!remoteHostsListed || remoteHostIds.every((hostId) => remoteHosts.some((host) => host.hostId === hostId && host.status === "offline")
-			|| (remoteLoadedProjectHostIds.includes(hostId) && remoteLoadedSessionHostIds.includes(hostId))
-			|| remoteFailedHostIds.includes(hostId)));
-	const sessionDeepLinksReady = workspaceQuery.isSuccess && workspaceStartupState === "ready" && remoteWorkspaceLoadSettled;
+	const sessionDeepLinksReady = workspaceQuery.isSuccess && workspaceStartupState === "ready";
 	const pendingSessionDeepLinkRef = useRef<string | null>(null);
 	const handleSessionDeepLink = useCallback(
 		(rawUrl: string) => {
@@ -1528,35 +1388,11 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			const artifact = parseArtifactLink(link);
 			const target = parseSessionLink(link) ?? artifact;
 			const workspaces = workspacesRef.current;
-			const remoteWorkspaces = remoteWorkspacesRef.current;
-			// Resolve the session and its owning workspace from the same list:
-			// a local and a remote project can share an id, and the workspace
-			// supplies the hostId for the route and artifact requests.
-			const resolvedLocal = target ? resolveSessionLink(link, workspaces) : undefined;
-			const resolvedRemote = target ? resolveSessionLink(link, remoteWorkspaces) : undefined;
-			if (resolvedLocal && resolvedRemote) {
-				// Session ids are <project>-<n> per daemon, so a paired machine
-				// running the same repo can host a session with the same id. The
-				// URL carries no host, so honoring either side is a guess that
-				// can open the wrong session — refuse instead.
-				useUiStore.getState().showGlobalToast(t("deepLink.sessionAmbiguous"));
-				return;
-			}
-			const resolved = resolvedLocal ?? resolvedRemote;
-			const workspace = resolvedLocal
-				? workspaces.find((entry) => entry.id === resolvedLocal.projectId)
-				: resolvedRemote
-					// Hosts merge into one list and can share an id (standalone), so
-					// the workspace must be the one holding the resolved session.
-					? remoteWorkspaces.find((entry) => entry.id === resolvedRemote.projectId && entry.sessions.some((session) => session.id === resolvedRemote.sessionId))
-					: undefined;
+			// Resolve the session and its owning workspace from the same list.
+			const resolved = target ? resolveSessionLink(link, workspaces) : undefined;
+			const workspace = resolved ? workspaces.find((entry) => entry.id === resolved.projectId) : undefined;
 			if (!resolved || !workspace) {
-				// A failed host query settles the gate with that host's projects
-				// holding empty session lists, so a miss on such a project is
-				// "could not load", not "does not exist" (CodeRabbit round 4).
-				const missOnFailedHost = target !== undefined && remoteFailedHostIds.some((hostId) =>
-					remoteWorkspacesRef.current.some((entry) => entry.hostId === hostId && entry.id === target.projectId));
-				useUiStore.getState().showGlobalToast(t(missOnFailedHost ? "deepLink.sessionHostUnavailable" : "deepLink.sessionNotFound"));
+				useUiStore.getState().showGlobalToast(t("deepLink.sessionNotFound"));
 				return;
 			}
 			// Same refusal as in-app ao:// links; a terminated session's
@@ -1565,10 +1401,10 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				useUiStore.getState().showGlobalToast(t("deepLink.sessionTerminated", { sessionId: resolved.sessionId }));
 				return;
 			}
-			if (artifact) useUiStore.getState().requestWorkspaceFileOpen(resolved.sessionId, artifact.path, workspace.hostId, "artifact");
-			void navigate(sessionNavigateTarget(resolved.projectId, resolved.sessionId, workspace.hostId));
+			if (artifact) useUiStore.getState().requestWorkspaceFileOpen(resolved.sessionId, artifact.path, "artifact");
+			void navigate(sessionNavigateTarget(resolved.projectId, resolved.sessionId));
 		},
-		[navigate, remoteFailedHostIds, t],
+		[navigate, t],
 	);
 	useEffect(() => {
 		return aoBridge.app.onOpenSessionDeepLink((rawUrl) => {
@@ -1607,11 +1443,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			cloneProject,
 			createProject,
 			initializeProjectRepository,
-			openRemoteProjectSettings: (hostId: string, projectId: string) => openProjectSettings(projectId, hostId),
 			openProject,
-			remoteHosts,
 			removeProject,
-			retryRemoteHosts,
 			validateImport,
 		}),
 		[
@@ -1619,11 +1452,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			createProject,
 			daemonStatus,
 			initializeProjectRepository,
-			openProjectSettings,
 			openProject,
-			remoteHosts,
 			removeProject,
-			retryRemoteHosts,
 			validateImport,
 			workspaceStartupState,
 		],
@@ -1744,16 +1574,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 						resizeAuxiliaryTargetRef={sidebarDragStripRef}
 						workspaceError={workspaceQuery.isError ? errorMessage(workspaceQuery.error) : undefined}
 						workspaces={workspaces}
-						remoteHosts={remoteHosts}
-						onCreateRemoteProject={createRemoteProject}
-						onInitializeRemoteProject={initializeRemoteProject}
-						onOpenRemoteProject={openRemoteProjectFromSidebar}
-						onOpenRemoteOrchestrator={openRemoteOrchestratorFromSidebar}
-						onConfigureRemoteProject={configureRemoteProjectFromSidebar}
-						onRemoveRemoteProject={removeRemoteProjectFromSidebar}
-						onRetryRemoteHosts={retryRemoteHosts}
-						remoteWorkspaces={remoteWorkspaces}
-						remoteFailedHostIds={remoteFailedHostIds}
 					/>
 					<main className={cn("flex min-w-0 flex-1 flex-col overflow-x-hidden", !sidebarHasLayout && "sidebar-hidden")}>
 						<div className="relative min-h-0 flex-1 overflow-x-hidden" ref={centerPaneRef}>
@@ -1764,7 +1584,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 								isNewChatRoute={isNewChatRoute}
 								selfFramedCenterPanel={selfFramedCenterPanel}
 								startingOrchestrator={openingOrchestrator}
-								startingCloudOrchestrator={!routeParams.hostId && startingWorkspace?.kind === CLOUD_PROJECT_KIND}
+								startingCloudOrchestrator={startingWorkspace?.kind === CLOUD_PROJECT_KIND}
 								startingSteps={startingSteps}
 								startingCoderWorkspaceUrl={startingOrchestratorSession?.cloud?.coderWorkspaceUrl}
 								startingHarness={startingWorkspace?.orchestratorAgent ?? startingOrchestratorSession?.provider}

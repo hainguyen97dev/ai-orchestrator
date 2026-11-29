@@ -29,7 +29,7 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { Pressable } from "../ui/pressable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { ChatImageDialog } from "./ChatImage";
-import { useChatArtifactFiles, useChatArtifactLinks, useChatRemoteHost, useChatRemoteSession } from "./chat-image-source";
+import { useChatArtifactFiles, useChatArtifactLinks } from "./chat-image-source";
 import { useChatBrowserOpen } from "./ChatMarkdown";
 
 type RenderImage = { src: string; alt: string };
@@ -49,8 +49,6 @@ interface FramePage {
 	 * fonts work; the daemon refuses that origin, and it is not the app's.
 	 */
 	frameUrl?: string;
-	/** A remote host's render on its proxy's render origin; framed with the same sandbox as the daemon's route. */
-	remoteUrl?: string;
 	/**
 	 * Caps the inline frame and scrolls the page inside it. An artifact is an
 	 * ordinary document, not written to the render rules, so a page sized to
@@ -136,8 +134,8 @@ function RenderDocument({
 	// posted, so they never reload the page.
 	const baseUrl = useSyncExternalStore(subscribeApiBaseUrl, getApiBaseUrl, getApiBaseUrl);
 	const src = useMemo(
-		() => `${page.frameUrl ?? page.remoteUrl ?? `${baseUrl}${page.path}`}${renderThemeFragment(themeRef.current, displayMode, page.scrollable, wrapContentRef.current)}`,
-		[baseUrl, page.path, page.frameUrl, page.remoteUrl, displayMode, page.scrollable],
+		() => `${page.frameUrl ?? `${baseUrl}${page.path}`}${renderThemeFragment(themeRef.current, displayMode, page.scrollable, wrapContentRef.current)}`,
+		[baseUrl, page.path, page.frameUrl, displayMode, page.scrollable],
 	);
 	const [contentHeight, setContentHeight] = useState<number>();
 	// The frame's width picks its measured first height; read before the first
@@ -217,9 +215,9 @@ function artifactFileRoute(sessionId: string, path: string): string {
 	return `/api/v1/sessions/${encodeURIComponent(sessionId)}/artifact-files/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** Where the render is served: its remote host's render origin, or this computer's daemon. */
+/** Where the render is served: this computer's daemon. */
 function renderUrl(page: FramePage): string {
-	return page.remoteUrl ?? `${getApiBaseUrl()}${page.path}`;
+	return `${getApiBaseUrl()}${page.path}`;
 }
 
 /** The render as the daemon serves it; `?source=1` is the page as the agent wrote it. */
@@ -227,16 +225,6 @@ async function fetchRender(url: string, signal?: AbortSignal): Promise<Response>
 	const response = await fetch(url, { signal });
 	if (!response.ok) throw new Error(`render ${url}: HTTP ${response.status}`);
 	return response;
-}
-
-/**
- * A remote host's render on its proxy's render origin. The proxy URL itself is
- * not framed: its path carries the proxy's token, which the page could read.
- * undefined while it is looked up, null when the host cannot serve it.
- */
-function useRemoteRenderUrl(path: string | undefined): string | null | undefined {
-	const remote = useChatRemoteSession();
-	return remote?.hostId && path ? null : undefined;
 }
 
 /** The served page, bootstrap included, so the saved file renders on its own. */
@@ -315,7 +303,7 @@ function OpenInPanelAction({ sessionId, path, onOpen }: { sessionId: string; pat
 			label={t("chat.artifact.openInPanel")}
 			onClick={() => {
 				onOpen();
-				requestWorkspaceFileOpen(sessionId, path, undefined, "artifact");
+				requestWorkspaceFileOpen(sessionId, path, "artifact");
 			}}
 		>
 			<FileText className="size-3.5" />
@@ -343,19 +331,17 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 		if (!next) setFrameMounted(true);
 		if (foldKey !== undefined) rememberFold(foldKey, next);
 	};
-	const remoteHost = useChatRemoteHost();
 	const chatArtifacts = useChatArtifactFiles();
 	const cloud = Boolean(chatArtifacts?.cloud);
 	const render = "render" in props ? props.render : undefined;
 	const links = useChatArtifactLinks("artifact" in props ? props.artifact.path : undefined);
-	const remoteUrl = useRemoteRenderUrl(render?.path);
 	// A page renamed since its card was recorded is read from where it is now.
 	const artifactPath = "artifact" in props
 		? links && links.path !== props.artifact.path ? artifactFileRoute(links.sessionId, links.path) : props.artifact.url
 		: undefined;
 	const page: FramePage =
 		"render" in props
-			? { title: props.render.title, path: props.render.path, height: props.render.height, heights: props.render.heights, fileName: renderFileName(props.render.title), remoteUrl: remoteUrl ?? undefined }
+			? { title: props.render.title, path: props.render.path, height: props.render.height, heights: props.render.heights, fileName: renderFileName(props.render.title) }
 			: {
 					title: props.artifact.name,
 					path: artifactPath ?? props.artifact.url,
@@ -376,15 +362,6 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 		setImageOpen(true);
 	};
 	const openInBrowserPanel = useChatBrowserOpen();
-	// A remote host's HTML artifact has no inline origin here.
-	if (remoteHost && (!render || remoteUrl === null)) {
-		return (
-			<p className="text-xs text-muted-foreground">
-				{page.title} · {t("chat.render.remoteHost")}
-			</p>
-		);
-	}
-	if (remoteHost && !remoteUrl) return <div aria-busy="true" style={{ height: clampRenderHeight(page.height) }} />;
 	// A local chat frames an artifact only from its inline origin: the daemon
 	// refuses frames on the artifact-files route the card records
 	// (ORIGIN_FORBIDDEN). A card whose page the session no longer lists, deleted
@@ -435,7 +412,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 	const standaloneUrl = (): string | undefined => "artifact" in props
 		? artifactPreviewUrl
 		: `${getApiBaseUrl()}${page.path}${renderThemeFragment(readRenderTheme(), "fullscreen", false, wrapContent)}`;
-	const opensStandalone = !remoteHost && (!("artifact" in props) || artifactPreviewUrl !== undefined);
+	const opensStandalone = (!("artifact" in props) || artifactPreviewUrl !== undefined);
 	const openStandalone = (open: (url: string) => void) => {
 		const url = standaloneUrl();
 		if (url) open(url);
@@ -552,7 +529,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 						>
 							<Download className="size-3.5" />
 						</RenderAction>
-						{render && !remoteHost ? (
+						{render ? (
 							<RenderAction label={t("chat.render.saveAsArtifact")} disabled={savingArtifact} onClick={() => saveArtifact(render)}>
 								<FilePlus className="size-3.5" />
 							</RenderAction>

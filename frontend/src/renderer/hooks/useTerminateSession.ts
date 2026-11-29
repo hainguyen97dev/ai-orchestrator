@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { hashKey, type QueryClient, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { STANDALONE_WORKSPACE_ID, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
-import { cloudSessionsQueryKey, remoteSessionsQueryKey, workspaceQueryKey, workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
 import {
 	applyTerminatedSession,
 	clearOptimisticSessionKill,
@@ -15,7 +15,6 @@ import { createRendererCloudCpClient } from "./useCloudCp";
 import { useTranslation } from "react-i18next";
 import { settingsQueryKey, type Settings } from "./useSettings";
 import type { CloudCpSession } from "../lib/cloud-cp";
-import { clientForHost } from "../lib/local-daemon-client";
 import { LOCAL_HOST, refKey, sessionUiKey } from "../lib/session-keys";
 import { recordDirectWorkerInteraction } from "../lib/session-management-telemetry";
 import { prepareUnpublish, sessionDeleteTargets, warnLinksStillLive } from "../lib/unpublish-artifacts";
@@ -52,7 +51,7 @@ type TerminateResult = {
 async function terminateSession(queryClient: QueryClient, session: TerminateSessionRequest): Promise<TerminateResult> {
 	const baseUrl = session.deleteArtifacts ? queryClient.getQueryData<Settings>(settingsQueryKey)?.cloudControlPlaneUrl ?? "" : "";
 	const links = session.deleteArtifacts
-		? await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ hostId: session.hostId, sessionId: session.id }] })
+		? await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ sessionId: session.id }] })
 		: undefined;
 	const artifactsDeleted = await archiveSession(queryClient, session);
 	return { artifactsDeleted, linksLive: artifactsDeleted && links ? await links.unpublish() : 0 };
@@ -73,7 +72,7 @@ async function archiveSession(queryClient: QueryClient, session: TerminateSessio
 		return deleted.artifactsDeleted === true;
 	}
 
-	const { data, error, response } = await (session.hostId ? clientForHost(session.hostId) : apiClient).POST("/api/v1/sessions/{sessionId}/kill", {
+	const { data, error, response } = await (apiClient).POST("/api/v1/sessions/{sessionId}/kill", {
 		params: { path: { sessionId: session.id } },
 		body: session.deleteArtifacts ? { deleteArtifacts: true } : undefined,
 	});
@@ -127,7 +126,7 @@ function summarizeBySession(mutations: TerminateSessionMutationState[]) {
 	>();
 	for (const mutation of mutations) {
 		if (!mutation.session) continue;
-		const key = refKey({ host: mutation.session.hostId ?? LOCAL_HOST, id: mutation.session.id });
+		const key = refKey({ host: LOCAL_HOST, id: mutation.session.id });
 		const current = summaries.get(key);
 		if (!current) {
 			summaries.set(key, {
@@ -149,7 +148,7 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 	return useMutation({
 		mutationKey: terminateSessionMutationKey,
 		mutationFn: async (session: TerminateSessionRequest) => {
-			recordDirectWorkerInteraction(session.id, "lifecycle", session.kind, session.hostId);
+			recordDirectWorkerInteraction(session.id, "lifecycle", session.kind);
 
 			return terminateSession(queryClient, session);
 		},
@@ -163,15 +162,15 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 			options.onOptimistic?.(session);
 			// Drop in-flight workspace fetches so they cannot overwrite the optimistic
 			// remove with a pre-kill snapshot (CDC + refetchInterval race).
-			const queryKey = workspaceQueryKeyForHost(session.hostId);
+			const queryKey = workspaceQueryKey;
 			await queryClient.cancelQueries({ queryKey });
 			const workspace: WorkspaceSnapshot = [
 				queryKey,
 				queryClient.getQueryData<WorkspaceSummary[]>(queryKey),
 			];
-			trackOptimisticSessionKill(session.id, session.hostId);
+			trackOptimisticSessionKill(session.id);
 			queryClient.setQueryData<WorkspaceSummary[]>(queryKey, (workspaces) =>
-				applyTerminatedSession(workspaces, session.id, session.hostId),
+				applyTerminatedSession(workspaces, session.id),
 			);
 			const cloud: CloudSnapshot[] = [];
 			if (session.cloud) {
@@ -187,18 +186,17 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 			return { workspace, cloud };
 		},
 		onSuccess: async ({ artifactsDeleted, linksLive }, session) => {
-			useUiStore.getState().resetFilesSelection(sessionUiKey(session.id, session.hostId));
+			useUiStore.getState().resetFilesSelection(sessionUiKey(session.id));
 			void captureRendererEvent("ao.sessions.killed", { project_id: session.workspaceId });
-			// The archive stands either way. A failed delete, or a host whose daemon
-			// predates the option, leaves the files on disk, so say so.
+			// The archive stands either way. A failed delete leaves the files on disk, so say so.
 			if (session.deleteArtifacts && !artifactsDeleted) {
 				useUiStore.getState().showGlobalToast(t("archive.artifactsNotDeleted"), t("archive.artifactsNotDeletedBody"), "error");
 			}
 			warnLinksStillLive(t, linksLive);
 			// Reinforce before refresh; keep the optimistic id until this refetch finishes.
-			const queryKey = workspaceQueryKeyForHost(session.hostId);
+			const queryKey = workspaceQueryKey;
 			queryClient.setQueryData<WorkspaceSummary[]>(queryKey, (workspaces) =>
-				applyTerminatedSession(workspaces, session.id, session.hostId),
+				applyTerminatedSession(workspaces, session.id),
 			);
 			await queryClient.invalidateQueries({ queryKey });
 			// A cloud kill also lives in the cloud sessions query, which the board
@@ -211,13 +209,13 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 			void captureRendererEvent("ao.sessions.kill_failed", { project_id: session.workspaceId });
 			// Restore the pre-mutation snapshots so a failed kill un-archives the card
 			// rather than leaving it wrongly terminated.
-			clearOptimisticSessionKill(session.id, session.hostId);
+			clearOptimisticSessionKill(session.id);
 			const ctx = context as TerminateMutationContext | undefined;
 			if (ctx?.workspace) queryClient.setQueryData(ctx.workspace[0], ctx.workspace[1]);
 			for (const [key, sessions] of ctx?.cloud ?? []) queryClient.setQueryData(key, sessions);
 		},
 		onSettled: (_data, error, session) => {
-			if (!error) clearOptimisticSessionKill(session.id, session.hostId);
+			if (!error) clearOptimisticSessionKill(session.id);
 		},
 	});
 }
@@ -250,7 +248,7 @@ function showWorkspaceCleanupNotice(session: WorkspaceSession, errorKey: Workspa
 		tone: errorKey === "shell.workspaceCleanupFailed" ? "error" : "info",
 		dismissible: true,
 		durationMs: CLEANUP_NOTICE_MS,
-		dedupeKey: `workspace-cleanup:${sessionUiKey(session.id, session.hostId)}`,
+		dedupeKey: `workspace-cleanup:${sessionUiKey(session.id)}`,
 		// Cleanup sweeps by project, and the standalone workspace id is not one the daemon knows.
 		...(session.workspaceId !== STANDALONE_WORKSPACE_ID && {
 			action: { label: t("settings.project.retryCleanup"), run: () => void retryWorkspaceCleanup(session, t) },
@@ -261,7 +259,7 @@ function showWorkspaceCleanupNotice(session: WorkspaceSession, errorKey: Workspa
 async function retryWorkspaceCleanup(session: WorkspaceSession, t: TFunction) {
 	const { showGlobalToast } = useUiStore.getState();
 	try {
-		const { data, error } = await (session.hostId ? clientForHost(session.hostId) : apiClient).POST("/api/v1/sessions/cleanup", {
+		const { data, error } = await (apiClient).POST("/api/v1/sessions/cleanup", {
 			params: { query: { project: session.workspaceId } },
 		});
 		if (error || !data) throw new Error("cleanup retry refused");
@@ -284,12 +282,8 @@ async function retryWorkspaceCleanup(session: WorkspaceSession, t: TFunction) {
 // outcome once, to the person whose archive produced it. Cleanup outlives the
 // kill request, so follow the session in the cache until it settles.
 function reportArchiveCleanup(queryClient: QueryClient, session: WorkspaceSession, t: TFunction) {
-	// The shell always polls a host's session list; the host-wide key only has
-	// data while one of that host's pages is open.
-	const queryKey = session.hostId ? remoteSessionsQueryKey(session.hostId) : workspaceQueryKey;
-	const rows = (): CleanupFacts[] | undefined => session.hostId
-		? queryClient.getQueryData<CleanupFacts[]>(queryKey)
-		: queryClient.getQueryData<WorkspaceSummary[]>(queryKey)?.flatMap((workspace) => workspace.sessions);
+	const queryKey = workspaceQueryKey;
+	const rows = (): CleanupFacts[] | undefined => queryClient.getQueryData<WorkspaceSummary[]>(queryKey)?.flatMap((workspace) => workspace.sessions);
 	const settled = () => {
 		const current = rows()?.find(({ id }) => id === session.id);
 		if (!current?.isTerminated) return true;
@@ -313,12 +307,12 @@ function reportArchiveCleanup(queryClient: QueryClient, session: WorkspaceSessio
 
 const noSubscription = () => () => {};
 
-function useCachedWorkspaces(hostId?: string, enabled = true) {
+function useCachedWorkspaces(enabled = true) {
 	const queryClient = useQueryClient();
 	const subscribe = useCallback((notify: () => void) => queryClient.getQueryCache().subscribe(notify), [queryClient]);
 	return useSyncExternalStore(
 		enabled ? subscribe : noSubscription,
-		() => (enabled ? queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) : undefined),
+		() => (enabled ? queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) : undefined),
 	);
 }
 
@@ -327,12 +321,12 @@ function useCachedWorkspaces(hostId?: string, enabled = true) {
  * query cache re-renders on every fetch anywhere); only this session's own
  * archive mutations are then followed.
  */
-export function useTerminateSessionState(sessionId: string, hostId?: string, enabled = true) {
+export function useTerminateSessionState(sessionId: string, enabled = true) {
 	// Observe existing board data; this does not start another network request.
-	const data = useCachedWorkspaces(hostId, enabled);
+	const data = useCachedWorkspaces(enabled);
 	const session = data?.flatMap((workspace) => workspace.sessions).find((session) => session.id === sessionId);
 	const summary = summarizeBySession(useTerminateSessionMutations()).find(({ session }) =>
-		session.id === sessionId && session.hostId === hostId);
+		session.id === sessionId);
 	return {
 		error: !summary?.isPending && summary?.latest.status === "error" && summary.latest.error instanceof Error
 			? summary.latest.error.message : null,
@@ -340,11 +334,11 @@ export function useTerminateSessionState(sessionId: string, hostId?: string, ena
 	};
 }
 
-export function useProjectTerminateSessionStates(workspaceId: string | undefined, hostId?: string) {
-	const data = useCachedWorkspaces(hostId);
+export function useProjectTerminateSessionStates(workspaceId: string | undefined) {
+	const data = useCachedWorkspaces();
 	const sessions = data?.find((workspace) => workspace.id === workspaceId)?.sessions ?? [];
 	const states = summarizeBySession(useTerminateSessionMutations())
-		.filter(({ session }) => session.hostId === hostId && session.workspaceId === workspaceId)
+		.filter(({ session }) => session.workspaceId === workspaceId)
 		.sort((a, b) => b.latest.submittedAt - a.latest.submittedAt)
 		.map(({ isPending, latest, session }) => ({
 			error: !isPending && latest.error instanceof Error ? latest.error.message : null,
@@ -360,11 +354,11 @@ export function useProjectTerminateSessionStates(workspaceId: string | undefined
 	return states.filter((state) => state.error || state.isPending);
 }
 
-export function clearTerminateSessionState(queryClient: QueryClient, sessionId: string, hostId?: string) {
+export function clearTerminateSessionState(queryClient: QueryClient, sessionId: string) {
 	const mutationCache = queryClient.getMutationCache();
 	for (const mutation of mutationCache.findAll({ mutationKey: terminateSessionMutationKey })) {
 		const target = mutation.state.variables as WorkspaceSession | undefined;
-		if (target?.id === sessionId && target.hostId === hostId && mutation.state.status !== "pending") {
+		if (target?.id === sessionId && mutation.state.status !== "pending") {
 			mutationCache.remove(mutation);
 		}
 	}

@@ -1,3 +1,4 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, FileCode2, Loader2, MoreHorizontal, Reply } from "lucide-react";
@@ -6,11 +7,10 @@ import { useTranslation } from "react-i18next";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
 import { sessionScmSummaryQueryKey } from "../hooks/useSessionScmSummary";
 import { useSendToSessionWorker } from "../hooks/useSendToSessionWorker";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useAddTextToChat } from "../lib/chat-context-bus";
 import { formatTimeCompact } from "../lib/format-time";
 import { getGitHubStatus } from "../lib/github-daemon";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { prCheckedOut, prThreadDiffUrl } from "../lib/pr-display";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { cn } from "../lib/utils";
@@ -326,10 +326,9 @@ function useAttachmentConsent(location: string) {
 	return { confirm, dialog };
 }
 
-export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }: {
+export function PRComments({ detailsFailed, onViewInDiff, pr, session }: {
 	/** The one read of a PR's missing details failed (see usePRDetailsLoad). */
 	detailsFailed?: boolean;
-	hostId?: string;
 	/** Opens a review thread's file in the diff at its line. */
 	onViewInDiff?: (target: { line?: number; path: string }) => void;
 	pr: SessionPRSummary;
@@ -361,8 +360,8 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 		}, ADDED_TO_CHAT_MS));
 	};
 	const [actionError, setActionError] = useState<{ key: string; message: string } | null>(null);
-	const sendToWorker = useSendToSessionWorker(session, hostId);
-	const addToChat = useAddTextToChat(session.id, hostId);
+	const sendToWorker = useSendToSessionWorker(session);
+	const addToChat = useAddTextToChat(session.id);
 	const canWrite = !session.cloud && !usePreviewData && pr.provider === "github" && Boolean(pr.url);
 	// Who AO posts as. Reply is for other people's comments, as on GitHub; until
 	// the login is known, every comment offers it.
@@ -370,8 +369,8 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	const viewer = login?.toLowerCase();
 	const mine = (author: string) => viewer !== undefined && author.replace(/^@/, "").toLowerCase() === viewer;
 	const refresh = () => Promise.all([
-		queryClient.invalidateQueries({ queryKey: sessionScmSummaryQueryKey(session.id, hostId) }),
-		queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }),
+		queryClient.invalidateQueries({ queryKey: sessionScmSummaryQueryKey(session.id) }),
+		queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 	]);
 
 	const post = useMutation({
@@ -383,7 +382,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 				contentType: file.type || "application/octet-stream",
 				data: await readAsBase64(file),
 			})));
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/comments", {
+			const { error } = await apiClient.POST("/api/v1/prs/{id}/comments", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url, body, ...(threadId ? { threadId } : {}), ...(attachments.length ? { attachments } : {}) },
 				headers: attachments.length ? { "X-AO-Attachment-Upload": "1" } : undefined,
@@ -398,9 +397,9 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	});
 	// Whether files can be attached here, asked before any is picked.
 	const access = useQuery({
-		queryKey: ["pr-attachment-access", hostId ?? "", pr.url],
+		queryKey: ["pr-attachment-access", "", pr.url],
 		queryFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/prs/{id}/attachment-access", {
+			const { data, error } = await apiClient.GET("/api/v1/prs/{id}/attachment-access", {
 				params: { path: { id: String(pr.number) }, query: { prUrl: pr.url } },
 			});
 			if (error || !data) throw apiErrorException(error, t("pr.comments.postFailed"));
@@ -424,7 +423,7 @@ export function PRComments({ detailsFailed, hostId, onViewInDiff, pr, session }:
 	};
 	const resolve = useMutation({
 		mutationFn: async (thread: Thread) => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/reviews/comments/resolve", {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/reviews/comments/resolve", {
 				params: { path: { sessionId: session.id } },
 				body: { pullRequestUrl: pr.url, commentUrl: thread.comments[0]?.url ?? "" },
 			});

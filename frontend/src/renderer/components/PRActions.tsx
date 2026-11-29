@@ -1,3 +1,4 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpFromLine, ChevronDown, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListX, Loader2, RefreshCw, type LucideIcon } from "lucide-react";
@@ -7,8 +8,7 @@ import { useTranslation } from "react-i18next";
 import { prStackQueryKey, usePRStack } from "../hooks/usePRStack";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
 import { sessionScmSummaryQueryKey } from "../hooks/useSessionScmSummary";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { prMergeQueueDetail, prMergeQueueEntry, prSummaryBlockReason, type PRBlockReason, type PRMergeQueueEntry } from "../lib/pr-display";
 import { stackBlocker, stackLayersToLand, type StackBlockReason } from "../lib/pr-stack";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
@@ -86,11 +86,11 @@ export function CloudPRGitStepButton({ git, messages }: {
 }
 
 /** Refreshes what the inspector shows of the PR after a write to the provider. */
-function useRefreshPR(sessionId: string, hostId?: string) {
+function useRefreshPR(sessionId: string) {
 	const queryClient = useQueryClient();
 	return () => Promise.all([
-		queryClient.invalidateQueries({ queryKey: sessionScmSummaryQueryKey(sessionId, hostId) }),
-		queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }),
+		queryClient.invalidateQueries({ queryKey: sessionScmSummaryQueryKey(sessionId) }),
+		queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 	]);
 }
 
@@ -99,13 +99,13 @@ function useRefreshPR(sessionId: string, hostId?: string) {
  * the refetch reconciles the rest (the workspace refetch alone can take several
  * seconds) without holding the control.
  */
-function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: string, onChanged?: () => void) {
+function usePRStateChange(pr: SessionPRSummary, sessionId: string, onChanged?: () => void) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const refresh = useRefreshPR(sessionId, hostId);
+	const refresh = useRefreshPR(sessionId);
 	const showState = (state: SessionPRSummary["state"], changedAt: string) => {
 		queryClient.setQueryData<{ prs: SessionPRSummary[]; linkedPrs: unknown[] }>(
-			sessionScmSummaryQueryKey(sessionId, hostId),
+			sessionScmSummaryQueryKey(sessionId),
 			(current) => current ? {
 				...current,
 				prs: current.prs.map((cached) => cached.url === pr.url ? { ...cached, state, stateChangedAt: changedAt, updatedAt: changedAt } : cached),
@@ -115,7 +115,7 @@ function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: stri
 	const change = useMutation({
 		mutationFn: async (action: PRStateAction) => {
 			if (usePreviewData) return undefined;
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/state", {
+			const { data, error } = await apiClient.POST("/api/v1/prs/{id}/state", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url, action },
 			});
@@ -131,7 +131,7 @@ function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: stri
 	/** Shows the PR's confirmed place in its merge queue, or that it left, before the next sync. */
 	const showQueue = (entry: PRMergeQueueEntry | undefined) => {
 		queryClient.setQueryData<{ prs: SessionPRSummary[]; linkedPrs: unknown[] }>(
-			sessionScmSummaryQueryKey(sessionId, hostId),
+			sessionScmSummaryQueryKey(sessionId),
 			(current) => current ? {
 				...current,
 				prs: current.prs.map((cached) => cached.url === pr.url ? { ...cached, mergeQueueRequired: true, mergeQueue: entry } : cached),
@@ -152,7 +152,7 @@ function usePRStateChange(pr: SessionPRSummary, sessionId: string, hostId?: stri
  * branch steps, the merge method and Close. Merge stays visible while the PR
  * isn't ready, greyed out with the reason.
  */
-export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId }: {
+export function PRActionButton({ canMerge, git, messages, pr, sessionId }: {
 	/** Readiness allows merging, fenced to the head commit the card shows. */
 	canMerge: boolean;
 	/**
@@ -163,7 +163,6 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 	messages?: HTMLElement | null;
 	/** The branch's git step, when this is the PR the branch updates. */
 	git?: BranchGitStep;
-	hostId?: string;
 	pr: SessionPRSummary;
 	sessionId: string;
 }) {
@@ -173,18 +172,18 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 	const [method, setMethod] = useState<PRMergeMethod>(() => chosenMethod.get(repoKey) ?? "squash");
 	const [confirmClose, setConfirmClose] = useState(false);
 	const [confirmStack, setConfirmStack] = useState(false);
-	const { change, refresh, showQueue, showState } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false));
+	const { change, refresh, showQueue, showState } = usePRStateChange(pr, sessionId, () => setConfirmClose(false));
 	const queued = prMergeQueueEntry(pr);
 	// The base branch merges through a queue: merging means joining it.
 	const viaQueue = pr.mergeQueueRequired === true;
-	const stackQuery = usePRStack(pr, hostId, pr.state === "open" || pr.state === "draft");
+	const stackQuery = usePRStack(pr, pr.state === "open" || pr.state === "draft");
 	const stack = stackQuery.data?.stack;
 	const landing = stackLayersToLand(stack, pr.number);
 
 	const merge = useMutation({
 		mutationFn: async () => {
 			if (usePreviewData) return undefined;
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/merge", {
+			const { data, error } = await apiClient.POST("/api/v1/prs/{id}/merge", {
 				params: { path: { id: String(pr.number) } },
 				// The PR view merges a PR nothing checks; the daemon confirms it first.
 				body: { prUrl: pr.url, expectedHeadSha: pr.headSha, method, allowNoChecks: true },
@@ -196,7 +195,7 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 			// The card turns merged at once; the next sync confirms it.
 			if (result?.state === "merged") {
 				showState(result.state, result.stateChangedAt);
-				void queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
+				void queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 				return;
 			}
 			// The base branch has a merge queue: the PR joined it and stays open.
@@ -207,7 +206,7 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 	const dequeue = useMutation({
 		mutationFn: async () => {
 			if (usePreviewData) return undefined;
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/dequeue", {
+			const { data, error } = await apiClient.POST("/api/v1/prs/{id}/dequeue", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url },
 			});
@@ -224,7 +223,7 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 	const mergeStack = useMutation({
 		mutationFn: async () => {
 			if (usePreviewData) return undefined;
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/stack/merge", {
+			const { data, error } = await apiClient.POST("/api/v1/prs/{id}/stack/merge", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url, method, allowNoChecks: true, expectedHeads: (landing ?? []).map(({ headSha, number }) => ({ headSha, number })) },
 			});
@@ -234,7 +233,7 @@ export function PRActionButton({ canMerge, git, hostId, messages, pr, sessionId 
 		onSuccess: async (result) => {
 			setConfirmStack(false);
 			if (result?.status === "merged") showState("merged", result.stateChangedAt);
-			void queryClient.invalidateQueries({ queryKey: prStackQueryKey(pr.url, hostId) });
+			void queryClient.invalidateQueries({ queryKey: prStackQueryKey(pr.url) });
 			await refresh();
 		},
 	});
@@ -448,10 +447,10 @@ const stateLabel = {
  * marked ready for review or close, and a closed one can reopen. Closing asks
  * first, as it does on the card. A merged PR is done, so its pill is only a label.
  */
-export function PRStateMenu({ hostId, pr, sessionId }: { hostId?: string; pr: SessionPRSummary; sessionId: string }) {
+export function PRStateMenu({ pr, sessionId }: { pr: SessionPRSummary; sessionId: string }) {
 	const { t } = useTranslation();
 	const [confirmClose, setConfirmClose] = useState(false);
-	const { change } = usePRStateChange(pr, sessionId, hostId, () => setConfirmClose(false));
+	const { change } = usePRStateChange(pr, sessionId, () => setConfirmClose(false));
 	const { icon: Icon, className } = prStateIcon[pr.state];
 	const pill = cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-control font-medium", stateTint[pr.state], className);
 	const label = t(stateLabel[pr.state]);

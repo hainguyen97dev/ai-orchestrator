@@ -63,7 +63,7 @@ export function UsageView() {
 
 	const workspaces = useWorkspaceQuery({ includeCloud: false }).data;
 	const projects = useMemo(
-		() => (workspaces ?? []).filter((workspace) => !workspace.hostId && workspace.kind !== CLOUD_PROJECT_KIND),
+		() => (workspaces ?? []).filter((workspace) => workspace.kind !== CLOUD_PROJECT_KIND),
 		[workspaces],
 	);
 	const projectNames = useMemo(

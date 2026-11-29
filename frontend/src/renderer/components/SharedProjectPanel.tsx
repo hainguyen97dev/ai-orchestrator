@@ -27,10 +27,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
  * project's, so one opened in a session this person was not given (a guest
  * given only the orchestrator) still shows, under the project.
  */
-export function SharedProjectPanel({ orchestrator, sessions, hostId }: {
+export function SharedProjectPanel({ orchestrator, sessions }: {
 	orchestrator: WorkspaceSession;
 	sessions: readonly WorkspaceSession[];
-	hostId?: string;
 }) {
 	const { t } = useTranslation();
 	const [open, setOpen] = useState(false);
@@ -39,7 +38,7 @@ export function SharedProjectPanel({ orchestrator, sessions, hostId }: {
 	const participants = useSessionParticipants([orchestrator]).get(orchestrator.id) ?? [];
 	const shared = participants.length > 0;
 	const requests = useProjectMergeRequests(orgId, projectId, shared, orchestrator.id);
-	const projectPRs = useSessionScmSummary(orchestrator.id, shared, orgId, orchestrator.autoInjectCI === true, hostId);
+	const projectPRs = useSessionScmSummary(orchestrator.id, shared, orgId, orchestrator.autoInjectCI === true);
 	const guest = orchestrator.cloud?.shared === true;
 	const ownerName = participants.find((person) => person.role === "owner")?.name;
 	const workers = sessions.filter((session) => !isOrchestratorSession(session) && session.cloud);
@@ -111,7 +110,6 @@ export function SharedProjectPanel({ orchestrator, sessions, hostId }: {
 							liveSessionId={orchestrator.id}
 							canDecide={!guest}
 							guest={guest}
-							hostId={hostId}
 							openedBy={session.cloud?.requestedBy?.name || ownerName || t("chat.shared.someone")}
 							orgId={orgId}
 							requests={requests.data}
@@ -124,7 +122,6 @@ export function SharedProjectPanel({ orchestrator, sessions, hostId }: {
 							<PullRequestRows
 								canDecide={!guest}
 								guest={guest}
-								hostId={hostId}
 								liveSessionId={orchestrator.id}
 								orgId={orgId}
 								projectId={projectId}
@@ -140,18 +137,17 @@ export function SharedProjectPanel({ orchestrator, sessions, hostId }: {
 	);
 }
 
-function SessionPullRequests({ canDecide, guest, hostId, liveSessionId, openedBy, orgId, requests, session }: {
+function SessionPullRequests({ canDecide, guest, liveSessionId, openedBy, orgId, requests, session }: {
 	canDecide: boolean;
 	liveSessionId: string;
 	guest: boolean;
-	hostId?: string;
 	openedBy: string;
 	orgId: string;
 	requests: readonly CloudCpMergeRequest[] | undefined;
 	session: WorkspaceSession;
 }) {
 	const { t } = useTranslation();
-	const scm = useSessionScmSummary(session.id, true, orgId, session.autoInjectCI === true, hostId);
+	const scm = useSessionScmSummary(session.id, true, orgId, session.autoInjectCI === true);
 	// Only the ones this session opened: a pull request it claimed shows under
 	// the session that opened it, or under the project.
 	const own = new Set(session.prs.map(prDisplayKey));
@@ -164,7 +160,6 @@ function SessionPullRequests({ canDecide, guest, hostId, liveSessionId, openedBy
 			<PullRequestRows
 				canDecide={canDecide}
 				guest={guest}
-				hostId={hostId}
 				liveSessionId={liveSessionId}
 				orgId={orgId}
 				projectId={session.workspaceId}
@@ -181,10 +176,9 @@ function SessionPullRequests({ canDecide, guest, hostId, liveSessionId, openedBy
  * the owner decides it here, a guest sees it waiting. Merging itself, and
  * asking for it, is on the card, which offers a guest only the asking.
  */
-function PullRequestRows({ canDecide, guest, hostId, liveSessionId, orgId, projectId, prs, requests, sessionId }: {
+function PullRequestRows({ canDecide, guest, liveSessionId, orgId, projectId, prs, requests, sessionId }: {
 	canDecide: boolean;
 	guest: boolean;
-	hostId?: string;
 	liveSessionId: string;
 	orgId: string;
 	projectId: string;
@@ -205,7 +199,6 @@ function PullRequestRows({ canDecide, guest, hostId, liveSessionId, orgId, proje
 							canOpenReviews={false}
 							cloudOrgId={orgId}
 							guest={guest}
-							hostId={hostId}
 							onOpenReviews={() => undefined}
 							pr={pr}
 							projectId={projectId}

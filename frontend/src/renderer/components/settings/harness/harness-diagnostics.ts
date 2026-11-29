@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 import type { InstallJob } from "../../../hooks/useHarnessUpdates";
 import { fetchSessionMemory, formatCPU, formatMemory, sessionMemoryQueryOptions } from "../../../hooks/useSessionMemory";
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
-import type { clientForSessionHost } from "../../../lib/local-daemon-client";
 import type { HarnessDetails } from "./describe-harness";
 
 // The copied reports stay in English: they are read by whoever fixes the bug.
@@ -24,10 +23,10 @@ export function diagnosticsText(agentId: AgentId, job: InstallJob): string {
 	* that dies on an idle laptop. Fetched once on the click rather than polled,
 	* and left out entirely where the daemon cannot measure the host.
 	*/
-export async function machineText(queryClient: QueryClient, remoteClient?: ReturnType<typeof clientForSessionHost>): Promise<string> {
+export async function machineText(queryClient: QueryClient): Promise<string> {
 	let reading: Pick<Awaited<ReturnType<typeof fetchSessionMemory>>, "app" | "system" | "sessions">;
 	try {
-		reading = remoteClient ? await fetchRemoteMachine(remoteClient) : await queryClient.fetchQuery(sessionMemoryQueryOptions());
+		reading = await queryClient.fetchQuery(sessionMemoryQueryOptions());
 	} catch {
 		return "";
 	}
@@ -52,15 +51,6 @@ export async function machineText(queryClient: QueryClient, remoteClient?: Retur
 	return lines.join("\n");
 }
 
-/** A remote install's diagnostics describe that host, so its numbers come
-	* from its own daemon. Fetched directly: the shared query and the CPU graph
-	* hold this computer's readings only. */
-async function fetchRemoteMachine(client: ReturnType<typeof clientForSessionHost>) {
-	const { data, error } = await client.GET("/api/v1/usage/sessions/memory", { params: { query: {} } });
-	if (error) throw error;
-	return { sessions: data?.sessions ?? [], system: data?.system, app: data?.app };
-}
-
 /** Where the harness's credential was found, for display: never a CLI
 	* executable or a missing file that was merely checked. Current probe
 	* evidence precedes cached identity. */
@@ -77,12 +67,12 @@ export function detectedCredential(details: HarnessDetails, t: TFunction): strin
 		: account?.method === "account" ? t("settings.harness.signedInWithAccount") : undefined;
 }
 
-export function healthText(details: HarnessDetails, { hostId, authCheckError, t }: { hostId?: string; authCheckError?: string; t: TFunction }): string {
+export function healthText(details: HarnessDetails, { authCheckError, t }: { authCheckError?: string; t: TFunction }): string {
 	const { agentId, readinessAgent, advisory } = details;
 	const credential = detectedCredential(details, t);
 	return [
 		`${agentLabel(agentId)} health`,
-		`Host: ${hostId ?? "local"}`,
+		`Host: local`,
 		`Installation: ${readinessAgent?.installation.state ?? "unknown"}${readinessAgent?.installation.checkedAt ? ` (checked ${readinessAgent.installation.checkedAt})` : ""}`,
 		readinessAgent?.installation.reason ? `Installation reason: ${readinessAgent.installation.reason}` : "",
 		`Authentication: ${readinessAgent?.authentication.state ?? "unknown"}`,

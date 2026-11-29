@@ -1,3 +1,4 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -18,7 +19,6 @@ import {
 	RefreshCw,
 } from "@/components/app-icons";
 import { sessionWorkspaceFilesQueryOptions, type WorkspaceFileSummary } from "../hooks/useSessionWorkspaceFiles";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { sessionUiKey } from "../lib/session-keys";
 import { sessionBranchPresentation } from "../lib/session-branch";
@@ -84,7 +84,6 @@ export type BranchWork = {
 
 export function SessionBranchSummary({
 	conflictFiles,
-	hostId,
 	onOpenFile,
 	merged = false,
 	onOpenFiles,
@@ -97,7 +96,6 @@ export function SessionBranchSummary({
 }: {
 	/** Files the open PR conflicts on, named in the request to resolve them. */
 	conflictFiles?: string[];
-	hostId?: string;
 	/** Opens one changed file's diff in the main area. */
 	onOpenFile?: (target: { line?: number; path: string }) => void;
 	merged?: boolean;
@@ -123,7 +121,7 @@ export function SessionBranchSummary({
 	// no branch until it is opened.
 	const showGit = !session.cloud && session.kind !== "orchestrator" && !session.needsResume;
 	// No worktree yet means a guaranteed 404; read it once the start publishes one.
-	const manifest = useQuery({ ...sessionWorkspaceFilesQueryOptions(session.id, undefined, hostId), enabled: showGit && sessionWorkspaceReady(session) });
+	const manifest = useQuery({ ...sessionWorkspaceFilesQueryOptions(session.id, undefined), enabled: showGit && sessionWorkspaceReady(session) });
 
 	const sections = manifest.data?.sections;
 	const facts: GitFacts = {
@@ -135,7 +133,7 @@ export function SessionBranchSummary({
 		base: manifest.data?.compareMode === "head_fallback" ? undefined : displayBaseRef(manifest.data?.compareBaseRef),
 	};
 	const plan = gitActionPlan(facts, openPRNumber, shippedHeadShas, openPRConflicting, merged);
-	const { pending, run, error: sendError } = useAgentGitAction(session, hostId, "", (kind) => gitActionDone(kind, facts, openPRNumber, openPRConflicting));
+	const { pending, run, error: sendError } = useAgentGitAction(session, "", (kind) => gitActionDone(kind, facts, openPRNumber, openPRConflicting));
 	const send = (kind: SessionGitActionKind) => run(kind, gitActionMessage(kind, facts.branch?.base ?? facts.base, openPRNumber, conflictFiles));
 
 	const renderCards = (work: BranchWork | undefined) => {
@@ -449,9 +447,9 @@ function gitActionDone(kind: SessionGitActionKind, facts: GitFacts, openPRNumber
  * goes idle without it and a short settle passes (it may have declined, or
  * the result is still on its way). `scope` keeps steps on different PRs apart.
  */
-export function useAgentGitAction(session: WorkspaceSession, hostId: string | undefined, scope: string, isDone: (kind: SessionGitActionKind) => boolean) {
+export function useAgentGitAction(session: WorkspaceSession, scope: string, isDone: (kind: SessionGitActionKind) => boolean) {
 	const { t } = useTranslation();
-	const key = scope ? `${sessionUiKey(session.id, hostId)}:${scope}` : sessionUiKey(session.id, hostId);
+	const key = scope ? `${sessionUiKey(session.id)}:${scope}` : sessionUiKey(session.id);
 	const pending = useSessionGitActionStore((state) => state.pending[key]);
 	const startPending = useSessionGitActionStore((state) => state.start);
 	const updatePending = useSessionGitActionStore((state) => state.update);
@@ -465,7 +463,7 @@ export function useAgentGitAction(session: WorkspaceSession, hostId: string | un
 				await cloudClient.sendSessionMessage(session.cloud.orgId, session.id, { text: message });
 				return;
 			}
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/send", {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 				params: { path: { sessionId: session.id } },
 				body: { message },
 			});
@@ -511,10 +509,10 @@ export function useAgentGitAction(session: WorkspaceSession, hostId: string | un
  * provider says it conflicts with its base, so the card's next step is handing
  * that to the agent, naming the PR's own branch. Undefined when it doesn't apply.
  */
-export function useOtherPRConflictStep(session: WorkspaceSession, hostId: string | undefined, pr: SessionPRSummary | undefined): BranchGitStep | undefined {
+export function useOtherPRConflictStep(session: WorkspaceSession, pr: SessionPRSummary | undefined): BranchGitStep | undefined {
 	const { t } = useTranslation();
 	const conflicting = pr?.mergeability.state === "conflicting";
-	const { pending, run, error } = useAgentGitAction(session, hostId, pr ? `pr:${pr.url}` : "pr", () => !conflicting);
+	const { pending, run, error } = useAgentGitAction(session, pr ? `pr:${pr.url}` : "pr", () => !conflicting);
 	// An archived Cloud session's agent takes no message: the control plane refuses it.
 	const reachable = !session.cloud || sessionIsActive(session);
 	const applies = Boolean(pr && conflicting && (pr.state === "open" || pr.state === "draft") && session.kind !== "orchestrator" && reachable);

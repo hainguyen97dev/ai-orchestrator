@@ -14,7 +14,7 @@ import { ChatLinkProvider, useChatLinkWorkspaces } from "./ChatMarkdown";
 import { usePlainReferences } from "./WorkerUpdates";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
 import { chatFixtureEmpty } from "../../lib/chat-fixture";
-import { clientForSessionHost } from "../../lib/local-daemon-client";
+import { apiClient } from "../../lib/api-client";
 import type { ConversationActivity, ConversationItem, ConversationMessage, ConversationSnapshot } from "../../types/conversation";
 import type { WorkspaceSummary } from "../../types/workspace";
 import { TooltipProvider } from "../ui/tooltip";
@@ -835,7 +835,7 @@ describe("background turns in the orchestrator chat", () => {
 			? { ...old, controller: "ready", messages: old.items.filter((item) => item.kind === "message"), activities: old.items.filter((item) => item.kind === "activity") }
 			: { conversationId: recent.conversationId, transcriptRevision: "gap", occurrences: [hit], total: 1 }, response: new Response() }));
 		try {
-			vi.spyOn(clientForSessionHost(), "GET").mockImplementation(get as never);
+			vi.spyOn(apiClient, "GET").mockImplementation(get as never);
 			vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{ top: 0, bottom: 100 }] as unknown as DOMRectList);
 			vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue({ top: 20, bottom: 30, height: 10 } as DOMRect);
 			renderSnapshot(recent);

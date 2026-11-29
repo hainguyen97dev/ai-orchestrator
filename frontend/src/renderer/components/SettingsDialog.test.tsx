@@ -77,9 +77,9 @@ vi.mock("./ProjectSettingsForm", () => ({
 }));
 
 vi.mock("./GlobalSettingsForm", () => ({
-	GlobalSettingsForm: ({ focusAgentId, hostId, section }: { focusAgentId?: string; hostId?: string; section: string }) => (
+	GlobalSettingsForm: ({ focusAgentId, section }: { focusAgentId?: string; section: string }) => (
 		<>
-			<div data-focus-agent={focusAgentId} data-host={hostId} data-testid="global-settings-section">{section}</div>
+			<div data-focus-agent={focusAgentId} data-testid="global-settings-section">{section}</div>
 			{section === "general" ? <div className="settings-row-bar" data-testid="copy-on-select-row"><span>Copy on select</span></div> : null}
 		</>
 	),
@@ -437,15 +437,6 @@ describe("SettingsDialog", () => {
 		expect(await screen.findByRole("button", { name: "Start pending save" })).toBeInTheDocument();
 	});
 
-	it("does not offer local environment or workspace scripts for a remote project", async () => {
-		useUiStore.getState().openProjectSettings("proj-1", "box-a");
-		renderSettingsDialog();
-
-		expect(await screen.findByRole("button", { name: "Agents" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Scripts" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Environment" })).not.toBeInTheDocument();
-	});
-
 	it("scrolls to and briefly highlights the setting a deep link names", async () => {
 		const original = Element.prototype.scrollIntoView;
 		const scrollIntoView = vi.fn();
@@ -473,14 +464,6 @@ describe("SettingsDialog", () => {
 		expect(screen.getByRole("button", { name: "Agents" })).toHaveAttribute("data-active", "true");
 		// Accounts are on each harness's Account tab; there is no page of their own.
 		expect(screen.queryByRole("button", { name: "Accounts" })).toBeNull();
-	});
-
-	it("forwards the remote host from a Manage agents action to Agents", async () => {
-		useUiStore.getState().openGlobalSettings("harness", { focusAgentId: "codex", hostId: "box-a" });
-		renderSettingsDialog();
-		const form = await screen.findByTestId("global-settings-section");
-		expect(form).toHaveAttribute("data-focus-agent", "codex");
-		expect(form).toHaveAttribute("data-host", "box-a");
 	});
 
 	it("does not replay the Agents focus target after navigating away during the same modal opening", async () => {

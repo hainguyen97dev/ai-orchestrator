@@ -20,7 +20,7 @@ import { captureRendererEvent } from "../lib/telemetry";
 import { LOCAL_ECHO_ENABLED, withLineBufferedLocalInput } from "../lib/terminal-local-echo";
 import { createTerminalMux, muxUrlFromApiBase, type TerminalMux } from "../lib/terminal-mux";
 import { sessionIsActive, type WorkspaceSession } from "../types/workspace";
-import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { workspaceQueryKey } from "./useWorkspaceQuery";
 import { shellTerminalsQueryKey } from "./useShellTerminals";
 import { recordDirectWorkerInteraction } from "../lib/session-management-telemetry";
 
@@ -279,7 +279,7 @@ export function useTerminalSession(session: WorkspaceSession | undefined, option
 			void queryClient.invalidateQueries({ queryKey: ["remote-shell-terminals"] });
 			return;
 		}
-		void queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(sessionRef.current?.hostId) });
+		void queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 	}, [queryClient]);
 
 	const clearReplayTimers = useCallback(() => {
@@ -847,7 +847,7 @@ export function useTerminalSession(session: WorkspaceSession | undefined, option
 			// end the gate immediately.
 			if (r.replayBuffering) flushReplay();
 			else revealReplayTail();
-			if (session) recordDirectWorkerInteraction(session.id, "terminal", session.kind, session.hostId);
+			if (session) recordDirectWorkerInteraction(session.id, "terminal", session.kind);
 			mux.sendInput(handle, data);
 			return true;
 		});

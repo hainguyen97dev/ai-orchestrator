@@ -19,11 +19,11 @@ const methods = [
 const unsavedKey = (name: string) => ({ name, label: name, configured: false, device: false, deviceAvailable: true, checkable: false, agents: ["goose"] });
 const snapshot: AgentLoginSnapshot ={ id: "login-1", agentId: "codex", method: "device_code", status: "running", expiresAt: "2026-10-23T12:00:00Z", loginUrl: "https://auth.openai.com/codex/device", deviceCode: "ABCD-EFGHI" };
 
-function setup(hostId?: string) {
+function setup() {
 	const onVerify = vi.fn().mockResolvedValue(true);
 	const onClose = vi.fn();
 	const onTerminal = vi.fn();
-	const view = render(<HarnessLoginPanel agentId="codex" methods={methods} hostId={hostId} onVerify={onVerify} onClose={onClose} onTerminal={onTerminal} />);
+	const view = render(<HarnessLoginPanel agentId="codex" methods={methods} onVerify={onVerify} onClose={onClose} onTerminal={onTerminal} />);
 	return { ...view, onVerify, onClose, onTerminal, user: userEvent.setup() };
 }
 
@@ -51,7 +51,7 @@ describe("HarnessLoginPanel", () => {
 		await user.type(input, "test-secret");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
 		// The device choice shown beside the key is always sent explicitly.
-		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "env_OPENAI_API_KEY", "test-secret", undefined, undefined, false);
+		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "env_OPENAI_API_KEY", "test-secret", undefined, false);
 		await waitFor(() => expect(onVerify).toHaveBeenCalledWith("env_OPENAI_API_KEY"));
 		// A saved key is not a verified sign-in: the panel stays to confirm it
 		// was stored, since the account row may not reflect it yet.
@@ -96,7 +96,7 @@ describe("HarnessLoginPanel", () => {
 		expect(save).toBeDisabled();
 		await user.type(screen.getByLabelText("Model"), "provider/model-1");
 		await user.click(save);
-		expect(startAgentUILogin).toHaveBeenCalledWith(agentId, agentId === "openhands" ? "env_LLM_API_KEY" : "env_OPENAI_API_KEY", "test-secret", undefined, "provider/model-1");
+		expect(startAgentUILogin).toHaveBeenCalledWith(agentId, agentId === "openhands" ? "env_LLM_API_KEY" : "env_OPENAI_API_KEY", "test-secret", "provider/model-1");
 	});
 	it("reuses a saved provider key and keeps it in the device environment", async () => {
 		const user = userEvent.setup();
@@ -106,7 +106,7 @@ describe("HarnessLoginPanel", () => {
 		expect(screen.getByRole("button", { name: "OpenAI API key" })).toHaveAccessibleDescription(/Saved, ending abcd · Also set outside AO/);
 		expect(screen.getByRole("checkbox", { name: "Share with other apps" })).toBeChecked();
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "env_OPENAI_API_KEY", "", undefined, undefined, true);
+		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "env_OPENAI_API_KEY", "", undefined, true);
 		await waitFor(() => expect(onProviderKeysChanged).toHaveBeenCalled());
 	});
 	it("warns that a Claude Code API key can replace the subscription", () => {
@@ -122,7 +122,7 @@ describe("HarnessLoginPanel", () => {
 		render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "provider_key", label: "Provider API key", secret: true }, { id: "native", label: "Other native sign-in", secret: false }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		// Once the catalog loads, the row says how many providers it offers.
 		await waitFor(() => expect(screen.getByRole("button", { name: "Provider API key" })).toHaveAccessibleDescription(/^1 provider/));
-		expect(fetchCatalogProviders).toHaveBeenCalledWith("opencode", undefined);
+		expect(fetchCatalogProviders).toHaveBeenCalledWith("opencode");
 		await user.type(screen.getByLabelText("API key"), "zeta-secret");
 		expect(screen.getByRole("button", { name: "Save and verify" })).toBeDisabled();
 		expect(startCatalogKeyLogin).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ describe("HarnessLoginPanel", () => {
 		render(<HarnessLoginPanel agentId="qwen" methods={[{ id: "env_OPENAI_API_KEY", label: "OpenAI API key", secret: true }, { id: "env_ANTHROPIC_API_KEY", label: "Anthropic API key", secret: true }]} providerKeys={[saved("OPENAI_API_KEY", "OpenAI API key"), saved("ANTHROPIC_API_KEY", "Anthropic API key")]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		// OpenAI's form is open first; ask it for models, then switch away.
 		await user.click(screen.getByRole("button", { name: "Load models" }));
-		expect(checkProviderKey).toHaveBeenCalledWith("OPENAI_API_KEY", "", undefined);
+		expect(checkProviderKey).toHaveBeenCalledWith("OPENAI_API_KEY", "");
 		await user.click(screen.getByRole("button", { name: "Anthropic API key" }));
 		await act(async () => answer({ status: "valid", models: ["gpt-4o"] } as Awaited<ReturnType<typeof checkProviderKey>>));
 		expect(screen.queryByText("gpt-4o")).toBeNull();
@@ -213,7 +213,7 @@ describe("HarnessLoginPanel", () => {
 		await user.click(screen.getByRole("menuitem", { name: "Groq" }));
 		await user.type(screen.getByLabelText("API key"), "groq-secret");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startCatalogKeyLogin).toHaveBeenCalledWith("opencode", "groq", "groq-secret", undefined);
+		expect(startCatalogKeyLogin).toHaveBeenCalledWith("opencode", "groq", "groq-secret");
 	});
 	it("runs a native login invisibly and presents reviewed menu controls", async () => {
 		const user = userEvent.setup();
@@ -225,9 +225,9 @@ describe("HarnessLoginPanel", () => {
 		// Native sign-in is the only method, so it starts without a click.
 		expect(await screen.findByText("Selected: OpenAI")).toBeVisible();
 		expect(startAgentUILogin).toHaveBeenCalledTimes(1);
-		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "native", "", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("goose", "native", "");
 		await user.click(screen.getByRole("button", { name: "Next option" }));
-		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "next", undefined);
+		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "next");
 		expect(screen.queryByText("Selected: OpenAI")).toBeNull();
 	});
 
@@ -258,7 +258,7 @@ describe("HarnessLoginPanel", () => {
 		vi.mocked(startAgentUILogin).mockResolvedValue(native);
 		render(<HarnessLoginPanel agentId="goose" methods={[{ id: "native", label: "Native sign-in", secret: false }]} onVerify={onVerify} onClose={onClose} onTerminal={vi.fn()} />);
 		await user.click(await screen.findByRole("button", { name: "Check sign-in" }));
-		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("goose", "login-1", undefined));
+		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("goose", "login-1"));
 		expect(onVerify).toHaveBeenCalledTimes(1);
 		await waitFor(() => expect(onClose).toHaveBeenCalled());
 		expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
@@ -272,7 +272,7 @@ describe("HarnessLoginPanel", () => {
 		vi.mocked(startAgentUILogin).mockResolvedValue(native);
 		render(<HarnessLoginPanel agentId="hermes" methods={[{ id: "native", label: "Native sign-in", secret: false }]} onVerify={vi.fn().mockResolvedValue("configured")} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		await user.click(await screen.findByRole("button", { name: "Check sign-in" }));
-		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("hermes", "login-1", undefined));
+		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("hermes", "login-1"));
 		expect(await screen.findByText("Configured")).toBeVisible();
 		expect(screen.queryByText("Connected")).toBeNull();
 		expect(screen.queryByRole("alert")).toBeNull();
@@ -284,7 +284,7 @@ describe("HarnessLoginPanel", () => {
 		const onTerminal = vi.fn().mockResolvedValue(undefined);
 		render(<HarnessLoginPanel agentId="goose" methods={[{ id: "native", label: "Native sign-in", secret: false }]} onVerify={vi.fn().mockResolvedValue(false)} onClose={vi.fn()} onTerminal={onTerminal} />);
 		await waitFor(() => expect(onTerminal).toHaveBeenCalledTimes(1));
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("goose", "login-1", undefined);
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("goose", "login-1");
 	});
 	it("offers the terminal as the main action when a native screen goes unrecognized mid-flow", async () => {
 		const user = userEvent.setup();
@@ -335,7 +335,7 @@ describe("HarnessLoginPanel", () => {
 		expect(input).toHaveAttribute("type", "password");
 		await user.type(input, "test-secret");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith(agentId, "anthropic_key", "test-secret", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith(agentId, "anthropic_key", "test-secret");
 	});
 	it("labels Codewhale's masked provider method with its own credential store", () => {
 		render(<HarnessLoginPanel agentId="codewhale" methods={[{ id: "codewhale_deepseek_key", label: "DeepSeek API key", secret: true }]} onVerify={vi.fn().mockResolvedValue(false)} onClose={vi.fn()} onTerminal={vi.fn()} />);
@@ -361,7 +361,7 @@ describe("HarnessLoginPanel", () => {
 		expect(input).toHaveAttribute("type", "password");
 		await user.type(input, "sk-or");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("aider", "aider_openrouter_key", "sk-or", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("aider", "aider_openrouter_key", "sk-or");
 		expect(await screen.findByText("Configured", {}, { timeout: 3_000 })).toBeVisible();
 	});
 	// Keys are set here, so this is where the user hears that turning sharing
@@ -398,7 +398,7 @@ describe("HarnessLoginPanel", () => {
 		const input = screen.getByLabelText("API key");
 		await user.type(input, "sk-gemini");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("gemini", "gemini_api_key", "sk-gemini", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("gemini", "gemini_api_key", "sk-gemini");
 		expect(await screen.findByText("Configured", {}, { timeout: 3_000 })).toBeVisible();
 	});
 	it("drives a recognized numbered native menu with one button per option", async () => {
@@ -410,7 +410,7 @@ describe("HarnessLoginPanel", () => {
 		render(<HarnessLoginPanel agentId="goose" methods={[{ id: "native", label: "Native sign-in", secret: false }]} onVerify={vi.fn().mockResolvedValue(false)} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		expect(await screen.findByRole("button", { name: "2. OpenAI" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "2. OpenAI" }));
-		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "2", undefined, "OpenAI");
+		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "2", "OpenAI");
 	});
 	it("offers Enter separately for a numbered menu that still waits after a choice", async () => {
 		const user = userEvent.setup();
@@ -420,11 +420,11 @@ describe("HarnessLoginPanel", () => {
 		render(<HarnessLoginPanel agentId="goose" methods={[{ id: "native", label: "Native sign-in", secret: false }]} onVerify={vi.fn().mockResolvedValue(false)} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		expect(await screen.findByRole("group", { name: "Choose how to continue:" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Press Enter" }));
-		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "select", undefined);
+		expect(actOnAgentUILogin).toHaveBeenCalledWith("goose", "login-1", "select");
 	});
 
-	it.each([undefined, "local"])("explains local sign-in methods and offers terminal login beside Cancel (%s)", (hostId) => {
-		setup(hostId);
+	it.each([undefined, "local"])("explains local sign-in methods and offers terminal login beside Cancel (%s)", () => {
+		setup();
 		expect(screen.getByRole("button", { name: "ChatGPT in browser" })).toHaveAccessibleDescription("Use your ChatGPT account.");
 		expect(screen.getByRole("button", { name: "ChatGPT in browser" })).toBeEnabled();
 		expect(screen.queryByRole("button", { name: "Continue in browser" })).toBeNull();
@@ -432,44 +432,12 @@ describe("HarnessLoginPanel", () => {
 		expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
 	});
 
-	it("uses device-code or credentials on a remote host instead of a localhost browser callback", async () => {
-		const { user } = setup("remote-1");
-		expect(screen.queryByRole("button", { name: "ChatGPT in browser" })).toBeNull();
-		await user.click(screen.getByRole("button", { name: "Device code" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "device_code", "", "remote-1");
-	});
-
-	it("submits a masked Claude fallback code from a remote host and verifies native completion", async () => {
-		const claude: AgentLoginSnapshot = { ...snapshot, agentId: "claude-code", method: "console", acceptsCode: true, loginUrl: "https://platform.claude.com/oauth/authorize?code=true", deviceCode: undefined };
-		vi.mocked(startAgentUILogin).mockResolvedValue(claude);
-		vi.mocked(getAgentUILogin).mockResolvedValue(claude);
-		vi.mocked(submitAgentUILoginCode).mockResolvedValue({ ...claude, acceptsCode: false, loginUrl: undefined });
-		const open = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		const onVerify = vi.fn().mockResolvedValue(true);
-		const onClose = vi.fn();
-		render(<HarnessLoginPanel agentId="claude-code" methods={[{ id: "console", label: "Anthropic Console", secret: false }]} hostId="remote-1" onVerify={onVerify} onClose={onClose} onTerminal={vi.fn()} />);
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: "Anthropic Console" }));
-		const codeInput = await screen.findByLabelText("Sign-in code");
-		expect(open).toHaveBeenCalledOnce();
-		expect(open).toHaveBeenCalledWith(claude.loginUrl);
-		expect(codeInput).toHaveAttribute("type", "password");
-		await user.type(codeInput, "one-time-code#state");
-		await user.click(screen.getByRole("button", { name: "Submit code" }));
-		expect(submitAgentUILoginCode).toHaveBeenCalledWith("claude-code", "login-1", "one-time-code#state", "remote-1");
-		expect(screen.queryByLabelText("Sign-in code")).toBeNull();
-		expect(screen.queryByRole("button", { name: "Open sign-in page" })).toBeNull();
-		vi.mocked(getAgentUILogin).mockResolvedValue({ ...claude, status: "succeeded", acceptsCode: false, loginUrl: undefined });
-		await waitFor(() => expect(onClose).toHaveBeenCalledWith(true), { timeout: 3_000 });
-		expect(onVerify).toHaveBeenCalledTimes(1);
-	});
-
 	it("starts device-code sign-in on selection and opens the sign-in page without a terminal", async () => {
 		const open = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
 		const { user } = setup();
 		await user.click(screen.getByRole("button", { name: "Device code" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "device_code", "", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "device_code", "");
 		expect(await screen.findByText("ABCD-EFGHI")).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Device code" })).toBeNull();
 		expect(screen.getByRole("status")).toHaveTextContent("Enter this code on the sign-in page.");
@@ -493,7 +461,7 @@ describe("HarnessLoginPanel", () => {
 		expect(input).toHaveAttribute("type", "password");
 		await user.type(input, "test-secret");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "api_key", "test-secret", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "api_key", "test-secret");
 		await waitFor(() => expect(onVerify).toHaveBeenCalledTimes(1));
 		// A verified sign-in closes itself; there is no Done step.
 		await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
@@ -519,7 +487,7 @@ describe("HarnessLoginPanel", () => {
 		expect(input).toHaveAccessibleName("Setup token");
 		await user.type(input, "sk-ant-oat01-test-setup-token");
 		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith("claude-code", "setup_token", "sk-ant-oat01-test-setup-token", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("claude-code", "setup_token", "sk-ant-oat01-test-setup-token");
 		await waitFor(() => expect(onVerify).toHaveBeenCalledTimes(1));
 		await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
 		expect(document.body).not.toHaveTextContent("sk-ant-oat01-test-setup-token");
@@ -534,7 +502,7 @@ describe("HarnessLoginPanel", () => {
 		await user.type(screen.getByLabelText("API key"), "unsaved-test-secret");
 		await user.click(screen.getByRole("button", { name: label }));
 		expect(startAgentUILogin).toHaveBeenCalledOnce();
-		expect(startAgentUILogin).toHaveBeenCalledWith("codex", method, "", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("codex", method, "");
 		expect(screen.queryByLabelText("API key")).toBeNull();
 	});
 
@@ -546,7 +514,7 @@ describe("HarnessLoginPanel", () => {
 		const { user } = setup();
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		expect(startAgentUILogin).toHaveBeenCalledOnce();
-		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "browser", "", undefined);
+		expect(startAgentUILogin).toHaveBeenCalledWith("codex", "browser", "");
 		expect(await screen.findByRole("button", { name: "Open sign-in page" })).toBeVisible();
 		expect(open).not.toHaveBeenCalled();
 	});
@@ -567,7 +535,7 @@ describe("HarnessLoginPanel", () => {
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		await screen.findByText("ABCD-EFGHI");
 		await user.click(screen.getByRole("button", { name: "Open terminal login" }));
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", undefined);
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1");
 		expect(onTerminal).not.toHaveBeenCalled();
 		await act(async () => finish());
 		expect(onTerminal).toHaveBeenCalledTimes(1);
@@ -589,42 +557,30 @@ describe("HarnessLoginPanel", () => {
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		await screen.findByText("ABCD-EFGHI");
 		unmount();
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", undefined);
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1");
 	});
 
 	it("keeps the harness pending when unmount cancellation cannot reach the host", async () => {
 		vi.mocked(cancelAgentUILogin).mockRejectedValue(new Error("Host is disconnected"));
-		const { user, unmount } = setup("remote-1");
+		const { user, unmount } = setup();
 		await user.click(screen.getByRole("button", { name: "Device code" }));
 		await screen.findByText("ABCD-EFGHI");
 		unmount();
-		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", "remote-1"));
+		await waitFor(() => expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1"));
 		await act(async () => { await Promise.resolve(); });
-		expect(isAgentLoginPending("codex", "remote-1")).toBe(true);
-	});
-
-	it("does not open a recovered remote Codex browser login on this computer", async () => {
-		const browser: AgentLoginSnapshot = { ...snapshot, method: "browser", deviceCode: undefined, loginUrl: "https://auth.openai.com/oauth/authorize" };
-		vi.mocked(startAgentUILogin).mockResolvedValue(browser);
-		vi.mocked(getAgentUILogin).mockResolvedValue(browser);
-		const open = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
-		const { user } = setup("remote-1");
-		await user.click(screen.getByRole("button", { name: "Device code" }));
-		expect(await screen.findByText("Complete sign-in in your browser. Waiting for approval…")).toBeVisible();
-		expect(open).not.toHaveBeenCalled();
-		expect(screen.queryByRole("button", { name: "Open sign-in page" })).toBeNull();
+		expect(isAgentLoginPending("codex")).toBe(true);
 	});
 
 	it("ends a verified sign-in before closing, and stays open when that fails", async () => {
 		vi.mocked(getAgentUILogin).mockResolvedValue({ ...snapshot, status: "succeeded" });
 		vi.mocked(cancelAgentUILogin).mockRejectedValueOnce(new Error("Host is disconnected"));
-		const { user, onClose } = setup("remote-2");
+		const { user, onClose } = setup();
 		await user.click(screen.getByRole("button", { name: "Device code" }));
 		expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("Host is disconnected");
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", "remote-2");
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1");
 		expect(onClose).not.toHaveBeenCalled();
 		// Nothing is left pending for the account row while the panel stays open.
-		await waitFor(() => expect(isAgentLoginPending("codex", "remote-2")).toBe(false));
+		await waitFor(() => expect(isAgentLoginPending("codex")).toBe(false));
 		await user.click(screen.getByRole("button", { name: "Close" }));
 		await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 	});
@@ -638,7 +594,7 @@ describe("HarnessLoginPanel", () => {
 		function Settings() {
 			const [open, setOpen] = useState(true);
 			return open
-				? <HarnessLoginPanel agentId="codex" methods={methods} hostId="remote-3" onVerify={onVerify} onClose={(signedIn) => { onClose(signedIn); setOpen(false); }} onTerminal={vi.fn()} />
+				? <HarnessLoginPanel agentId="codex" methods={methods} onVerify={onVerify} onClose={(signedIn) => { onClose(signedIn); setOpen(false); }} onTerminal={vi.fn()} />
 				: <p>Account row</p>;
 		}
 		render(<Settings />);
@@ -652,20 +608,11 @@ describe("HarnessLoginPanel", () => {
 		expect(await screen.findByText("Account row")).toBeVisible();
 		// Ended once, before closing; the unmount cleanup has nothing left to dispose.
 		expect(cancelAgentUILogin).toHaveBeenCalledTimes(1);
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", "remote-3");
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1");
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(onClose).toHaveBeenCalledWith(true);
-		await waitFor(() => expect(isAgentLoginPending("codex", "remote-3")).toBe(false));
+		await waitFor(() => expect(isAgentLoginPending("codex")).toBe(false));
 		expect(screen.queryByText("Connected")).toBeNull();
-	});
-
-	it("polls the selected host and verifies when the process finishes", async () => {
-		vi.mocked(getAgentUILogin).mockResolvedValue({ ...snapshot, status: "succeeded" });
-		const { user, onVerify, onClose } = setup("remote-1");
-		await user.click(screen.getByRole("button", { name: "Device code" }));
-		await waitFor(() => expect(onClose).toHaveBeenCalledWith(true), { timeout: 3000 });
-		expect(getAgentUILogin).toHaveBeenCalledWith("codex", "login-1", "remote-1");
-		expect(onVerify).toHaveBeenCalledTimes(1);
 	});
 
 	it("cancels a late start response after Settings has unmounted", async () => {
@@ -675,7 +622,7 @@ describe("HarnessLoginPanel", () => {
 		await user.click(screen.getByRole("button", { name: "ChatGPT in browser" }));
 		unmount();
 		await act(async () => finish(snapshot));
-		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1", undefined);
+		expect(cancelAgentUILogin).toHaveBeenCalledWith("codex", "login-1");
 	});
 
 	it("expires a missing login operation and stops polling", async () => {
@@ -714,7 +661,7 @@ describe("HarnessLoginPanel", () => {
 			await user.click(await screen.findByRole("button", { name: "Remove" }));
 			expect(removeProviderKey).not.toHaveBeenCalled();
 			await user.click(screen.getByRole("button", { name: "Confirm remove" }));
-			expect(removeProviderKey).toHaveBeenCalledWith("OPENAI_API_KEY", undefined);
+			expect(removeProviderKey).toHaveBeenCalledWith("OPENAI_API_KEY");
 			expect(await screen.findByText("Removed. Copies an agent saved in its own settings stay there.")).toBeVisible();
 			expect(onProviderKeysChanged).toHaveBeenCalled();
 		});
@@ -739,7 +686,7 @@ describe("HarnessLoginPanel", () => {
 			expect(screen.queryByRole("checkbox", { name: "Share with other apps" })).toBeNull();
 			await user.click(await screen.findByRole("button", { name: "Remove" }));
 			await user.click(screen.getByRole("button", { name: "Confirm remove" }));
-			expect(removeProviderKey).toHaveBeenCalledWith("GEMINI_API_KEY", undefined);
+			expect(removeProviderKey).toHaveBeenCalledWith("GEMINI_API_KEY");
 			expect(await screen.findByText("Removed. Copies an agent saved in its own settings stay there.")).toBeVisible();
 			expect(onProviderKeysChanged).toHaveBeenCalled();
 		});

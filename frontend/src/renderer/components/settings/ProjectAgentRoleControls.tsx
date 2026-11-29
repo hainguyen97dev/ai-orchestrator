@@ -23,7 +23,6 @@ export function AgentModelField({
 	variant = "settings",
 	agentId,
 	projectId,
-	hostId,
 	model,
 	mode,
 	effort,
@@ -43,7 +42,6 @@ export function AgentModelField({
 	variant?: "settings" | "task";
 	agentId: string;
 	projectId: string;
-	hostId?: string;
 	model: string;
 	mode: string;
 	effort: string;
@@ -76,7 +74,7 @@ export function AgentModelField({
 	// older control plane, opencode's credential-scoped list), never after a
 	// failed read: its models may not run in Cloud.
 	const localWanted = !cloudOrgId || listsLocalModelsForCloud(cloud.gap, agentId, projectId);
-	const query = useQuery({ ...agentModelsQueryOptions(agentId, projectId, hostId), enabled: localWanted });
+	const query = useQuery({ ...agentModelsQueryOptions(agentId, projectId), enabled: localWanted });
 	const catalog: AgentModelCatalog | undefined = cloudListed
 		? cloudCatalogAsAgentCatalog(agentId, cloudListed)
 		: localWanted ? query.data : undefined;
@@ -93,19 +91,19 @@ export function AgentModelField({
 		await cloud.query.refetch();
 	};
 	// Settings → Harness → Models picks which local models are offered; Cloud keeps its own catalog.
-	const { models: offeredModels } = useOfferedModels(agentId, catalog?.models, { hostId, keep: [model, mode], skip: !followCatalogDefaults });
+	const { models: offeredModels } = useOfferedModels(agentId, catalog?.models, { keep: [model, mode], skip: !followCatalogDefaults });
 	const revalidationQuery = useQuery({
-		queryKey: ["agent-model-revalidation", hostId ?? LOCAL_HOST, agentId, projectId, catalog?.validatedAt ?? ""],
-		queryFn: () => revalidateAgentModels(agentId, projectId, hostId),
+		queryKey: ["agent-model-revalidation", LOCAL_HOST, agentId, projectId, catalog?.validatedAt ?? ""],
+		queryFn: () => revalidateAgentModels(agentId, projectId),
 		enabled: agentId !== "" && catalog?.refreshRecommended === true,
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
 	});
 	useEffect(() => {
 		if (revalidationQuery.data) {
-			queryClient.setQueryData(agentModelsQueryKey(agentId, projectId, hostId), revalidationQuery.data);
+			queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), revalidationQuery.data);
 		}
-	}, [agentId, hostId, projectId, queryClient, revalidationQuery.data]);
+	}, [agentId, projectId, queryClient, revalidationQuery.data]);
 	const isMode = !independentMode && catalog?.selectionMode === "mode";
 	const label = t(`settings.models.${role}${isMode ? "Mode" : "Model"}`);
 	// The account's own Cloud list says a saved model will not run: its tasks
@@ -126,7 +124,7 @@ export function AgentModelField({
 				disabled={agentId === "" || (query.isFetching && !catalog)}
 				onModelChange={onModelChange} onModeChange={onModeChange} onEffortChange={onEffortChange}
 				onValidityChange={onValidityChange}
-				onRefresh={cloudSourced ? readCloudAgain : async () => { const refreshed = await refreshAgentModels(agentId, projectId, hostId); queryClient.setQueryData(agentModelsQueryKey(agentId, projectId, hostId), refreshed); }}
+				onRefresh={cloudSourced ? readCloudAgain : async () => { const refreshed = await refreshAgentModels(agentId, projectId); queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), refreshed); }}
 			/>
 			{warning ? <FieldWarning className={cn("text-xs", warningClassName)} warning={warning} onRetry={cloudGapWarning ? readCloudAgain : undefined} /> : null}
 		</>;
@@ -206,8 +204,8 @@ export function AgentModelField({
 			await readCloudAgain();
 			return;
 		}
-		const refreshed = await refreshAgentModels(agentId, projectId, hostId);
-		queryClient.setQueryData(agentModelsQueryKey(agentId, projectId, hostId), refreshed);
+		const refreshed = await refreshAgentModels(agentId, projectId);
+		queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), refreshed);
 	};
 	const selectCatalogModel = (value: string) => {
 		onModelChange(value);
@@ -222,7 +220,6 @@ export function AgentModelField({
 	return (
 		<>
 			<AgentModelCombobox
-				hostId={hostId}
 				aria-label={label}
 				value={model}
 				models={models}

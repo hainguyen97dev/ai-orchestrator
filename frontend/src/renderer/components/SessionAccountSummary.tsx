@@ -6,7 +6,6 @@ import { cloudAgentAccountName, CLOUD_ACCOUNT_SWITCH_HARNESSES, useCloudAgentAcc
 import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
 import { useCloudOffering } from "../hooks/useCloudOffering";
 import { interfaceTransitionIsActive, type SessionInterfaceTransition, useSessionInterfaceTransitionStatus } from "../hooks/useSessionInterfaceTransition";
-import { LOCAL_HOST } from "../lib/session-keys";
 import type { WorkspaceSession } from "../types/workspace";
 import type { AccountChoice } from "./chat/AgentSwitchPicker";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -17,18 +16,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
  * A move is the session's durable controller handoff: the agent restarts in the
  * same conversation on the new account, or stays on the old one if that fails.
  * Moving a working agent stops its turn after asking, through `dialog`. */
-export function useSessionAccountSwitch(session: WorkspaceSession, sessionHostId = session.hostId) {
+export function useSessionAccountSwitch(session: WorkspaceSession) {
 	const { t } = useTranslation();
-	const hostId = sessionHostId === LOCAL_HOST ? undefined : sessionHostId;
 	const provider = agentAccountProviderFor(session.provider);
 	// Only a live Claude Code or Codex session on a daemon has an account to show.
 	const shown = Boolean(provider) && !session.cloud && !session.isTerminated;
 	const shownId = shown ? session.id : undefined;
-	const accounts = useAgentAccounts(shown, hostId);
-	const current = useSessionAgentAccounts(shownId, hostId);
-	const actions = useAgentAccountActions(hostId);
-	const label = useAgentAccountLabel(shown, hostId);
-	const { transition } = useSessionInterfaceTransitionStatus(shownId, hostId);
+	const accounts = useAgentAccounts(shown);
+	const current = useSessionAgentAccounts(shownId);
+	const actions = useAgentAccountActions();
+	const label = useAgentAccountLabel(shown);
+	const { transition } = useSessionInterfaceTransitionStatus(shownId);
 	const [message, setMessage] = useState("");
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const accountMove = transition?.targetAccountId ? transition : undefined;
@@ -107,13 +105,13 @@ export function useSessionAccountSwitch(session: WorkspaceSession, sessionHostId
 /** The account the session's agent runs under, its limits, and the move to
  * another account. A Cloud session reads its creator's Cloud accounts; a local
  * or remote-host one the daemon's. */
-export function SessionAccountSummary({ session, hostId }: { session: WorkspaceSession; hostId?: string }) {
-	return session.cloud ? <CloudSessionAccountSummary session={session} orgId={session.cloud.orgId} /> : <LocalSessionAccountSummary session={session} hostId={hostId} />;
+export function SessionAccountSummary({ session }: { session: WorkspaceSession; }) {
+	return session.cloud ? <CloudSessionAccountSummary session={session} orgId={session.cloud.orgId} /> : <LocalSessionAccountSummary session={session} />;
 }
 
-function LocalSessionAccountSummary({ session, hostId }: { session: WorkspaceSession; hostId?: string }) {
+function LocalSessionAccountSummary({ session }: { session: WorkspaceSession; }) {
 	const { t } = useTranslation();
-	const { shown, choice, account, moving, status, dialog, error } = useSessionAccountSwitch(session, hostId ?? session.hostId);
+	const { shown, choice, account, moving, status, dialog, error } = useSessionAccountSwitch(session);
 	if (!shown || !choice) return null;
 
 	return <section className="mt-3 border-t border-(--color-border-settings-input) pt-3" data-testid="session-account-summary">

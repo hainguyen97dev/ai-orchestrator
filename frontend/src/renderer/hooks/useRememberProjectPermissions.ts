@@ -1,11 +1,10 @@
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { apiErrorMessage } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorMessage, apiClient } from "../lib/api-client";
 import type { ApprovalMode } from "../types/conversation";
 import { STANDALONE_WORKSPACE_ID, type SessionKind } from "../types/workspace";
-import { remoteWorkspaceQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
+import { workspaceQueryKey } from "./useWorkspaceQuery";
 
 type ProjectPermissionsConfig = {
 	config?: {
@@ -20,15 +19,15 @@ type ProjectPermissionsConfig = {
  * explicit toggle writes it; selecting a session mode is separate. `null` forgets.
  * A Scratchpad session has no project to read.
  */
-export function useRememberProjectPermissions(projectId: string, sourceHarness?: string, hostId?: string, kind?: SessionKind) {
+export function useRememberProjectPermissions(projectId: string, sourceHarness?: string, kind?: SessionKind) {
 	const queryClient = useQueryClient();
 	const hasProject = Boolean(projectId) && projectId !== STANDALONE_WORKSPACE_ID;
-	const projectKey = hostId ? ["project", projectId, hostId] : ["project", projectId];
+	const projectKey = ["project", projectId];
 	const project = useQuery({
 		queryKey: projectKey,
 		enabled: hasProject,
 		queryFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/projects/{id}", {
+			const { data, error } = await apiClient.GET("/api/v1/projects/{id}", {
 				params: { path: { id: projectId } },
 			});
 			if (error) throw apiErrorException(error);
@@ -38,7 +37,7 @@ export function useRememberProjectPermissions(projectId: string, sourceHarness?:
 	});
 	const mutation = useMutation({
 		mutationFn: async ({ targetProjectId, permissions, sourceHarness }: { targetProjectId: string; permissions: ApprovalMode | null; sourceHarness?: string }) => {
-			const client = clientForSessionHost(hostId);
+			const client = apiClient;
 			const { error } = permissions === null
 				? await client.DELETE("/api/v1/projects/{id}/permissions", { params: { path: { id: targetProjectId } } })
 				: await client.PATCH("/api/v1/projects/{id}/permissions", {
@@ -49,8 +48,8 @@ export function useRememberProjectPermissions(projectId: string, sourceHarness?:
 		},
 		onSuccess: (_data, { targetProjectId }) => {
 			void Promise.all([
-				queryClient.invalidateQueries({ queryKey: hostId ? ["project", targetProjectId, hostId] : ["project", targetProjectId] }),
-				queryClient.invalidateQueries({ queryKey: hostId ? remoteWorkspaceQueryKey(hostId) : workspaceQueryKey }),
+				queryClient.invalidateQueries({ queryKey: ["project", targetProjectId] }),
+				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 			]).catch(() => {});
 		},
 	});

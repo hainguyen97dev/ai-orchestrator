@@ -22,7 +22,7 @@ export function SessionForksSection({ session }: { session: WorkspaceSession }) 
 	const forks = options.data?.forks ?? [];
 	const sourcePRs = options.data?.sourcePRs ?? [];
 	if (!origin && forks.length === 0) return null;
-	const open = (sessionId: string) => void navigate(sessionNavigateTarget(session.workspaceId, sessionId, session.hostId));
+	const open = (sessionId: string) => void navigate(sessionNavigateTarget(session.workspaceId, sessionId));
 	// Inside a sentence, a long name wraps with it rather than spilling out.
 	const sessionLink = (sessionId: string) => (
 		<Button type="button" variant="link" className="inline whitespace-normal text-left font-medium text-foreground" onClick={() => open(sessionId)} />

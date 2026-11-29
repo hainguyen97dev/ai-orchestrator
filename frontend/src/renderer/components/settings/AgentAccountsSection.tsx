@@ -6,12 +6,10 @@ import { getAgentUILogin, type AgentLoginSnapshot } from "../../hooks/useAgentAu
 import { agentAccountLabel, agentAccountPerToken as perToken, agentAccountProviderFor, agentAccountProviderNames, agentAccountUsable, describeAccountProblem, useAgentAccountActions, useAgentAccounts, useAgentAccountUsage, withoutSameLogins, type AgentAccount, type AgentAccountLimitWindow, type AgentAccountLogin, type AgentAccountLoginRequest, type AgentAccountProvider } from "../../hooks/useAgentAccounts";
 import type { TerminalSessionState } from "../../hooks/useTerminalSession";
 import { apiErrorCode, apiErrorDetails } from "../../lib/api-client";
-import { baseUrlForHost } from "../../lib/local-daemon-client";
 import { useShellMaybe } from "../../lib/shell-context";
 import { formatRelativeTime } from "../../lib/usage-format";
 import { cn } from "../../lib/utils";
 import { useSettings, useUpdateAccountHandoff } from "../../hooks/useSettings";
-import { createTerminalMux, muxUrlFromApiBase } from "../../lib/terminal-mux";
 import { useResolvedTheme, useUiStore } from "../../stores/ui-store";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { TerminalPane } from "../TerminalPane";
@@ -63,12 +61,12 @@ export type CliLoginControls = {
  * accounts added in AO, with their limits, default and sign-in. loginMethods
  * are the harness's own sign-in methods; adding an account or signing one in
  * again offers those that suit it in the same panel, instead of a terminal. */
-export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostId, loginMethods }: { provider: AgentAccountProvider; cliLogin?: CliLoginControls; hostId?: string; loginMethods?: LoginMethod[] }) {
+export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, loginMethods }: { provider: AgentAccountProvider; cliLogin?: CliLoginControls; loginMethods?: LoginMethod[] }) {
 	const { t } = useTranslation();
-	const accounts = useAgentAccounts(true, hostId);
-	const usage = useAgentAccountUsage(30, hostId);
-	const actions = useAgentAccountActions(hostId);
-	const loginKey = `${hostId ?? ""}|${provider}`;
+	const accounts = useAgentAccounts(true);
+	const usage = useAgentAccountUsage(30);
+	const actions = useAgentAccountActions();
+	const loginKey = `|${provider}`;
 	const [logins, setLogins] = useState(() => pendingLogins);
 	const [loginNote, setLoginNote] = useState("");
 	const [busy, setBusy] = useState<string | null>(null);
@@ -160,7 +158,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 				const ui = useUiStore.getState();
 				const waiting = ui.loginReturn;
 				if (waiting && agentAccountProviderFor(waiting.agentId) === provider) {
-					ui.completeLoginReturn(waiting.agentId, hostId, result.account?.id);
+					ui.completeLoginReturn(waiting.agentId, result.account?.id);
 				}
 			}
 		}
@@ -229,7 +227,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 			} else {
 				accountOperation.current = started.operationId;
 			}
-			return await getAgentUILogin(harness, started.authOperationId, hostId);
+			return await getAgentUILogin(harness, started.authOperationId);
 		} catch (err) {
 			// Windows refused the account folder's links: no method can sign it in
 			// until Developer Mode is on, so the card says how, as for a terminal sign-in.
@@ -252,7 +250,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 		const returnToChat = (accountId?: string) => {
 			const ui = useUiStore.getState();
 			const waiting = ui.loginReturn;
-			if (waiting && agentAccountProviderFor(waiting.agentId) === provider) ui.completeLoginReturn(waiting.agentId, hostId, accountId);
+			if (waiting && agentAccountProviderFor(waiting.agentId) === provider) ui.completeLoginReturn(waiting.agentId, accountId);
 		};
 		const operation = accountOperation.current;
 		if (!operation) {
@@ -296,13 +294,12 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 	}, []);
 	const requestedLogin = useUiStore((state) => state.accountLogin);
 	useEffect(() => {
-		if (hostId) return;
 		const account = rows.find((row) => row.id === requestedLogin);
 		if (!account || (account.device && (!cliLogin || cliLogin.disabled)) || (!account.device && !signInReady(account))) return;
 		useUiStore.setState({ accountLogin: null });
 		if (account.device) cliLogin?.onSignIn();
 		else openSignIn(account);
-	}, [requestedLogin, accounts.data, cliLogin?.disabled, hostId, loginMethods]);
+	}, [requestedLogin, accounts.data, cliLogin?.disabled, loginMethods]);
 	const signInTarget = signIn?.account;
 
 	return <>
@@ -335,7 +332,6 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 				key={signInTarget?.id ?? "new"}
 				agentId={harness}
 				methods={methodsFor(signInTarget)}
-				hostId={hostId}
 				account={{ start: startAccountSignIn, named: !signInTarget }}
 				onVerify={verifyAccountSignIn}
 				onClose={closeSignIn}
@@ -344,7 +340,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 					await startLogin(signInTarget?.id);
 				}}
 			/> : null}
-			{hasTerminal(login) ? <div className="px-3 py-2.5"><LoginTerminal login={login} hostId={hostId} note={loginNote} pending={busy === `verify:${provider}`} onCheck={checkLogin} onClose={closeLogin} /></div> : null}
+			{hasTerminal(login) ? <div className="px-3 py-2.5"><LoginTerminal login={login} note={loginNote} pending={busy === `verify:${provider}`} onCheck={checkLogin} onClose={closeLogin} /></div> : null}
 			{accounts.isError ? <p role="alert" className="px-3 py-2.5 text-xs text-error">{accounts.error.message}</p> : null}
 			{accounts.isLoading ? <p className="px-3 py-2.5 text-xs text-muted-foreground">{t("settings.agentAccounts.loading")}</p> : null}
 			{/* The CLI login does not wait on the list: a cold read can take a while, and a failed one has no row. */}
@@ -365,7 +361,7 @@ export function AgentAccountsPanel({ provider, cliLogin: cliLoginControls, hostI
 				onReplaceKey={signInReady(account) ? () => openSignIn(account) : undefined}
 				onRemove={() => { setError(""); setNeedsDeveloperMode(false); setRemoving(account); }}
 			/>; })}
-			{!hostId && hasMultipleAccounts ? <AccountHandoffRow /> : null}
+			{hasMultipleAccounts ? <AccountHandoffRow /> : null}
 		</HarnessDetailGroup>
 		{removing ? <ConfirmDialog open destructive
 			title={t("settings.agentAccounts.remove")}
@@ -571,9 +567,8 @@ function hasTerminal(login: AgentAccountLogin | undefined): login is TerminalLog
 	return Boolean(login?.operationId && login.shellTerminal);
 }
 
-function LoginTerminal({ login, hostId, note, pending, onCheck, onClose }: {
+function LoginTerminal({ login, note, pending, onCheck, onClose }: {
 	login: TerminalLogin;
-	hostId?: string;
 	note: string;
 	pending: boolean;
 	onCheck: (login: TerminalLogin) => void;
@@ -583,11 +578,6 @@ function LoginTerminal({ login, hostId, note, pending, onCheck, onClose }: {
 	const theme = useResolvedTheme();
 	const shell = useShellMaybe();
 	const [state, setState] = useState<TerminalSessionState>("connecting");
-	const createMux = useCallback(() => {
-		const base = hostId ? baseUrlForHost(hostId) : undefined;
-		if (!base) throw new Error("Remote host disconnected");
-		return createTerminalMux(muxUrlFromApiBase(base));
-	}, [hostId]);
 	const checkRef = useRef(onCheck);
 	checkRef.current = onCheck;
 	// The CLI exits when its sign-in finishes, so check once without a click.
@@ -600,7 +590,7 @@ function LoginTerminal({ login, hostId, note, pending, onCheck, onClose }: {
 			<p className="truncate text-xs font-medium text-foreground">{t("settings.agentAccounts.loginTitle", { provider: providerNames[login.provider] })}</p>
 			<Button type="button" size="icon-sm" variant="quiet" aria-label={t("settings.codexAccounts.loginClose")} className="shrink-0" onClick={() => onClose(login)}><X aria-hidden="true" /></Button>
 		</div>
-		<div className="h-[300px] min-h-0"><TerminalPane key={login.operationId} createMux={hostId ? createMux : undefined} daemonReady={hostId || !shell ? true : shell.daemonStatus.state === "ready"} focusRequested={state === "attached"} fontSize={12} onTerminalStateChange={handleState} terminalTarget={{ kind: "shell", handleId: login.shellTerminal.handleId, generation: login.shellTerminal.createdAt, title: login.shellTerminal.title }} theme={theme} /></div>
+		<div className="h-[300px] min-h-0"><TerminalPane key={login.operationId} daemonReady={!shell ? true : shell.daemonStatus.state === "ready"} focusRequested={state === "attached"} fontSize={12} onTerminalStateChange={handleState} terminalTarget={{ kind: "shell", handleId: login.shellTerminal.handleId, generation: login.shellTerminal.createdAt, title: login.shellTerminal.title }} theme={theme} /></div>
 		<div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2">
 			<p className="min-w-0 truncate text-xs text-muted-foreground" role="status" aria-live="polite">{note}</p>
 			<Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => onCheck(login)}>{pending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}{t("settings.agentAccounts.checkSignIn")}</Button>

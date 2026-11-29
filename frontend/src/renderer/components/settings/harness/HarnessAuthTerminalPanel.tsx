@@ -6,7 +6,6 @@ import { closeShellTerminal } from "../../../hooks/useShellTerminals";
 import type { TerminalSessionState } from "../../../hooks/useTerminalSession";
 import type { AgentId } from "../../../lib/agent-options";
 import { apiErrorCode, getApiBaseUrl } from "../../../lib/api-client";
-import { baseUrlForHost } from "../../../lib/local-daemon-client";
 import { useShellMaybe } from "../../../lib/shell-context";
 import { createTerminalMux, muxUrlFromApiBase } from "../../../lib/terminal-mux";
 import { useResolvedTheme } from "../../../stores/ui-store";
@@ -26,17 +25,16 @@ export type AuthTerminalWorkflow = {
 	startedAt: number;
 };
 
-export async function closeAuthTerminal(handleId: string, hostId?: string): Promise<void> {
+export async function closeAuthTerminal(handleId: string): Promise<void> {
 	try {
-		await closeShellTerminal(handleId, hostId);
+		await closeShellTerminal(handleId);
 	} catch (error) {
 		if (apiErrorCode(error) !== "SHELL_TERMINAL_NOT_FOUND") throw error;
 	}
 }
 
-export function HarnessAuthTerminalPanel({ workflow, hostId, onClose, onRetry, onTerminalState }: {
+export function HarnessAuthTerminalPanel({ workflow, onClose, onRetry, onTerminalState }: {
 	workflow: AuthTerminalWorkflow;
-	hostId?: string;
 	onClose: () => void;
 	onRetry: () => void;
 	onTerminalState: (state: TerminalSessionState) => void;
@@ -48,10 +46,9 @@ export function HarnessAuthTerminalPanel({ workflow, hostId, onClose, onRetry, o
 	// Logout can exit before attachment. Own its mux so a shell-list refresh
 	// cannot prune the retained cache entry before we receive the exit event.
 	const createMux = useCallback(() => {
-		const base = hostId ? baseUrlForHost(hostId) : getApiBaseUrl();
-		if (hostId && !base) throw new Error("Remote host disconnected");
+		const base = getApiBaseUrl();
 		return createTerminalMux(muxUrlFromApiBase(base ?? ""));
-	}, [hostId]);
+	}, []);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const inputRequestIdRef = useRef(0);
 	const activeInputRequestIdRef = useRef<number | null>(null);
@@ -100,7 +97,7 @@ export function HarnessAuthTerminalPanel({ workflow, hostId, onClose, onRetry, o
 				</div>
 			</div>
 			{/* Full-screen setup TUIs need enough rows for their provider pickers. */}
-			<div className="h-[min(600px,75vh)] min-h-0" data-settings-inline-edit=""><TerminalPane createMux={hostId || workflow.action === "logout" ? createMux : undefined} daemonReady={hostId ? true : shell ? shell.daemonStatus.state === "ready" : true} focusRequested={workflow.phase === "running" && terminalState === "attached"} fontSize={12} inputRequest={inputRequest} onInputRequestResult={handleInputRequestResult} onLinkOpen={openLoginLink} suppressLoginDim={workflow.agentId === "cline" && workflow.action === "login"} onTerminalStateChange={handleTerminalState} terminalTarget={{ kind: "shell", handleId: workflow.terminal.handleId, generation: workflow.terminal.createdAt, title: workflow.terminal.title }} theme={theme} /></div>
+			<div className="h-[min(600px,75vh)] min-h-0" data-settings-inline-edit=""><TerminalPane createMux={workflow.action === "logout" ? createMux : undefined} daemonReady={shell ? shell.daemonStatus.state === "ready" : true} focusRequested={workflow.phase === "running" && terminalState === "attached"} fontSize={12} inputRequest={inputRequest} onInputRequestResult={handleInputRequestResult} onLinkOpen={openLoginLink} suppressLoginDim={workflow.agentId === "cline" && workflow.action === "login"} onTerminalStateChange={handleTerminalState} terminalTarget={{ kind: "shell", handleId: workflow.terminal.handleId, generation: workflow.terminal.createdAt, title: workflow.terminal.title }} theme={theme} /></div>
 			{retryable ? <div className="flex items-center justify-end border-t border-(--color-border-settings-input) bg-surface/90 px-3 py-2"><Button type="button" size="sm" variant="secondary" onClick={workflow.phase === "cleanup_failed" ? onClose : onRetry}>{workflow.phase === "cleanup_failed" ? t("settings.harness.retry") : workflow.action === "logout" ? t("settings.harness.logout") : workflow.action === "setup" ? t("settings.harness.setup") : t("settings.harness.login")}</Button></div> : null}
 		</div>
 	);

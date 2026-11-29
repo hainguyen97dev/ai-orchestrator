@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LOCAL_HOST } from "../lib/session-keys";
 import {
 	isQueryRefinement,
 	MACHINE_SEARCH_GATHER_MS,
@@ -91,7 +90,7 @@ export function useMachineSearchRows({ query, local, localFailed, remote, limit 
 		}
 		const answers: MachineSearchAnswer[] = [];
 		if (local) {
-			answers.push({ hostId: LOCAL_HOST, label: "", outcome: "searched", results: local.results ?? [], total: local.total ?? 0 });
+			answers.push({ label: "", outcome: "searched", results: local.results ?? [], total: local.total ?? 0 });
 		}
 		if (remoteForQuery) answers.push(...remote.answers.filter((answer) => answer.outcome === "searched"));
 		// A failed local search still follows the order a remote applied.

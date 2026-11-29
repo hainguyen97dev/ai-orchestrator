@@ -62,8 +62,6 @@ function sameBrowserOrigin(left: string, right: string): boolean {
 
 type UseBrowserViewOptions = {
 	sessionId: string;
-	/** Source daemon for preview URLs; omitted for the local daemon. */
-	origin?: { hostId: string; sessionId: string; proxyBase: string };
 	/** A cloud session, whose agent browser the control plane serves. */
 	cloudAgentBrowser?: { baseUrl: string; orgId: string; sessionId: string };
 	active: boolean;
@@ -324,7 +322,6 @@ export type ObservedBrowserAgentActivity = BrowserAgentActivityState & { startOb
 
 export function useBrowserView({
 	sessionId,
-	origin,
 	cloudAgentBrowser,
 	active,
 	poppedOut,
@@ -1235,7 +1232,7 @@ export function useBrowserView({
 			cancelled = true;
 			window.clearTimeout(retry);
 		};
-	}, [hasNativeBrowser, origin?.hostId, origin?.sessionId, origin?.proxyBase, cloudAgentBrowser?.baseUrl, cloudAgentBrowser?.orgId, cloudAgentBrowser?.sessionId, terminated, viewId]);
+	}, [hasNativeBrowser, cloudAgentBrowser?.baseUrl, cloudAgentBrowser?.orgId, cloudAgentBrowser?.sessionId, terminated, viewId]);
 
 	const clear = useCallback(() => {
 		if (!hasNativeBrowser) {
@@ -1288,7 +1285,7 @@ export function useBrowserView({
 		// consume the new session's preview revision against that stale view.
 		if (!viewId || viewIdRef.current !== viewId || terminated) return;
 		const target = previewUrl?.trim() ?? "";
-		const source = origin ? `${origin.hostId}:${origin.sessionId}:${origin.proxyBase}` : "local";
+		const source = "local";
 		const revision = typeof previewRevision === "number" ? previewRevision : null;
 		const previous = previewTriggerRef.current;
 		// Reassert once after daemon teardown, but preserve manual navigation when
@@ -1310,7 +1307,7 @@ export function useBrowserView({
 			void clear();
 		}
 		return undefined;
-	}, [clear, hasNativeBrowser, origin?.hostId, origin?.sessionId, origin?.proxyBase, previewRevision, previewUrl, sessionEnded, sessionId, showPreview, terminated, viewId]);
+	}, [clear, hasNativeBrowser, previewRevision, previewUrl, sessionEnded, sessionId, showPreview, terminated, viewId]);
 
 	const destroy = useCallback(() => {
 		const id = viewIdRef.current;

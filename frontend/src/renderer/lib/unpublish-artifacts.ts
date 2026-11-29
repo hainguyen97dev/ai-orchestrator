@@ -10,8 +10,7 @@
  * succeeded, so a delete that fails leaves its links working.
  */
 import type { TFunction } from "i18next";
-import type { CloudShareFile, HostShareLink } from "../../shared/cloud-share";
-import { findHostShareLink } from "./artifacts";
+import type { CloudShareFile } from "../../shared/cloud-share";
 import { useUiStore } from "../stores/ui-store";
 import { sessionArtifacts, STANDALONE_WORKSPACE_ID, type WorkspaceSession } from "../types/workspace";
 import { aoBridge } from "./bridge";
@@ -20,7 +19,7 @@ import { aoBridge } from "./bridge";
 export type UnpublishTarget = Omit<CloudShareFile, "baseUrl" | "shareId">;
 
 /** The part of the share bridge unpublishing uses. */
-export type UnpublishBridge = Pick<typeof aoBridge.cloudShare, "inspect" | "unpublish" | "hostLinks">;
+export type UnpublishBridge = Pick<typeof aoBridge.cloudShare, "inspect" | "unpublish">;
 
 /**
  * An artifact as a delete names it: its ID when it has one, its path, its
@@ -44,7 +43,7 @@ const NOTHING_TO_UNPUBLISH: PendingUnpublish = { unpublish: async () => 0 };
 const listeners = new Set<() => void>();
 
 /**
- * Publishes made here, running or done, by control plane, host, session and
+ * Publishes made here, running or done, by control plane, session and
  * path, with the file each publishes. A done one is kept until a delete covers
  * its file: the file shows its link only once its artifact list is read again,
  * which can come after the delete, or not at all if that read fails.
@@ -54,8 +53,8 @@ const publishes = new Map<string, { baseUrl: string; target: UnpublishTarget; do
 /** How many publishes are kept; past it, the oldest go first. */
 const MAX_TRACKED_PUBLISHES = 200;
 
-function publishKey(baseUrl: string, target: Pick<UnpublishTarget, "hostId" | "sessionId" | "path">): string {
-	return JSON.stringify([baseUrl, target.hostId ?? null, target.sessionId, target.path]);
+function publishKey(baseUrl: string, target: Pick<UnpublishTarget, "sessionId" | "path">): string {
+	return JSON.stringify([baseUrl, null, target.sessionId, target.path]);
 }
 
 /**
@@ -74,16 +73,15 @@ export function trackPublish(baseUrl: string, target: UnpublishTarget, done: Pro
 
 /**
  * What a delete removes: one file, or every file of a session when path is
- * unset, on the remote host hostId names, or on this computer when unset.
+ * unset.
  */
-export type DeleteScope = { hostId?: string; sessionId: string; path?: string };
+export type DeleteScope = { sessionId: string; path?: string };
 
 /** Waits for the publishes made on what a delete removes, and returns their files. */
 async function settledPublishes(baseUrl: string, deleting: readonly DeleteScope[]): Promise<UnpublishTarget[]> {
 	const running = [...publishes.values()].filter((entry) =>
 		entry.baseUrl === baseUrl
-		&& deleting.some((scope) => (scope.hostId ?? null) === (entry.target.hostId ?? null)
-			&& scope.sessionId === entry.target.sessionId
+		&& deleting.some((scope) => scope.sessionId === entry.target.sessionId
 			&& (scope.path === undefined || scope.path === entry.target.path)));
 	await Promise.allSettled(running.map(({ done }) => done));
 	return running.map(({ target }) => target);
@@ -114,8 +112,7 @@ export function publishedArtifacts<T extends Pick<DeletedArtifact, "shareUrl">>(
 
 /**
  * Whether a delete must look an artifact's link up. A local file says whether
- * it is published (its shareUrl, from this computer's records), as does a
- * remote host's file once matched to this computer's host links. A cloud
+ * it is published (its shareUrl, from this computer's records). A cloud
  * file's list never does: its link is recorded on this computer by org,
  * session and artifact ID, so each one is looked up.
  */
@@ -130,7 +127,7 @@ export function mayBePublished(session: Pick<WorkspaceSession, "cloud">, artifac
  * session without a project uses the Scratchpad's, as the session view does.
  */
 export function unpublishTarget(
-	session: Pick<WorkspaceSession, "id" | "cloud"> & { workspaceId?: string; hostId?: string },
+	session: Pick<WorkspaceSession, "id" | "cloud"> & { workspaceId?: string; },
 	artifact: DeletedArtifact,
 ): UnpublishTarget {
 	const artifactId = artifact.id ? { artifactId: artifact.id } : {};
@@ -139,63 +136,34 @@ export function unpublishTarget(
 		return { source: "cloud", orgId: session.cloud.orgId, sessionId: session.id, path: artifact.path, projectId: "", ...artifactId, ...fingerprint };
 	}
 	const projectId = session.workspaceId || STANDALONE_WORKSPACE_ID;
-	if (session.hostId) return { source: "host", hostId: session.hostId, sessionId: session.id, path: artifact.path, projectId, ...artifactId };
 	return { sessionId: session.id, path: artifact.path, projectId, ...artifactId };
 }
 
 /** The files whose links a delete of these artifacts must look up and unpublish. */
 export function deleteUnpublishTargets(
-	session: Pick<WorkspaceSession, "id" | "cloud" | "hostId"> & { workspaceId?: string },
+	session: Pick<WorkspaceSession, "id" | "cloud"> & { workspaceId?: string },
 	artifacts: readonly DeletedArtifact[],
 ): UnpublishTarget[] {
 	return artifacts.filter((artifact) => mayBePublished(session, artifact)).map((artifact) => unpublishTarget(session, artifact));
 }
 
-/**
- * A session's artifacts with their links. A remote daemon lists none, so a
- * remote host's files take theirs from this computer's host links.
- */
-function sessionArtifactsWithLinks(session: WorkspaceSession, hostLinks: readonly HostShareLink[]): DeletedArtifact[] {
-	const { hostId } = session;
-	return sessionArtifacts(session).map((artifact) => {
-		const link = hostId && !artifact.shareUrl ? findHostShareLink(hostLinks, hostId, session.id, artifact) : undefined;
-		return link ? { ...artifact, shareUrl: link.url } : artifact;
-	});
+/** The files whose links deleting a session's artifacts must look up and unpublish. */
+export function sessionUnpublishTargets(session: WorkspaceSession): UnpublishTarget[] {
+	return deleteUnpublishTargets(session, sessionArtifacts(session));
 }
 
-/**
- * The files whose links deleting a session's artifacts must look up and
- * unpublish. A remote host's session needs this computer's host links.
- */
-export function sessionUnpublishTargets(session: WorkspaceSession, hostLinks: readonly HostShareLink[] = []): UnpublishTarget[] {
-	return deleteUnpublishTargets(session, sessionArtifactsWithLinks(session, hostLinks));
-}
-
-/**
- * deleteUnpublishTargets, reading this computer's host links at the delete for
- * a remote host's files, rather than trusting a list that may not have loaded
- * or may be empty while signed out. When they cannot be read, every file is
- * looked up.
- */
+/** deleteUnpublishTargets, resolved asynchronously for callers that await it. */
 export async function deleteTargets(
-	baseUrl: string,
-	session: Pick<WorkspaceSession, "id" | "cloud" | "hostId"> & { workspaceId?: string },
+	_baseUrl: string,
+	session: Pick<WorkspaceSession, "id" | "cloud"> & { workspaceId?: string },
 	artifacts: readonly DeletedArtifact[],
-	bridge: UnpublishBridge = aoBridge.cloudShare,
 ): Promise<UnpublishTarget[]> {
-	const { hostId } = session;
-	if (!hostId || !baseUrl) return deleteUnpublishTargets(session, artifacts);
-	const hostLinks = await bridge.hostLinks(baseUrl).catch(() => undefined);
-	if (!hostLinks) return artifacts.map((artifact) => unpublishTarget(session, artifact));
-	return deleteUnpublishTargets(session, artifacts.map((artifact) => {
-		const link = artifact.shareUrl ? undefined : findHostShareLink(hostLinks, hostId, session.id, artifact);
-		return link ? { ...artifact, shareUrl: link.url } : artifact;
-	}));
+	return deleteUnpublishTargets(session, artifacts);
 }
 
 /** deleteTargets for every artifact of a session. */
-export function sessionDeleteTargets(baseUrl: string, session: WorkspaceSession, bridge: UnpublishBridge = aoBridge.cloudShare): Promise<UnpublishTarget[]> {
-	return deleteTargets(baseUrl, session, sessionArtifacts(session), bridge);
+export function sessionDeleteTargets(baseUrl: string, session: WorkspaceSession): Promise<UnpublishTarget[]> {
+	return deleteTargets(baseUrl, session, sessionArtifacts(session));
 }
 
 /**
@@ -208,16 +176,16 @@ export const NOTHING_PUBLISHED: PublishedCheck = { known: 0, lookup: [] };
 
 /** The PublishedCheck of deleting these artifacts of one session. */
 export function publishedCheck(
-	session: Pick<WorkspaceSession, "id" | "cloud" | "hostId"> & { workspaceId?: string },
+	session: Pick<WorkspaceSession, "id" | "cloud"> & { workspaceId?: string },
 	artifacts: readonly DeletedArtifact[],
 ): PublishedCheck {
 	if (session.cloud) return { known: 0, lookup: deleteUnpublishTargets(session, artifacts) };
 	return { known: publishedArtifacts(artifacts).length, lookup: [] };
 }
 
-/** The PublishedCheck of deleting a whole session's artifacts; see sessionUnpublishTargets for hostLinks. */
-export function sessionPublishedCheck(session: WorkspaceSession | undefined, hostLinks: readonly HostShareLink[] = []): PublishedCheck {
-	return session ? publishedCheck(session, sessionArtifactsWithLinks(session, hostLinks)) : NOTHING_PUBLISHED;
+/** The PublishedCheck of deleting a whole session's artifacts. */
+export function sessionPublishedCheck(session: WorkspaceSession | undefined): PublishedCheck {
+	return session ? publishedCheck(session, sessionArtifacts(session)) : NOTHING_PUBLISHED;
 }
 
 /** Adds checks up, for a delete that spans sessions. */

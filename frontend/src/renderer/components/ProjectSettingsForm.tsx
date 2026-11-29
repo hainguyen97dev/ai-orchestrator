@@ -1,21 +1,17 @@
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { ProjectSettingsSection as SettingsSection } from "@aoagents/product-ui";
 import type { components } from "../../api/schema";
 import { useAgentReadinessQuery, useEnsureAgentReadiness } from "../hooks/useAgentReadinessQuery";
-import { useRemoteProjectQuery, workspaceQueryKeyForHost, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
 import { useSettings } from "../hooks/useSettings";
-import { useConnectedHosts } from "../hooks/useLocalHostConnection";
 import { apiClient } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import { LOCAL_HOST, refKey } from "../lib/session-keys";
-import { isLaunchableAgent } from "../lib/agent-select-options";
 import { WORKER_DEFAULT_REVIEWERS } from "../lib/reviewer-harnesses";
 import { captureOrchestratorReplacementFailure } from "../lib/orchestrator-replacement-telemetry";
 import { OrchestratorSpawnError, spawnOrchestrator } from "../lib/spawn-orchestrator";
-import { openRemoteOrchestrator } from "../lib/local-daemon-client";
 import { captureRendererEvent } from "../lib/telemetry";
 import { importableProject } from "../lib/session-import";
 import { useSessionImportStore } from "../stores/session-import-store";
@@ -35,7 +31,7 @@ type TrackerIntakeConfig = components["schemas"]["TrackerIntakeConfig"];
 
 const DEFAULT_BRANCH_AUTO = "auto";
 
-const projectQueryKey = (id: string, hostId?: string) => hostId ? ["project", hostId, id] as const : ["project", id] as const;
+const projectQueryKey = (id: string) => ["project", id] as const;
 
 type SettingsSaveResult = {
 	savedKey: string;
@@ -60,7 +56,6 @@ export type ProjectSettingsSaveState = {
 type ProjectSettingsFormProps = {
 	projectId: string;
 	/** Installation ID of the self-hosted daemon that owns this project. */
-	hostId?: string;
 	cloudOrgId?: string;
 	section?: ProjectSettingsSection;
 	onSaveState?: (state: ProjectSettingsSaveState) => void;
@@ -74,23 +69,15 @@ export function ProjectSettingsForm(props: ProjectSettingsFormProps) {
 
 function LocalProjectSettingsAdapter({
 	projectId,
-	hostId,
 	section = "general",
 	onSaveState,
 }: ProjectSettingsFormProps) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const connected = useConnectedHosts();
-	const hostConnected = !hostId || connected.includes(hostId);
-	useEffect(() => {
-		if (!hostConnected) onSaveState?.({ phase: "idle" });
-	}, [hostConnected, onSaveState]);
-
 	const query = useQuery({
-		queryKey: projectQueryKey(projectId, hostId),
-		enabled: hostConnected,
+		queryKey: projectQueryKey(projectId),
 		queryFn: async () => {
-			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).GET("/api/v1/projects/{id}", {
+			const { data, error } = await (apiClient).GET("/api/v1/projects/{id}", {
 				params: { path: { id: projectId } },
 			});
 			if (error) throw apiErrorException(error);
@@ -101,38 +88,31 @@ function LocalProjectSettingsAdapter({
 
 	return (
 		<>
-			{!hostConnected ? <p role="alert" className="text-pretty text-sm text-error">{t("remote.hostOffline")}</p> : null}
-			{!query.data && hostConnected && query.isLoading ? (
+			{!query.data && query.isLoading ? (
 				<p className="text-sm text-settings-muted">{t("settings.project.loading")}</p>
-			) : !query.data && hostConnected ? (
+			) : !query.data ? (
 				<p className="text-sm text-error">{query.error instanceof Error ? query.error.message : t("settings.project.loadFailed")}</p>
 			) : query.data ? (
-				<div hidden={!hostConnected}>
 				<SettingsBody
-					key={refKey({ host: hostId ?? LOCAL_HOST, id: projectId })}
+					key={refKey({ host: LOCAL_HOST, id: projectId })}
 					project={query.data}
 					onSaved={() =>
-						queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }).catch(() => {
+						queryClient.invalidateQueries({ queryKey: workspaceQueryKey }).catch(() => {
 							// Saving succeeds even if the cache refresh fails.
 						})
 					}
 					projectId={projectId}
-					hostId={hostId}
-					hostConnected={hostConnected}
 					section={section}
 					onSaveState={onSaveState}
 				/>
-				</div>
 			) : null}
 		</>
 	);
 }
 
-function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, section = "general", onSaveState }: {
+function SettingsBody({ project, projectId, onSaved, section = "general", onSaveState }: {
 	project: Project;
 	projectId: string;
-	hostId?: string;
-	hostConnected: boolean;
 	onSaved: () => Promise<void>;
 	section?: ProjectSettingsSection;
 	onSaveState?: (state: ProjectSettingsSaveState) => void;
@@ -140,13 +120,12 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const setOrchestratorReplacementError = useUiStore((state) => state.setOrchestratorReplacementError);
-	const workspaceQuery = useQuery({ ...workspaceQueryOptions, enabled: !hostId });
-	const remoteProjectQuery = useRemoteProjectQuery(hostId ?? "", projectId);
+	const workspaceQuery = useQuery({ ...workspaceQueryOptions, enabled: true });
 	const config = project.config ?? {};
 	const isScratchProject = project.kind === "scratch";
-	const { settings } = useSettings(hostId);
+	const { settings } = useSettings();
 	const intakeVisible = !isScratchProject && !!settings?.trackerIntakeEnabled;
-	const workspace = hostId ? remoteProjectQuery.data : workspaceQuery.data?.find((item) => item.id === projectId);
+	const workspace = workspaceQuery.data?.find((item) => item.id === projectId);
 	const activeOrchestrator = newestActiveOrchestrator(workspace?.sessions ?? []);
 	const openProjectImport = useSessionImportStore((state) => state.openProjectImport);
 	const intake: TrackerIntakeConfig = config.trackerIntake ?? {};
@@ -180,8 +159,8 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 	const lastOrchestratorRef = useRef(config.orchestrator?.agent ?? "");
 	const replacementAttemptedRef = useRef(false);
 	const replacementFailedRef = useRef(false);
-	const agentsQuery = useAgentReadinessQuery(true, hostId);
-	useEnsureAgentReadiness({ hostId });
+	const agentsQuery = useAgentReadinessQuery(true);
+	useEnsureAgentReadiness();
 	const persist = async (values: ProjectSettingsDraft): Promise<SettingsSaveResult> => {
 		const savedKey = JSON.stringify(values);
 		const displayName = values.displayName.trim();
@@ -266,7 +245,7 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 						disablePRFooter: values.attributionPRFooter === false || undefined,
 					}),
 				};
-		const { error } = await (hostId ? clientForHost(hostId) : apiClient).PUT("/api/v1/projects/{id}", {
+		const { error } = await (apiClient).PUT("/api/v1/projects/{id}", {
 			params: { path: { id: projectId } },
 			body: { displayName, config: next },
 		});
@@ -277,9 +256,7 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 		if (replaceOrchestrator) {
 			replacementAttemptedRef.current = true;
 			try {
-				const sessionId = hostId
-					? await openRemoteOrchestrator(hostId, projectId, undefined, undefined, true, "settings")
-					: await spawnOrchestrator(projectId, "settings", true);
+				const sessionId = await spawnOrchestrator(projectId, "settings", true);
 				replacementFailedRef.current = false;
 				return {
 					replacementError: null,
@@ -321,12 +298,12 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 		try {
 			const result = await persist(values);
 			void captureRendererEvent("ao.settings.saved", { project_id: projectId });
-			void queryClient.invalidateQueries({ queryKey: projectQueryKey(projectId, hostId) });
-			void queryClient.invalidateQueries({ queryKey: hostId ? ["project-config", hostId, projectId] : ["project-config", projectId] });
+			void queryClient.invalidateQueries({ queryKey: projectQueryKey(projectId) });
+			void queryClient.invalidateQueries({ queryKey: ["project-config", projectId] });
 			void onSaved();
 			if (result.replacementFailure) {
-				if (!hostId) setOrchestratorReplacementError(projectId, result.replacementFailure);
-				if (result.spawnError) captureOrchestratorReplacementFailure(result.spawnError, hostId ? refKey({ host: hostId, id: projectId }) : projectId);
+				setOrchestratorReplacementError(projectId, result.replacementFailure);
+				if (result.spawnError) captureOrchestratorReplacementFailure(result.spawnError, projectId);
 			}
 			return { replacementError: result.replacementError };
 		} catch (error) {
@@ -334,29 +311,28 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 			throw error;
 		}
 	};
-	return <ProjectSettingsEditor initialValues={initialValues} section={section} disabled={!hostConnected}
-		capabilities={{ workflow: !isScratchProject, sessionPrefix: !isScratchProject, sessionPrefixPlaceholder: "orchestrator", intake: intakeVisible, reviewer: !isScratchProject, requiredAgents: true, workersRequestReview: !isScratchProject, attribution: !isScratchProject && !hostId && !!settings?.commitAttribution }}
-		details={[{ label: t("settings.project.path"), value: project.path, href: hostId ? undefined : `file://${encodeURI(project.path)}` }, { label: t("settings.project.repo"), value: project.repo || "—", href: project.repo ? repositoryHref(project.repo) : undefined }]}
+	return <ProjectSettingsEditor initialValues={initialValues} section={section}
+		capabilities={{ workflow: !isScratchProject, sessionPrefix: !isScratchProject, sessionPrefixPlaceholder: "orchestrator", intake: intakeVisible, reviewer: !isScratchProject, requiredAgents: true, workersRequestReview: !isScratchProject, attribution: !isScratchProject && !!settings?.commitAttribution }}
+		details={[{ label: t("settings.project.path"), value: project.path, href: `file://${encodeURI(project.path)}` }, { label: t("settings.project.repo"), value: project.repo || "—", href: project.repo ? repositoryHref(project.repo) : undefined }]}
 		workspaceRepos={project.kind === "workspace" ? project.workspaceRepos ?? [] : undefined} repository={project.repo}
 		modelScope={() => ""} defaultReviewer={(draft) => WORKER_DEFAULT_REVIEWERS[draft.workerAgent] ?? "claude-code"}
 		reviewerWarning={reviewerTrustWarning} save={save} saveUnchanged onSaveState={onSaveState}
-		modelHostId={hostId}
 		generalExtra={workspace && importableProject(workspace) ? <SettingsSection title={t("sessionImport.settingsTitle")} grouped>
 			<SettingsRow label={t("sessionImport.settingsLabel")} description={t("sessionImport.settingsDescription")}>
 				<Button type="button" variant="quiet" size="sm" onClick={() => openProjectImport(projectId)}>{t("sessionImport.menuItem")}</Button>
 			</SettingsRow>
 		</SettingsSection> : undefined}
-		renderAgent={(props) => <LocalAgentPicker {...props} projectId={projectId} hostId={hostId} agentsQuery={agentsQuery} />} />;
+		renderAgent={(props) => <LocalAgentPicker {...props} projectId={projectId} agentsQuery={agentsQuery} />} />;
 }
 
-function LocalAgentPicker({ role, draft, value, invalid, onChange, projectId, hostId, agentsQuery }: ProjectAgentPickerProps & { projectId: string; hostId?: string; agentsQuery: ReturnType<typeof useAgentReadinessQuery> }) {
+function LocalAgentPicker({ role, draft, value, invalid, onChange, projectId, agentsQuery }: ProjectAgentPickerProps & { projectId: string; agentsQuery: ReturnType<typeof useAgentReadinessQuery> }) {
 	const { t } = useTranslation();
-	useEnsureAgentReadiness({ agentIds: [draft.workerAgent, draft.orchestratorAgent, draft.reviewerHarness], enabled: role === "worker" && Boolean(draft.workerAgent || draft.orchestratorAgent || draft.reviewerHarness), hostId, purpose: hostId ? "launch" : "display" });
+	useEnsureAgentReadiness({ agentIds: [draft.workerAgent, draft.orchestratorAgent, draft.reviewerHarness], enabled: role === "worker" && Boolean(draft.workerAgent || draft.orchestratorAgent || draft.reviewerHarness), purpose: "display" });
 	const disabled = agentsQuery.isFetching && agentsQuery.data === undefined;
-	const agents = hostId ? agentsQuery.data?.agents.filter(isLaunchableAgent) : agentsQuery.data?.agents;
+	const agents = agentsQuery.data?.agents;
 	return role === "reviewer"
-		? <ReviewerSelect value={value} model={draft.reviewerModel} mode={draft.reviewerMode} projectId={projectId} hostId={hostId} harnessOnly defaultHarness={WORKER_DEFAULT_REVIEWERS[draft.workerAgent] ?? "claude-code"} triggerClassName="w-full" onChange={onChange} ariaLabel={t("settings.project.defaultReviewer")} agents={agents} disabled={disabled} />
-		: <RequiredAgentField id={`${role}Agent`} variant="settings-control" value={value} placeholder={t(role === "worker" ? "settings.project.selectWorker" : "settings.project.selectOrchestrator")} label={t(role === "worker" ? "settings.project.defaultWorker" : "settings.project.defaultOrchestrator")} agents={agents} hostId={hostId} disabled={disabled} invalid={invalid} onChange={onChange} />;
+		? <ReviewerSelect value={value} model={draft.reviewerModel} mode={draft.reviewerMode} projectId={projectId} harnessOnly defaultHarness={WORKER_DEFAULT_REVIEWERS[draft.workerAgent] ?? "claude-code"} triggerClassName="w-full" onChange={onChange} ariaLabel={t("settings.project.defaultReviewer")} agents={agents} disabled={disabled} />
+		: <RequiredAgentField id={`${role}Agent`} variant="settings-control" value={value} placeholder={t(role === "worker" ? "settings.project.selectWorker" : "settings.project.selectOrchestrator")} label={t(role === "worker" ? "settings.project.defaultWorker" : "settings.project.defaultOrchestrator")} agents={agents} disabled={disabled} invalid={invalid} onChange={onChange} />;
 }
 
 function repositoryHref(repository: string): string | undefined {

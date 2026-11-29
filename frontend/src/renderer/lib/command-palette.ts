@@ -61,7 +61,6 @@ export type NavigateTarget =
 export type WorkspaceFileSearchTarget = {
 	projectId: string;
 	sessionId: string;
-	hostId?: string;
 	cloudOrgId?: string;
 };
 
@@ -112,7 +111,6 @@ export type CommandAction =
 			/** Set when the match is in one of the session's reviewer chats. */
 			reviewId?: string;
 			/** The remote AO machine the session is on; the session opens there. */
-			hostId?: string;
 			/** Matched spans in the snippet; the first is what the message highlights. */
 			highlights?: ReadonlyArray<{ start: number; end: number }>;
 			/** The matched row's conversation sequence; a tool or command match opens at it. */
@@ -177,7 +175,6 @@ export type CommandPaletteContext = {
 	workspaces: WorkspaceSummary[];
 	currentProjectId?: string;
 	currentSessionId?: string;
-	currentHostId?: string;
 	restartingProjectIds?: ReadonlySet<string>;
 	/**
 	 * Live review states per session, injected by the palette's queries. Omitting the
@@ -237,7 +234,6 @@ export function workspaceFileSearchTarget(
 	return {
 		projectId: workspace.id,
 		sessionId: session.id,
-		...(workspace.hostId ? { hostId: workspace.hostId } : {}),
 		...(session.cloud?.orgId ? { cloudOrgId: session.cloud.orgId } : {}),
 	};
 }
@@ -260,7 +256,7 @@ export function buildFileSessionCommands(
 	workspace: WorkspaceSummary,
 ): CommandItem[] {
 	return fileSearchSessions(workspace).map((session) => ({
-		id: `file-session:${workspace.hostId ?? "local"}:${session.id}`,
+		id: `file-session:local:${session.id}`,
 		group: "sessions",
 		title: session.title,
 		subtitle: `${sessionBranchPresentation(session).branch || workspace.name} · ${session.displayStatus || session.status}`,
@@ -287,7 +283,7 @@ export function buildWorkspaceFileCommands(
 	return files.map((file) => {
 		const { basename, directory } = workspacePathParts(file.path);
 		return {
-			id: `file:${target.hostId ?? "local"}:${target.sessionId}:${file.path}`,
+			id: `file:local:${target.sessionId}:${file.path}`,
 			group: "files",
 			title: basename,
 			subtitle: directory,
@@ -319,7 +315,7 @@ export function buildContentSearchCommands(
 	return hits.map((hit) => {
 		const { basename, directory } = workspacePathParts(hit.path);
 		return {
-			id: `content:${target.hostId ?? "local"}:${target.sessionId}:${hit.path}`,
+			id: `content:local:${target.sessionId}:${hit.path}`,
 			group: "content",
 			title: `${basename}:${hit.line}`,
 			subtitle: directory,
@@ -521,7 +517,7 @@ export function buildProjectActions(workspace: WorkspaceSummary, ctx: ProjectAct
 	if (archivedCount > 0) {
 		row("archive", t("shell.archivedSessions"), { kind: "open-archive", projectId: workspace.id }, { state: String(archivedCount) });
 	}
-	if (workspace.path && !workspace.hostId) row("copy-path", t("editor.copyPath"), { kind: "run", run: ctx.copyPath });
+	if (workspace.path) row("copy-path", t("editor.copyPath"), { kind: "run", run: ctx.copyPath });
 	if (ctx.canPin) {
 		row("pin", ctx.isPinned ? t("shell.unpinProject") : t("shell.pinProject"), { kind: "run", run: () => ctx.setPinned(!ctx.isPinned) });
 	}
@@ -553,12 +549,11 @@ export function findSession(workspaces: WorkspaceSummary[], sessionId: string): 
 const IMPORT_SESSION_KEYWORDS = ["import", "chats", "sessions", "conversations", "history", "existing", "resume", "continue", "claude code", "codex", "terminal"];
 
 export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n.t): CommandItem[] {
-	const { workspaces, currentProjectId, currentSessionId, currentHostId, restartingProjectIds, reviewStatesBySessionId } = ctx;
+	const { workspaces, currentProjectId, currentSessionId, restartingProjectIds, reviewStatesBySessionId } = ctx;
 	const items: CommandItem[] = [];
 
 	const currentProject = currentProjectId
-		? workspaces.find((workspace) => workspace.id === currentProjectId
-			&& (workspace.hostId ?? "") === (currentHostId ?? ""))
+		? workspaces.find((workspace) => workspace.id === currentProjectId)
 		: undefined;
 	const currentSession = currentSessionId
 		? currentProject?.sessions.find((session) => session.id === currentSessionId)
@@ -1200,7 +1195,6 @@ export type SessionSearchCommandHit = {
 	/** Set when the best match is in one of the session's reviewer chats. */
 	reviewId?: string;
 	/** The remote AO machine the session is on; absent for this machine. */
-	hostId?: string;
 	/** That machine's name, shown on the row. */
 	machineLabel?: string;
 };
@@ -1232,12 +1226,11 @@ export function buildSessionSearchCommands(
 		// steps through. A row found only by its name or metadata has none.
 		const matches = (hit.sessionMatches ?? 0) > 0 ? t("command.sessionMatches", { count: hit.sessionMatches ?? 0 }) : "";
 		return {
-			id: `search:${hit.hostId ?? ""}:${hit.sessionId}:${hit.messageId || hit.kind}:${index}`,
+			id: `search::${hit.sessionId}:${hit.messageId || hit.kind}:${index}`,
 			group: "search" as CommandGroupId,
 			title: sessionName,
 			// A session on another machine says which one: the same id can exist
 			// on two machines, and it opens over there.
-			...(hit.hostId ? { machine: hit.machineLabel || hit.hostId } : {}),
 			subtitle: [kindLabel, matches, hit.projectName || hit.projectId, hit.harness]
 				.filter(Boolean).join(" · "),
 			// The snippet is what the query matched, so it must also be searchable
@@ -1251,9 +1244,7 @@ export function buildSessionSearchCommands(
 			// ⌘↵ copies the command that reopens the session from a terminal: the
 			// daemon's, which restores a terminated session instead of resuming it.
 			// It talks to this machine's daemon, so a remote session does not offer it.
-			...(hit.hostId
-				? {}
-				: {
+			...({
 						secondaryAction: {
 							kind: "copy-resume-command" as const,
 							command: hit.resumeCommand
@@ -1268,7 +1259,6 @@ export function buildSessionSearchCommands(
 				snippet: hit.snippet,
 				...(hit.kind ? { matchKind: hit.kind } : {}),
 				...(hit.reviewId ? { reviewId: hit.reviewId } : {}),
-				...(hit.hostId ? { hostId: hit.hostId } : {}),
 				...(hit.highlights?.length ? { highlights: hit.highlights } : {}),
 				...(hit.seq ? { seq: hit.seq } : {}),
 			},
@@ -1295,7 +1285,7 @@ export function withoutChatHitsCoveredBySessionSearch(
 	for (const item of sessionSearchItems) {
 		// Chat rows are this machine's; a remote session with the same id is a
 		// different session and covers nothing here.
-		if (item.action?.kind === "open-search-result" && !item.action.hostId) covered.add(item.action.sessionId);
+		if (item.action?.kind === "open-search-result") covered.add(item.action.sessionId);
 	}
 	if (covered.size === 0) return [...chatItems];
 	return chatItems.filter((item) => {

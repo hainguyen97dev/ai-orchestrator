@@ -311,7 +311,7 @@ describe("FileContentPane", () => {
 		getMock.mockResolvedValue({ data: { sessionId: "sess-1", path: "README.md", status: "unmodified", additions: 0, deletions: 0, size: 8, binary: false, deleted: false, content: "read now", contentTruncated: false, diff: "", diffTruncated: false } });
 		const view = renderWithQuery(<FileContentPane annotation={noopAnnotation()} initialMode="file" path="README.md" sessionId="sess-1" split={false} />);
 		expect(await screen.findByText("read now")).toBeInTheDocument();
-		expect(subscribeMock).toHaveBeenCalledWith("sess-1", expect.any(QueryClient), undefined);
+		expect(subscribeMock).toHaveBeenCalledWith("sess-1", expect.any(QueryClient));
 		const client = subscribeMock.mock.calls[0]![1] as QueryClient;
 		getMock.mockResolvedValue({ data: { sessionId: "sess-1", path: "README.md", status: "unmodified", additions: 0, deletions: 0, size: 8, binary: false, deleted: false, content: "live edit", contentTruncated: false, diff: "", diffTruncated: false } });
 		await client.invalidateQueries({ queryKey: ["session-workspace-file", "sess-1"] });

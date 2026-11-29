@@ -19,7 +19,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("../hooks/useWorkspaceQuery", () => ({
-	useWorkspaceScope: (projectId: string, sessionId?: string, hostId?: string) => workspaceQueryMock(projectId, sessionId, hostId),
+	useWorkspaceScope: (projectId: string, sessionId?: string) => workspaceQueryMock(projectId, sessionId),
 }));
 
 vi.mock("../lib/spawn-orchestrator", async (importOriginal) => ({

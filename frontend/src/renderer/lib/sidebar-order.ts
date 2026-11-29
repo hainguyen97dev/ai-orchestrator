@@ -95,7 +95,6 @@ export function orderGroupSessions(
 export type SidebarNavSession = {
 	sessionId: string;
 	projectId: string;
-	hostId?: string;
 	session: WorkspaceSession;
 };
 
@@ -106,7 +105,7 @@ export type SidebarOrderInput = {
 	projectOrder?: readonly string[];
 	/** Projects pinned to the top of the list. */
 	pinnedProjectIds?: readonly string[];
-	/** Drag order of each project's sessions, keyed by `sessionUiKey(projectId, hostId)`. */
+	/** Drag order of each project's sessions, keyed by `sessionUiKey(projectId)`. */
 	sessionOrders?: Readonly<Record<string, readonly string[]>>;
 };
 
@@ -118,7 +117,7 @@ function listedSessions(
 	const visible = sortedWorkerSessions(workspace.sessions).filter((session) => session.isTerminated !== true);
 	// The published order is what the group shows now, so splitting it by each
 	// session's current pin reproduces that list exactly.
-	return orderGroupSessions(visible, splitGroupOrder(sessionOrders?.[sessionUiKey(workspace.id, workspace.hostId)] ?? [], visible));
+	return orderGroupSessions(visible, splitGroupOrder(sessionOrders?.[sessionUiKey(workspace.id)] ?? [], visible));
 }
 
 /**
@@ -138,13 +137,12 @@ export function buildSidebarSessionOrder({
 	const entries: SidebarNavSession[] = [];
 	const seen = new Set<string>();
 	const add = (session: WorkspaceSession, workspace: WorkspaceSummary) => {
-		const key = sessionUiKey(session.id, session.hostId ?? workspace.hostId);
+		const key = sessionUiKey(session.id);
 		if (seen.has(key)) return;
 		seen.add(key);
 		entries.push({
 			sessionId: session.id,
 			projectId: workspace.id,
-			hostId: session.hostId ?? workspace.hostId,
 			session,
 		});
 	};
@@ -179,11 +177,11 @@ export function sessionWantsAttention(session: WorkspaceSession): boolean {
 	return attentionZone(session) === "merge" || sessionNeedsAttention(session);
 }
 
-type NavCursor = { sessionId?: string; hostId?: string };
+type NavCursor = { sessionId?: string; };
 
-function indexOfCurrent<T extends { sessionId: string; hostId?: string }>(list: readonly T[], current: NavCursor): number {
+function indexOfCurrent<T extends { sessionId: string; }>(list: readonly T[], current: NavCursor): number {
 	if (!current.sessionId) return -1;
-	return list.findIndex((entry) => entry.sessionId === current.sessionId && (entry.hostId ?? "") === (current.hostId ?? ""));
+	return list.findIndex((entry) => entry.sessionId === current.sessionId);
 }
 
 /**
@@ -192,7 +190,7 @@ function indexOfCurrent<T extends { sessionId: string; hostId?: string }>(list: 
  * (home, a project board) forward starts at the first entry and backward at
  * the last. The current session itself is never returned.
  */
-export function stepSessionNav<T extends { sessionId: string; hostId?: string }>(
+export function stepSessionNav<T extends { sessionId: string; }>(
 	list: readonly T[],
 	current: NavCursor,
 	direction: -1 | 1,

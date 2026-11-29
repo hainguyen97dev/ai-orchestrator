@@ -21,7 +21,6 @@ export interface ChatFileReference extends Omit<FileCodeReference, "source"> {
 	id: string;
 	order: number;
 	sessionId: string;
-	hostId?: string;
 	source: { kind: "workspace" | "pull_request" | "artifact"; number?: number; snapshot?: string; url?: string };
 	truncated: boolean;
 }
@@ -44,7 +43,7 @@ export function isSupportedFileReference(ref: ChatFileReference): boolean {
 	return size <= 8000;
 }
 
-export function captureFileReference(selection: FileCodeReference, sessionId: string, hostId?: string): ChatFileReference {
+export function captureFileReference(selection: FileCodeReference, sessionId: string): ChatFileReference {
 	let budget = 8000;
 	let truncated = false;
 	const lines: FileReferenceLine[] = [];
@@ -65,7 +64,6 @@ export function captureFileReference(selection: FileCodeReference, sessionId: st
 		id: crypto.randomUUID(),
 		order: Date.now(),
 		sessionId,
-		hostId,
 		source: {
 			kind: selection.source?.kind ?? "workspace",
 			number: selection.source?.number,

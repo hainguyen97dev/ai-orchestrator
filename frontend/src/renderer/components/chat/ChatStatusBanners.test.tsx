@@ -14,10 +14,6 @@ vi.mock("../../hooks/useAgentAccounts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../hooks/useAgentAccounts")>()),
 	useSessionAgentAccounts: (sessionId?: string) => ({ data: sessionId ? sessionAccounts.bound : undefined, isPending: Boolean(sessionId) && !sessionAccounts.bound }),
 }));
-vi.mock("../../lib/local-daemon-client", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../lib/local-daemon-client")>()),
-	labelForHost: (hostId: string) => (hostId === "host-air" ? "Macbook Air M1" : undefined),
-}));
 
 // Each of these answers a question the timeline structurally cannot, so the tests are
 // about what is said and when it is withheld — a banner for an ordinary state is noise
@@ -71,16 +67,6 @@ describe("ReauthBanner", () => {
 		sessionAccounts.bound = undefined;
 		render(<ReauthBanner account={failed} harness="claude-code" sessionId="s1" />);
 		expect(screen.getByRole("button", { name: "Log in again" })).toBeDisabled();
-	});
-
-	// A remote session runs on its host, so that host's login is the one to fix.
-	it("names a remote host and logs in on it", async () => {
-		render(<ReauthBanner account={failed} harness="claude-code" hostId="host-air" />);
-		expect(screen.getByRole("status")).toHaveTextContent("Your Claude Code login on Macbook Air M1 has expired.");
-		await userEvent.click(screen.getByRole("button", { name: "Log in again" }));
-		expect(openGlobalSettings).toHaveBeenCalledWith("harness", {
-			focusAgentId: "claude-code", hostId: "host-air", harnessView: "local", startLogin: true, preserveProject: true,
-		});
 	});
 
 	it("logs a cloud session in on the cloud connection", async () => {

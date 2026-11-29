@@ -24,11 +24,12 @@ it("keeps side conversations accessible while their parent is idle", () => {
 	expect(result.current).toBe(true);
 });
 
-const restrictions: Array<Partial<WorkspaceSession> & { host?: string }> = [
-	{ host: "remote" }, { mode: "tui" }, { cloud: { orgId: "org" } }, { isTerminated: true },
+
+const restrictions: Array<Partial<WorkspaceSession>> = [
+	{ mode: "tui" }, { cloud: { orgId: "org" } }, { isTerminated: true },
 ];
 it.each(restrictions)("keeps local live Chat restrictions: %j", (restriction) => {
-	const { result } = renderHook(() => useSideChatsAvailable({ ...session, ...restriction }, restriction.host));
+	const { result } = renderHook(() => useSideChatsAvailable({ ...session, ...restriction }));
 	expect(result.current).toBe(false);
 });
 

@@ -37,7 +37,7 @@ import {
 	type TerminalMuxPool,
 } from "../lib/terminal-mux";
 import { cn } from "../lib/utils";
-import { useWorkspaceQuery, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useRestoreSession } from "../hooks/useRestoreSession";
 import { useShellTerminals } from "../hooks/useShellTerminals";
 import { placeCloudAttachment, uploadCloudAttachment } from "../lib/cloud-attachments";
@@ -64,7 +64,6 @@ import { RestoreUnavailableDialog } from "./RestoreUnavailableDialog";
 import { rememberPaneTerminalGrid } from "../lib/terminal-grid-hint";
 import { Button } from "./ui/button";
 import { EndedShellTerminal } from "./EndedShellTerminal";
-import type { HostId } from "../lib/session-keys";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { captureRendererException } from "../lib/telemetry";
 
@@ -832,8 +831,7 @@ export function TerminalPane({
 			: ({ kind: "worker" } satisfies TerminalTarget);
 	const isOptimisticShell =
 		terminalTarget.kind === "shell" && terminalTarget.handleId.startsWith("pending-shell:");
-	const shellHostId = session?.hostId as HostId | undefined;
-	const shellTerminalsQuery = useShellTerminals(shellHostId);
+	const shellTerminalsQuery = useShellTerminals();
 	const endedShell =
 		terminalTarget.kind === "shell"
 			? shellTerminalsQuery.data?.find((shell) => shell.handleId === terminalTarget.handleId && shell.endedAt)
@@ -852,7 +850,7 @@ export function TerminalPane({
 			: `${session?.terminalHandleId ?? "empty"}:${session?.terminalGeneration ?? ""}`;
 
 	if (endedShell) {
-		return <EndedShellTerminal hostId={shellHostId} shell={endedShell} />;
+		return <EndedShellTerminal shell={endedShell} />;
 	}
 	if (!window.ao) {
 		// A standalone shell has no agent and no branch, so it previews as a plain
@@ -1336,13 +1334,13 @@ function AttachedTerminal({
 		}
 	}, [initFailed, onFatal, onTerminalStateChange]);
 	const handleLinkOpen = useSessionBrowserLink(session);
-	const handleSessionLinkOpen = useSessionLinkNavigation(session?.hostId);
+	const handleSessionLinkOpen = useSessionLinkNavigation();
 	const restoreSession = useCallback(async () => {
 		if (!session?.id || !canRestoreSession || isRestoring) return;
 		setIsRestoring(true);
 		setRestoreError(undefined);
 		try {
-			const result = await restoreSessionById(session.id, session.hostId);
+			const result = await restoreSessionById(session.id);
 			if (result.status === "not_resumable") {
 				setRestoreUnavailable(true);
 				return;
@@ -1355,7 +1353,7 @@ function AttachedTerminal({
 		} finally {
 			setIsRestoring(false);
 		}
-	}, [canRestoreSession, isRestoring, restoreSessionById, session?.hostId, session?.id, t]);
+	}, [canRestoreSession, isRestoring, restoreSessionById, session?.id, t]);
 
 	useEffect(() => {
 		if (!terminal) return;
@@ -1558,7 +1556,7 @@ function AttachedTerminal({
 					session={session}
 					onOpenChange={setRestoreUnavailable}
 					onRecreated={async () => {
-						await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(session.hostId) });
+						await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 					}}
 				/>
 			)}

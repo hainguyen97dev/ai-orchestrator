@@ -35,18 +35,13 @@ vi.mock("./bridge", () => ({
 }));
 
 vi.mock("./api-client", () => ({
+	apiClient: { GET: remoteGetMock },
 	apiErrorCode: () => undefined,
 	// Streams keep the daemon base URL here; api-client.test.ts covers the stream host.
 	eventStreamBaseUrl: (baseUrl: string) => baseUrl.replace(/\/+$/, ""),
 	getApiBaseUrl: getApiBaseUrlMock,
 	hasTrustedApiBaseUrl: hasTrustedApiBaseUrlMock,
 	subscribeApiBaseUrl: subscribeApiBaseUrlMock,
-}));
-vi.mock("./local-daemon-client", () => ({
-	connectedHosts: connectedHostsMock,
-	baseUrlForHost: baseUrlForHostMock,
-	subscribeConnectedHosts: subscribeConnectedHostsMock,
-	clientForSessionHost: () => ({ GET: remoteGetMock }),
 }));
 
 import { createEventTransport, EVENT_STREAM_STALL_MS } from "./event-transport";
@@ -87,9 +82,9 @@ class EventSourceStub {
 	}
 }
 
-/** openChats are the remote chats a view is showing: [hostId, sessionId]. */
+/** openChats are the remote chats a view is showing: [host, sessionId]. */
 function fakeQueryClient(openChats: Array<[string, string]> = []) {
-	const open = openChats.map(([hostId, sessionId]) => ({ queryKey: ["remote-conversation", hostId, sessionId] }));
+	const open = openChats.map(([, sessionId]) => ({ queryKey: ["remote-conversation", sessionId] }));
 	const matches = (key: readonly unknown[], prefix: readonly unknown[]) => prefix.every((part, index) => key[index] === part);
 	return {
 		invalidateQueries: vi.fn().mockResolvedValue(undefined),
@@ -105,7 +100,6 @@ function fakeQueryClient(openChats: Array<[string, string]> = []) {
 }
 
 function cdcSources() {
-	// The local stream has no path prefix; remote hosts are mounted under /<host>/.
 	return EventSourceStub.instances.filter((source) => /^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/events\?after=latest$/.test(source.url));
 }
 
@@ -586,7 +580,6 @@ describe("createEventTransport", () => {
 				["agent-models", "codex", "", "catalog"],
 				["agent-models", "codex", "proj-1"],
 				["agent-models", "claude-code", ""],
-				["agent-models", "remote-box", "codex", ""],
 			];
 			for (const key of keys) queryClient.setQueryData(key, { models: [] });
 			disconnect = createEventTransport(queryClient).connect();

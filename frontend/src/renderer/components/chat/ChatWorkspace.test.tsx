@@ -1,6 +1,6 @@
 import { cloudAttachmentReference } from "../../lib/cloud-attachments";
 import { isMacPlatform } from "../../lib/platform";
-import { clientForSessionHost } from "../../lib/local-daemon-client";
+import { apiClient } from "../../lib/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { captureFileReference } from "../../../shared/chat-file-reference";
 import { FileAnnotationPreview } from "./FileAnnotationPreview";
@@ -393,30 +393,6 @@ describe("HumanMessage attachments", () => {
 			"src",
 			`http://127.0.0.1:4000/token-a/api/v1/sessions/${encodeURIComponent(snapshot.sessionId)}/preview/files/.ao/attachments/attachment-remote.png`,
 		);
-	});
-
-	it("does not read an offline remote session's image from the laptop daemon", () => {
-		const snapshot: ConversationSnapshot = {
-			...chatFixtureEmpty,
-			items: [humanMessage("See image\n\nAttached files (read these files in the workspace):\n- .ao/attachments/attachment-remote.png")],
-			latestSequence: 1,
-		};
-		render(<ChatWorkspace snapshot={snapshot} remoteHostId="box-a" />);
-		expect(screen.queryByRole("img", { name: "Image 1" })).not.toBeInTheDocument();
-		expect(screen.getByText("attachment-remote.png")).toBeInTheDocument();
-	});
-
-	it("keeps offline remote preview links classified as remote", () => {
-		const assistant = chatFixture.items.find((item): item is ConversationMessage => item.kind === "message" && item.role === "assistant");
-		if (!assistant) throw new Error("Fixture needs an assistant message");
-		const snapshot: ConversationSnapshot = {
-			...chatFixtureEmpty,
-			items: [{ ...assistant, id: "offline-preview", sequence: 1, text: "[preview](http://localhost:5173)" }],
-			latestSequence: 1,
-		};
-		render(<ChatWorkspace snapshot={snapshot} remoteHostId="box-a" />);
-		expect(screen.getByText("preview")).toBeInTheDocument();
-		expect(screen.queryByRole("link", { name: "preview" })).not.toBeInTheDocument();
 	});
 
 	it("hides appended worker report context from the human message", async () => {
@@ -2593,7 +2569,7 @@ describe("ChatWorkspace timeline", () => {
 				data: { ...all, controller: "ready", messages: all.items.filter((item) => item.kind === "message"), activities: all.items.filter((item) => item.kind === "activity") },
 				response: new Response(),
 			}));
-			vi.spyOn(clientForSessionHost(), "GET").mockImplementation(get as never);
+			vi.spyOn(apiClient, "GET").mockImplementation(get as never);
 			const visible = { ...all, hasMoreBefore: true, oldestSequence: 5, items: all.items.filter((item) => item.sequence >= 5) } as ConversationSnapshot;
 			const onLoadOlder = vi.fn();
 			render(
@@ -2625,7 +2601,7 @@ describe("ChatWorkspace timeline", () => {
 			const get = vi.fn((path: string) => path.endsWith("find-window")
 				? new Promise((resolve) => { answer = resolve; })
 				: Promise.resolve({ data: {}, response: new Response() }));
-			vi.spyOn(clientForSessionHost(), "GET").mockImplementation(get as never);
+			vi.spyOn(apiClient, "GET").mockImplementation(get as never);
 			const visible = { ...all, hasMoreBefore: true, oldestSequence: 5, items: all.items.filter((item) => item.sequence >= 5) } as ConversationSnapshot;
 			const request = { id: "search:deferred", text: "manager.go", messageId: anchor, activitySequence: 3 };
 			const onLoadOlder = vi.fn();
@@ -2654,7 +2630,7 @@ describe("ChatWorkspace timeline", () => {
 	// closed it.
 	it("opens find for a request once, so a remount does not open it again", async () => {
 		const get = vi.fn(async () => ({ data: { conversationId: chatFixtureSettled.conversationId, transcriptRevision: "find-request", occurrences: [], total: 0 }, response: new Response() }));
-		const client = vi.spyOn(clientForSessionHost(), "GET").mockImplementation(get as never);
+		const client = vi.spyOn(apiClient, "GET").mockImplementation(get as never);
 		const handled = vi.fn();
 		function Host({ mount }: { mount: number }) {
 			const [request, setRequest] = useState<ChatFindRequest | undefined>({ id: "search:1", query: "zephyr", messageId: "m-1" });
@@ -4461,7 +4437,7 @@ describe("ChatWorkspace timeline", () => {
 			const get = vi.fn(async (path: string) => ({ data: path.endsWith("find-window")
 				? { ...snapshot, controller: "ready", messages: snapshot.items.filter((item) => item.kind === "message"), activities: snapshot.items.filter((item) => item.kind === "activity") }
 				: { conversationId: snapshot.conversationId, transcriptRevision: "find-regression", occurrences: hits, total: 2 }, response: new Response() }));
-			vi.spyOn(clientForSessionHost(), "GET").mockImplementation(get as never);
+			vi.spyOn(apiClient, "GET").mockImplementation(get as never);
 			const visible = loadHistory ? { ...snapshot, hasMoreBefore: true, oldestSequence: prompts[80]!.sequence, turns: snapshot.turns.slice(80), items: snapshot.items.filter((item) => item.sequence >= prompts[80]!.sequence) } : snapshot;
 			render(<ChatWorkspace snapshot={visible} />);
 			const log = screen.getByRole("log");

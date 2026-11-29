@@ -9,8 +9,9 @@ import type { WorkspaceBranch, WorkspaceBranches, WorkspaceCommitSummary, Worksp
 
 const { getMock, postMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn() }));
 
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: () => ({ GET: getMock, POST: postMock }),
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: getMock, POST: postMock }))()[key as never] }),
 }));
 
 const SESSION = "sess-review";

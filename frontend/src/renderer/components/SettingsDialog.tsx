@@ -36,7 +36,6 @@ import { NAV_ROW_HIGHLIGHT_HOST_CLASS, NavRowHighlight } from "./NavRowHighlight
 import { Button } from "./ui/button";
 import { CloseButton } from "./ui/close-button";
 import { Pressable } from "./ui/pressable";
-import { labelForHost } from "../lib/local-daemon-client";
 import { LOCAL_HOST, refKey } from "../lib/session-keys";
 import { globalSettingsItem, teamsPageFor, type TeamsPage, visibleGlobalSettings } from "./settings/settingsCatalog";
 import { findSettingsTarget, highlightSettingsTarget, SETTINGS_FOCUS_HIGHLIGHT_MS } from "../lib/settings-focus";
@@ -98,11 +97,10 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 	const isBodyReady = bodySettings === displaySettings;
 
 	const globalSections = visibleGlobalSettings({ cloudEnabled, diagnostics, customCoder, selfServeBilling, teams });
-	const remoteHostId = displaySettings?.scope === "project" ? displaySettings.hostId : undefined;
 	// A cloud project lives only in the control plane; the local daemon has no
 	// record of it. Resolve it here so its settings load from the control plane.
 	const explicitCloudOrgId = displaySettings?.scope === "project" ? displaySettings.cloudOrgId : undefined;
-	const localProjectScope = displaySettings?.scope === "project" && !remoteHostId && explicitCloudOrgId === undefined;
+	const localProjectScope = displaySettings?.scope === "project" && explicitCloudOrgId === undefined;
 	// Only a project the local daemon may hold needs the org's list to tell
 	// whether it is a Cloud project; one opened as a Cloud project is read on
 	// its own below.
@@ -153,11 +151,9 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 		projectSections.push({ id: "repositories", label: workspace ? t("settings.cloudProject.workspaceRepositories", { defaultValue: "Workspace repositories" }) : t("settings.project.repositories", { defaultValue: "Repositories" }), icon: FolderGit2 });
 		projectSections.push({ id: "instructions", label: t("settings.project.instructions", { defaultValue: "Instructions" }), icon: ScrollText });
 	}
-	if (!remoteHostId) projectSections.push({ id: "scripts", label: t("settings.project.scripts"), icon: Wrench });
-	if (!remoteHostId) {
-		projectSections.push({ id: "environment", label: t("settings.project.environment"), icon: KeyRound });
-		projectSections.push({ id: "cues", label: t("cues.title"), icon: Play });
-	}
+	projectSections.push({ id: "scripts", label: t("settings.project.scripts"), icon: Wrench });
+	projectSections.push({ id: "environment", label: t("settings.project.environment"), icon: KeyRound });
+	projectSections.push({ id: "cues", label: t("cues.title"), icon: Play });
 	// Sharing the whole project, as a session's Share does: only the project's
 	// own organization shares it, and only once WorkOS enables sharing for it.
 	const canShareProject = isCloudProjectSettings && cloudOrgId === offering.org?.id && offering.features?.includes(SHARE_FEATURE) === true;
@@ -306,8 +302,7 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 	const showSaveStatus = isProjectSettings && activeProjectSection !== "cues" && activeProjectSection !== "sharing" &&
 		(projectSaveState.phase === "failed" ||
 			(projectSaveState.phase === "pending" && !projectSaveState.unsaveable) ||
-			projectSaveState.phase === "saving" ||
-			Boolean(remoteHostId && projectSaveState.replacementError));
+			projectSaveState.phase === "saving");
 
 	return {
 		modal: settingsModal,
@@ -316,13 +311,12 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 		showSaveStatus,
 		projectSaveState,
 		activeProjectSection,
-		remoteHostId,
 		cueBusy,
 		close: closeSettingsDialog,
 		title: activeLabel,
 		isBodyReady,
 		telemetrySurface: (displaySettings?.scope === "project" ? "settings_project" : settingsSurface(activeSection)) as UiSurface,
-		bodyKey: displaySettings?.scope === "project" ? refKey({ host: displaySettings.hostId ?? LOCAL_HOST, id: displaySettings.projectId }) : "global",
+		bodyKey: displaySettings?.scope === "project" ? refKey({ host: LOCAL_HOST, id: displaySettings.projectId }) : "global",
 		body: () => {
 			if (!isBodyReady) return <div aria-hidden="true" className="h-full" data-testid="settings-dialog-body-pending" />;
 			if (cloudProjectsPending) return <p className="text-sm text-settings-muted">{t("settings.project.loading")}</p>;
@@ -334,7 +328,7 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 					</div>
 				);
 			}
-			if (displaySettings?.scope === "project" && !remoteHostId && activeProjectSection === "cues") {
+			if (displaySettings?.scope === "project" && activeProjectSection === "cues") {
 				return <CuesSettings projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} onBusyChange={setCueBusy} />;
 			}
 			if (displaySettings?.scope === "project" && isCloudProjectSettings && cloudOrgId !== undefined && activeProjectSection === "repositories") {
@@ -346,20 +340,20 @@ function useSettingsLayer(settingsModal: SettingsModal | null) {
 			if (displaySettings?.scope === "project" && isCloudProjectSettings && cloudOrgId !== undefined && activeProjectSection === "instructions") {
 				return <CloudProjectInstructionsSettings projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} onSaveState={setProjectSaveState} />;
 			}
-			if (displaySettings?.scope === "project" && !remoteHostId && activeProjectSection === "scripts") {
+			if (displaySettings?.scope === "project" && activeProjectSection === "scripts") {
 				return isCloudProjectSettings && cloudOrgId !== undefined
 					? <CloudProjectScriptsSettings projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} onSaveState={setProjectSaveState} />
 					: <ProjectScriptsSettings projectId={displaySettings.projectId} onSaveState={setProjectSaveState} />;
 			}
-			if (displaySettings?.scope === "project" && !remoteHostId && activeProjectSection === "environment") {
+			if (displaySettings?.scope === "project" && activeProjectSection === "environment") {
 				return isCloudProjectSettings && cloudOrgId !== undefined
 					? <CloudProjectEnvironmentSettings projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} onSaveState={setProjectSaveState} />
 					: <ProjectEnvironmentSettings projectId={displaySettings.projectId} onSaveState={setProjectSaveState} />;
 			}
 			if (displaySettings?.scope === "project") {
-				return <ProjectSettingsForm projectId={displaySettings.projectId} hostId={remoteHostId} cloudOrgId={cloudOrgId} section={activeProjectSection as ProjectFormSection} onSaveState={setProjectSaveState} />;
+				return <ProjectSettingsForm projectId={displaySettings.projectId} cloudOrgId={cloudOrgId} section={activeProjectSection as ProjectFormSection} onSaveState={setProjectSaveState} />;
 			}
-			return <GlobalSettingsForm cloudEnabled={cloudEnabled} customCoder={customCoder} selfServeBilling={selfServeBilling} teams={teams} focusAgentId={focusAgentId} hostId={displaySettings?.scope === "global" ? displaySettings.hostId : undefined} harnessView={harnessView} startLogin={startLogin} showDiagnostics={showDiagnostics} section={activeSection} />;
+			return <GlobalSettingsForm cloudEnabled={cloudEnabled} customCoder={customCoder} selfServeBilling={selfServeBilling} teams={teams} focusAgentId={focusAgentId} harnessView={harnessView} startLogin={startLogin} showDiagnostics={showDiagnostics} section={activeSection} />;
 		},
 	};
 }
@@ -489,7 +483,7 @@ export function SettingsPane() {
 				lead={
 					<PageTopbarTitle as="h1">
 						{layer.title}
-						{layer.remoteHostId && <span className="ml-2 text-xs font-normal text-muted-foreground">· {labelForHost(layer.remoteHostId) ?? layer.remoteHostId}</span>}
+						
 					</PageTopbarTitle>
 				}
 			/>
@@ -525,10 +519,10 @@ export function SettingsSaveStatus({ layer: layerProp }: { layer?: SettingsLayer
 	const pageLayer = useSettingsPage();
 	const layer = layerProp ?? pageLayer;
 	if (!layer?.showSaveStatus) return null;
-	const { projectSaveState, remoteHostId } = layer;
+	const { projectSaveState } = layer;
 	return (
 		<div className="mt-2 border-t border-(--color-border-settings-dialog-header) px-2 py-3 text-xs" role="status" aria-live="polite">
-			{projectSaveState.phase === "failed" || (remoteHostId && projectSaveState.replacementError) ? (
+			{projectSaveState.phase === "failed" ? (
 				<div className="space-y-2 text-error">
 					<p className="flex items-start gap-2" role="alert"><TriangleAlert className="size-4 shrink-0" aria-hidden="true" />{projectSaveState.error ?? projectSaveState.replacementError ?? t("settings.project.saveFailed")}</p>
 					<Button className="text-settings-label" variant="link" onClick={() => {
@@ -650,7 +644,7 @@ function ProjectSettingsModal({ layer, covered }: { layer: SettingsLayerState; c
 						</aside>
 						<div className="flex min-w-0 flex-1 flex-col bg-card">
 							<DialogHeader className={cn(settingsDialogHeaderClass, "flex h-auto shrink-0 flex-row items-center justify-between border-b-0 py-3 pl-(--size-modal-padding) pr-3")}>
-								<Dialog.Title className="settings-dialog-title">{layer.title}{layer.remoteHostId && <span className="ml-2 text-xs font-normal text-muted-foreground">· {labelForHost(layer.remoteHostId) ?? layer.remoteHostId}</span>}</Dialog.Title>
+								<Dialog.Title className="settings-dialog-title">{layer.title}</Dialog.Title>
 								<Dialog.Description className="sr-only">{t("settings.project.dialogDescription")}</Dialog.Description>
 								<CloseButton aria-label={t("settings.close")} disabled={layer.cueBusy} onClick={layer.close} />
 							</DialogHeader>

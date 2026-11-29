@@ -7,8 +7,8 @@ import { hasOptimisticRenames, renamedTitle } from "./optimistic-renames";
 type SessionView = components["schemas"]["ControllersSessionView"];
 
 /** A Cloud session is named on the control plane; others by the daemon of their host. */
-export function sessionRenameKey(session: { id: string; hostId?: string; cloud?: unknown }): string {
-	return session.cloud ? `session:cloud:${session.id}` : `session:${refKey({ host: session.hostId ?? LOCAL_HOST, id: session.id })}`;
+export function sessionRenameKey(session: { id: string; cloud?: unknown }): string {
+	return session.cloud ? `session:cloud:${session.id}` : `session:${refKey({ host: LOCAL_HOST, id: session.id })}`;
 }
 
 /** The session with its confirmed rename; the same object when there is none. */
@@ -40,11 +40,11 @@ export function applyOptimisticSessionTitles<T extends WorkspaceSummary[] | unde
  * Daemon session views from one host with their confirmed renames. An explicit
  * name hides the terminal program's title on the daemon, so it does here too.
  */
-export function applyOptimisticSessionViewTitles<T extends SessionView>(sessions: T[], hostId: string | undefined, readStartedAt?: number): T[] {
+export function applyOptimisticSessionViewTitles<T extends SessionView>(sessions: T[], readStartedAt?: number): T[] {
 	if (!hasOptimisticRenames()) return sessions;
 	let changed = false;
 	const next = sessions.map((session) => {
-		const title = renamedTitle(sessionRenameKey({ id: session.id, hostId }), readStartedAt);
+		const title = renamedTitle(sessionRenameKey({ id: session.id }), readStartedAt);
 		if (title === undefined || (session.displayName === title && !session.terminalTitle)) return session;
 		changed = true;
 		return { ...session, displayName: title, terminalTitle: undefined };

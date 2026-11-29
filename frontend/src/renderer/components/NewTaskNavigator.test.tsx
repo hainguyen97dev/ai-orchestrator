@@ -40,7 +40,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		{ id: "agent-shared", kind: CLOUD_PROJECT_KIND, sessions: [], shared: { source: "link" }, standaloneAgent: true },
 	]),
 	workspaceQueryKey: ["workspaces"],
-	workspaceQueryKeyForHost: () => ["workspaces"],
 }));
 vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => ({ status: cloudLists.session }) }));
 vi.mock("../hooks/useCloudGate", () => ({ useCloudGate: () => ({ cloudEnabled: true, loading: false }) }));
@@ -78,20 +77,20 @@ describe("NewTaskNavigator", () => {
 
 		act(() => useUiStore.getState().requestNewTask("proj-1"));
 		act(() => useUiStore.getState().requestNewTask("proj-1"));
-		act(() => useUiStore.getState().requestNewTask("proj-2", "box-a"));
+		act(() => useUiStore.getState().requestNewTask("proj-2"));
 		act(() => useUiStore.getState().requestNewTask(STANDALONE_WORKSPACE_ID));
 
 		expect(navigateMock.mock.calls.map(([target]) => target)).toEqual([
-			{ to: "/new", search: { project: "proj-1", host: undefined }, replace: false },
-			{ to: "/new", search: { project: "proj-1", host: undefined }, replace: false },
-			{ to: "/new", search: { project: "proj-2", host: "box-a" }, replace: false },
-			{ to: "/new", search: { project: undefined, host: undefined }, replace: false },
+			{ to: "/new", search: { project: "proj-1" }, replace: false },
+			{ to: "/new", search: { project: "proj-1" }, replace: false },
+			{ to: "/new", search: { project: "proj-2" }, replace: false },
+			{ to: "/new", search: { project: undefined }, replace: false },
 		]);
 	});
 
 	it("marks the page only for a report, so the next new chat is a normal one", () => {
 		renderNavigator();
-		act(() => useUiStore.getState().requestNewTask(STANDALONE_WORKSPACE_ID, undefined, { report: true }));
+		act(() => useUiStore.getState().requestNewTask(STANDALONE_WORKSPACE_ID, { report: true }));
 		act(() => useUiStore.getState().requestNewTask(STANDALONE_WORKSPACE_ID));
 		expect(navigateMock.mock.calls.map(([target]) => target.search.report)).toEqual([true, undefined]);
 	});
@@ -100,22 +99,22 @@ describe("NewTaskNavigator", () => {
 		route.onNewChat = true;
 		renderNavigator();
 		act(() => useUiStore.getState().requestNewTask("proj-1"));
-		expect(navigateMock).toHaveBeenCalledWith({ to: "/new", search: { project: "proj-1", host: undefined }, replace: true });
+		expect(navigateMock).toHaveBeenCalledWith({ to: "/new", search: { project: "proj-1" }, replace: true });
 	});
 
 	it("starts another Cloud standalone agent for a new task beside one, never a second session in it", () => {
 		renderNavigator();
 		act(() => useUiStore.getState().requestNewTask("agent-1"));
-		expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ to: "/new", search: { project: CLOUD_STANDALONE_WORKSPACE_ID, host: undefined } }));
+		expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ to: "/new", search: { project: CLOUD_STANDALONE_WORKSPACE_ID } }));
 		expect(dialog.props).toMatchObject({ open: false });
 	});
 
 	it("starts a new task beside a standalone agent shared with the person outside it, and in a shared project as before", () => {
 		renderNavigator();
 		act(() => useUiStore.getState().requestNewTask("agent-shared"));
-		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined, host: undefined } }));
+		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined } }));
 		act(() => useUiStore.getState().requestNewTask("shared-1"));
-		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: "shared-1", host: undefined } }));
+		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: "shared-1" } }));
 	});
 
 	it("waits for the Cloud lists' first read before placing a request, so it never opens a new task in a shared agent", () => {
@@ -129,7 +128,7 @@ describe("NewTaskNavigator", () => {
 		act(() => useUiStore.getState().requestNewTask("agent-shared"));
 		cloudLists.state = "answered";
 		view.rerender();
-		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined, host: undefined } }));
+		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined } }));
 		expect(navigateMock).toHaveBeenCalledTimes(2);
 	});
 
@@ -144,7 +143,7 @@ describe("NewTaskNavigator", () => {
 		cloudLists.state = "answered";
 		view.rerender();
 		expect(navigateMock).toHaveBeenCalledTimes(1);
-		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined, host: undefined } }));
+		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ to: "/new", search: { project: undefined } }));
 	});
 
 	it("places a request at once when Cloud lists will never answer (signed out), or for a local project", () => {
@@ -152,7 +151,7 @@ describe("NewTaskNavigator", () => {
 		cloudLists.session = "unauthenticated";
 		renderNavigator();
 		act(() => useUiStore.getState().requestNewTask("proj-1"));
-		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: { project: "proj-1", host: undefined } }));
+		expect(navigateMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: { project: "proj-1" } }));
 		cleanup();
 
 		cloudLists.session = "authenticated";
@@ -180,7 +179,7 @@ describe("NewTaskNavigator", () => {
 	it("opens the new chat page for cloud projects too", () => {
 		renderNavigator();
 		act(() => useUiStore.getState().requestNewTask("cloud-1"));
-		expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ to: "/new", search: { project: "cloud-1", host: undefined } }));
+		expect(navigateMock).toHaveBeenCalledWith(expect.objectContaining({ to: "/new", search: { project: "cloud-1" } }));
 		expect(dialog.props).toMatchObject({ open: false });
 	});
 

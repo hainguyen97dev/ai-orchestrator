@@ -37,13 +37,12 @@ describe("board badge", () => {
 		expect(screen.queryByRole("button")).toBeNull();
 	});
 
-	it("labels cached data stale and hides unsupported, empty, remote and terminated readings", () => {
+	it("labels cached data stale and hides unsupported, empty and terminated readings", () => {
 		const { rerender, container } = render(<BackgroundTasksBadge session={session} reading={reading} stale />);
 		expect(screen.getByText("1 shell still running · stale")).toBeVisible();
 		for (const [next, data] of [
 			[session, readingOf(reading.tasks, "unavailable")],
 			[session, readingOf([])],
-			[{ ...session, hostId: "another-host" }, reading],
 			[{ ...session, isTerminated: true }, reading],
 		] as const) {
 			rerender(<BackgroundTasksBadge session={next} reading={data} />);
@@ -146,12 +145,9 @@ describe("composer tab", () => {
 		expect(container).toBeEmptyDOMElement();
 	});
 
-	it("renders nothing for unsupported readings or sessions", () => {
+	it("renders nothing for unsupported readings", () => {
 		queryMock.mockReturnValue({ data: readingOf(reading.tasks, "unavailable") });
-		const { container, rerender } = render(<SessionBackgroundTasks session={session} />);
-		expect(container).toBeEmptyDOMElement();
-		queryMock.mockReturnValue({ data: reading });
-		rerender(<SessionBackgroundTasks session={{ ...session, hostId: "another-host" }} />);
+		const { container } = render(<SessionBackgroundTasks session={session} />);
 		expect(container).toBeEmptyDOMElement();
 	});
 

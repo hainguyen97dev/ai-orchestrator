@@ -75,7 +75,7 @@ export function useProjectAvatars(workspaces: readonly WorkspaceSummary[]): Map<
 	const [cache, setCache] = useState(readCache);
 	const [knownUrls] = useState(() => readStrings(urlsKey));
 	const projects = useMemo(
-		() => workspaces.filter((workspace) => !workspace.hostId && workspace.kind !== CLOUD_PROJECT_KIND && workspace.kind !== STANDALONE_PROJECT_KIND),
+		() => workspaces.filter((workspace) => workspace.kind !== CLOUD_PROJECT_KIND && workspace.kind !== STANDALONE_PROJECT_KIND),
 		[workspaces],
 	);
 	const details = useQueries({

@@ -17,7 +17,7 @@ import {
 	type WorkspaceSession,
 	type WorkspaceSummary,
 } from "../types/workspace";
-import { useWorkspaceScope, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { useWorkspaceScope, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
 import {
 	clearTerminateSessionState,
@@ -44,7 +44,7 @@ import { SessionOwnerTag } from "./SessionOwnerTag";
 // SessionTabsTopbar (PageTopbar.tsx); this renders only the actions, so it has
 // no frame of its own. Orchestrators open the Kanban board and workers open
 // their orchestrator.
-type SessionTopbarRoute = { hostId?: string; projectId?: string; sessionId?: string };
+type SessionTopbarRoute = { projectId?: string; sessionId?: string };
 type SessionTopbarActionsProps = {
 	sessionAction?: ReactNode;
 	compactActions?: boolean;
@@ -66,9 +66,8 @@ export function SessionTopbarActions({
 	const navigate = useNavigate();
 	const routeParams = useParams({ strict: false }) as SessionTopbarRoute;
 	const params = route ?? routeParams;
-	const hostId = params.hostId;
 	const currentSessionId = startingOrchestrator ? undefined : params.sessionId;
-	const workspaceQuery = useWorkspaceScope(params.projectId, params.sessionId, hostId);
+	const workspaceQuery = useWorkspaceScope(params.projectId, params.sessionId);
 	const workspaceScope = workspaceQuery.data;
 	const session = startingOrchestrator ? undefined : workspaceScope?.session;
 	const isOrchestrator = startingOrchestrator || (session ? isOrchestratorSession(session) : false);
@@ -76,7 +75,7 @@ export function SessionTopbarActions({
 	// /sessions/$sessionId route still resolves its project.
 	const projectId = session?.workspaceId ?? params.projectId;
 	const project = workspaceScope?.project;
-	const supportsLocalCues = Boolean(!hostId && project && toProjectKind(project.kind));
+	const supportsLocalCues = Boolean(project && toProjectKind(project.kind));
 	const orchestrator = workspaceScope?.orchestrator;
 	// A scratchpad session, local or a Cloud standalone agent, has no orchestrator or board.
 	const supportsProjectActions = !isScratchpadWorkspace(project) && projectId !== STANDALONE_WORKSPACE_ID;
@@ -86,12 +85,10 @@ export function SessionTopbarActions({
 		orchestrator: supportsProjectActions ? orchestrator : undefined,
 		source: "topbar",
 		sessionId: currentSessionId,
-		hostId,
 	});
 	const { isSpawning, isProjectRestarting, isProvisioning, openNewTask, openOrchestrator } = projectActions;
 	const orchestratorReply = useOrchestratorReplyState({
 		projectId: supportsProjectActions ? projectId : undefined,
-		hostId,
 		orchestrator: supportsProjectActions ? orchestrator : undefined,
 		viewing: isOrchestrator,
 	});
@@ -111,7 +108,7 @@ export function SessionTopbarActions({
 	const view = isOrchestrator ? "orchestrator" : "worker";
 	const openBoard = () => {
 		captureTopbarAction("open_board", view);
-		void navigate(projectId ? projectNavigateTarget(projectId, hostId) : { to: "/" });
+		void navigate(projectId ? projectNavigateTarget(projectId) : { to: "/" });
 	};
 	const archiveTarget = !isOrchestrator && session && canArchiveWorkerSession(session) ? session : undefined;
 
@@ -126,7 +123,7 @@ export function SessionTopbarActions({
 			data-testid="workspace-topbar-actions"
 		>
 			{session ? <SessionOwnerTag session={session} /> : null}
-			{isOrchestrator ? <ProjectTerminationFeedback projectId={projectId} hostId={hostId} /> : null}
+			{isOrchestrator ? <ProjectTerminationFeedback projectId={projectId} /> : null}
 			{/* A worker's way back to its orchestrator leads the row. */}
 			{!isOrchestrator && supportsProjectActions ? (
 				<Tooltip>
@@ -161,7 +158,7 @@ export function SessionTopbarActions({
 			    cluster keeps its width and nothing slides when the session lands.
 			    Each placeholder follows its real control's rule below: no editor on
 			    a remote host or cloud project, no cues on a remote host. */}
-			{startingOrchestrator && !hostId ? (
+			{startingOrchestrator ? (
 				<>
 					{project?.kind !== CLOUD_PROJECT_KIND ? <div aria-hidden="true" className={`${GHOST_PILL_CLASS} inline-flex items-center gap-0 rounded-md before:hidden`} style={noDragStyle}>
 						<Button type="button" size="icon-sm" variant="quiet" className="before:hidden" aria-label={t("editor.chooseEditor")} disabled tabIndex={-1}>
@@ -182,7 +179,7 @@ export function SessionTopbarActions({
 			    local daemon has never heard of them, so querying it just surfaces
 			    its 404 as a confusing "Unknown session" error (see workspace.ts's
 			    `kind` doc). */}
-			{session && !hostId && project?.kind !== CLOUD_PROJECT_KIND ? (
+			{session && project?.kind !== CLOUD_PROJECT_KIND ? (
 				// Keyed per session so a stale launch error does not carry over
 				// when switching sessions.
 				<TopbarOpenEditorButton
@@ -205,7 +202,7 @@ export function SessionTopbarActions({
 				/>
 			) : null}
 			{/* Cues run from the topbar into the selected session. */}
-			{session && (supportsLocalCues || (!hostId && session.cloud)) ? (
+			{session && (supportsLocalCues || (session.cloud)) ? (
 				<span className="inline-flex" style={noDragStyle}>
 					<CueRunMenu
 						projectId={session.workspaceId}
@@ -222,18 +219,18 @@ export function SessionTopbarActions({
 					session={archiveTarget}
 					orchestratorId={orchestrator?.id}
 					onKilled={(workspaceId) => {
-						const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
+						const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? [];
 						const fullWorkspace = workspaces.find((w: WorkspaceSummary) => w.id === workspaceId);
 						const nextRoute = resolveNextNavigationAfterSessionKill(fullWorkspace, archiveTarget.id);
 						if (nextRoute.target === "session") {
-							void navigate(sessionNavigateTarget(workspaceId, nextRoute.sessionId, hostId));
+							void navigate(sessionNavigateTarget(workspaceId, nextRoute.sessionId));
 							return;
 						}
 						if (workspaceId === STANDALONE_WORKSPACE_ID || (workspaceId === project?.id && isScratchpadWorkspace(project))) {
 							void navigate({ to: "/" });
 							return;
 						}
-						void navigate(projectNavigateTarget(workspaceId, hostId));
+						void navigate(projectNavigateTarget(workspaceId));
 					}}
 				/>
 			) : null}
@@ -304,7 +301,7 @@ export function SessionArchiveShortcut({
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const kill = useTerminateSession();
-	const { error, isPending } = useTerminateSessionState(session.id, session.hostId);
+	const { error, isPending } = useTerminateSessionState(session.id);
 
 	const confirmKill = ({ deleteArtifacts }: SessionArchiveChoice) => {
 		setConfirmOpen(false);
@@ -313,7 +310,7 @@ export function SessionArchiveShortcut({
 	};
 	useSessionShortcut("archive-session", () => {
 		if (isPending) return;
-		clearTerminateSessionState(queryClient, session.id, session.hostId);
+		clearTerminateSessionState(queryClient, session.id);
 		setConfirmOpen(true);
 	});
 	useSessionMenuAvailable("archive-session", !isPending);
@@ -326,9 +323,9 @@ export function SessionArchiveShortcut({
 	);
 }
 
-export function ProjectTerminationFeedback({ projectId, hostId }: { projectId: string | undefined; hostId?: string }) {
+export function ProjectTerminationFeedback({ projectId }: { projectId: string | undefined; }) {
 	const { t } = useTranslation();
-	const states = useProjectTerminateSessionStates(projectId, hostId);
+	const states = useProjectTerminateSessionStates(projectId);
 	if (states.length === 0) return null;
 
 	return (

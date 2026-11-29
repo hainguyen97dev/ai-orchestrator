@@ -1,3 +1,4 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
@@ -16,7 +17,6 @@ import {
 	Pencil,
 } from "@/components/app-icons";
 import { sessionWorkspaceFilesQueryOptions, type WorkspaceFileSummary } from "../hooks/useSessionWorkspaceFiles";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { BranchNamingLabel } from "./BranchNamingLabel";
@@ -59,7 +59,6 @@ type GitActionPlan = { primary: SessionGitActionKind; menu: SessionGitActionKind
  */
 
 export function ClassicSessionBranchSummary({
-	hostId,
 	merged = false,
 	onOpenFiles,
 	openPRNumber,
@@ -67,7 +66,6 @@ export function ClassicSessionBranchSummary({
 	session,
 	title,
 }: {
-	hostId?: string;
 	merged?: boolean;
 	onOpenFiles: () => void;
 	/** The open or draft PR that new commits would update. */
@@ -77,7 +75,7 @@ export function ClassicSessionBranchSummary({
 	title: string;
 }) {
 	const { t } = useTranslation();
-	const key = sessionUiKey(session.id, hostId);
+	const key = sessionUiKey(session.id);
 	const pending = useSessionGitActionStore((state) => state.pending[key]);
 	const startPending = useSessionGitActionStore((state) => state.start);
 	const updatePending = useSessionGitActionStore((state) => state.update);
@@ -87,7 +85,7 @@ export function ClassicSessionBranchSummary({
 	// no branch until it is opened.
 	const showGit = !session.cloud && session.kind !== "orchestrator" && !session.needsResume;
 	// No worktree yet means a guaranteed 404; read it once the start publishes one.
-	const manifest = useQuery({ ...sessionWorkspaceFilesQueryOptions(session.id, undefined, hostId), enabled: showGit && sessionWorkspaceReady(session) });
+	const manifest = useQuery({ ...sessionWorkspaceFilesQueryOptions(session.id, undefined), enabled: showGit && sessionWorkspaceReady(session) });
 
 	const sections = manifest.data?.sections;
 	const facts: GitFacts = {
@@ -103,7 +101,7 @@ export function ClassicSessionBranchSummary({
 	const send = useMutation({
 		mutationFn: async (kind: SessionGitActionKind) => {
 			if (usePreviewData) return;
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/send", {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 				params: { path: { sessionId: session.id } },
 				body: { message: gitActionMessage(kind, facts.base, openPRNumber) },
 			});

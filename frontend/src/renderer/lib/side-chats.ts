@@ -7,11 +7,10 @@ import type { WorkspaceSession } from "../types/workspace";
  * supports. This keeps existing sides accessible; creation and AO slash
  * commands also require the live resume capability.
  */
-export function useSideChatsAvailable(session: WorkspaceSession | undefined, hostId?: string): boolean {
+export function useSideChatsAvailable(session: WorkspaceSession | undefined): boolean {
 	// Keep existing side chats accessible while the parent controller hibernates.
 	return Boolean(
 		session &&
-			!hostId &&
 			session.mode === "chat" &&
 			!session.cloud &&
 			!session.isTerminated,

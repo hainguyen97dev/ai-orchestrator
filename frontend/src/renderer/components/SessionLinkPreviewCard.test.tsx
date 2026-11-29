@@ -75,14 +75,14 @@ describe("SessionLinkPreviewCard", () => {
 		mocks.source.mockReturnValue(source());
 	});
 
-	it("resolves the card from the chat source host", () => {
-		const remote = session({ title: "Remote worker" });
-		mocks.source.mockReturnValue(source({ workspaces: [workspace(remote)] }));
+	it("resolves the card from the chat source", () => {
+		const worker = session({ title: "Source worker" });
+		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
 
-		render(<SessionLinkPreviewCard href="ao://sessions/project-a/worker-367" sourceHostId="box-a" />);
+		render(<SessionLinkPreviewCard href="ao://sessions/project-a/worker-367" />);
 
-		expect(mocks.source).toHaveBeenCalledWith("box-a", undefined);
-		expect(screen.getByText("Remote worker")).toBeInTheDocument();
+		expect(mocks.source).toHaveBeenCalledWith(undefined);
+		expect(screen.getByText("Source worker")).toBeInTheDocument();
 	});
 
 	it("keeps stale session data visible when the source refresh fails", () => {
@@ -234,9 +234,9 @@ describe("ArtifactLinkPreviewCard", () => {
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(worker)] }));
 		mocks.artifactFile.mockResolvedValue({ binary: false, content: "# Plan\nShip artifact links." });
 
-		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/plans/plan.md" sourceHostId="box-a" />);
+		renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/plans/plan.md" />);
 
-		expect(mocks.source).toHaveBeenCalledWith("box-a", undefined);
+		expect(mocks.source).toHaveBeenCalledWith(undefined);
 		expect(screen.getByText("plan.md")).toBeInTheDocument();
 		expect(screen.getByText("Implement worker link previews")).toHaveTextContent("Implement worker link previews · worker-367");
 		expect(await screen.findByText(/Ship artifact links\./)).toBeInTheDocument();
@@ -298,15 +298,14 @@ describe("ArtifactLinkPreviewCard", () => {
 	});
 
 	it.each([
-		["a URL outside the inline artifact origin", "http://127.0.0.1:8080/chart.html", undefined],
-		["the app's own origin", "http://localhost:5173/chart.html", undefined],
-		["a remote host's proxy URL", "http://ao-inline-artifact.abc123.localhost:8080/chart.html", "box-a"],
-	])("never frames %s", async (_name, inlineUrl, hostId) => {
+		["a URL outside the inline artifact origin", "http://127.0.0.1:8080/chart.html"],
+		["the app's own origin", "http://localhost:5173/chart.html"],
+	])("never frames %s", async (_name, inlineUrl) => {
 		const page = artifact({ kind: "html", name: "chart.html", path: "chart.html", inlineUrl });
 		mocks.source.mockReturnValue(source({ workspaces: [workspace(session({ artifactFiles: [page] }))] }));
 		mocks.artifactFile.mockResolvedValue({ binary: false, content: "<html><body><p>Fallback text</p></body></html>" });
 
-		const { container } = renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/chart.html" sourceHostId={hostId} />);
+		const { container } = renderWithQuery(<ArtifactLinkPreviewCard href="ao://sessions/project-a/worker-367/artifacts/chart.html" />);
 
 		expect(await screen.findByText("Fallback text")).toBeInTheDocument();
 		expect(container.querySelector("iframe")).toBeNull();

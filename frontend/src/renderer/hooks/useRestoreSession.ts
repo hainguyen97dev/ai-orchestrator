@@ -2,13 +2,12 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiErrorMessage } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import { aoBridge } from "../lib/bridge";
 import { CloudCpError, type CloudCpSession } from "../lib/cloud-cp";
 import { restoreCloudSession } from "../lib/cloud-lifecycle";
 import { createRendererCloudCpClient } from "./useCloudCp";
 import { settingsQueryKey, type Settings } from "./useSettings";
-import { cloudSessionsQueryKey, workspaceQueryKey, workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
 import { useTerminalResetStore } from "../stores/terminal-reset-store";
 import { useContentExpiredSessionsStore } from "../stores/content-expired-sessions-store";
 import type { WorkspaceSummary } from "../types/workspace";
@@ -47,17 +46,17 @@ function findCloudSession(
 	return undefined;
 }
 
-export function useRestoreSession(): (sessionId: string, hostId?: string) => Promise<RestoreSessionResult> {
+export function useRestoreSession(): (sessionId: string) => Promise<RestoreSessionResult> {
 	const queryClient = useQueryClient();
 	const { t } = useTranslation();
 
 	return useCallback(
-		async (sessionId: string, hostId?: string) => {
-			const cloudSession = hostId ? undefined : findCloudSession(queryClient, sessionId);
-			const role = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId))
+		async (sessionId: string) => {
+			const cloudSession = findCloudSession(queryClient, sessionId);
+			const role = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey)
 				?.flatMap((workspace) => workspace.sessions)
 				.find((session) => session.id === sessionId)?.kind;
-			recordDirectWorkerInteraction(sessionId, "lifecycle", role ?? cloudSession?.kind, hostId);
+			recordDirectWorkerInteraction(sessionId, "lifecycle", role ?? cloudSession?.kind);
 			// Cloud sessions re-provision through the control plane, not the local
 			// daemon: restore keeps the conversation and work intact server-side.
 			if (cloudSession !== undefined) {
@@ -98,7 +97,7 @@ export function useRestoreSession(): (sessionId: string, hostId?: string) => Pro
 			}
 
 			try {
-				const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).POST("/api/v1/sessions/{sessionId}/restore", {
+				const { data, error } = await (apiClient).POST("/api/v1/sessions/{sessionId}/restore", {
 					params: { path: { sessionId } },
 				});
 				if (error) {
@@ -109,11 +108,11 @@ export function useRestoreSession(): (sessionId: string, hostId?: string) => Pro
 					}
 					return { status: "error", message, code };
 				}
-				await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
+				await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 				if (data?.restoreMode === "saved_prompt") {
 					void aoBridge.notifications
 						.show({
-							id: `restore-fallback:${hostId ?? "local"}:${sessionId}:${Date.now()}`,
+							id: `restore-fallback:local:${sessionId}:${Date.now()}`,
 							title: "Started from saved prompt",
 							body: "Orchestrator could not resume the native agent session, so it started a new conversation from the saved prompt.",
 						})

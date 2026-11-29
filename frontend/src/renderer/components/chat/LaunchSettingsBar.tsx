@@ -12,7 +12,6 @@ export type LaunchSettings = {
 	harness: string;
 	/** Where the agent's model list is read, for the picker the session's bar uses. */
 	projectId: string;
-	hostId?: string;
 	models: ChatModel[];
 	settings: TurnSettings;
 	configOptions?: ChatConfigOption[];
@@ -22,40 +21,40 @@ export type LaunchSettings = {
 	approvalModes?: ApprovalMode[];
 };
 
-const launchSettingsKey = (sessionId: string, hostId?: string) => ["session-launch-settings", sessionUiKey(sessionId, hostId)] as const;
+const launchSettingsKey = (sessionId: string) => ["session-launch-settings", sessionUiKey(sessionId)] as const;
 
 // Nothing observes these entries, so the default five minutes could drop them
 // mid-way through a long setup; two hours covers a slow start without keeping a
 // hand-off that nothing ever opened for the life of the app.
 const keep = (queryClient: QueryClient, key: readonly string[]) => queryClient.setQueryDefaults(key, { gcTime: 2 * 60 * 60 * 1000 });
 
-export function rememberLaunchSettings(queryClient: QueryClient, sessionId: string, hostId: string | undefined, settings: LaunchSettings): void {
+export function rememberLaunchSettings(queryClient: QueryClient, sessionId: string, settings: LaunchSettings): void {
 	keep(queryClient, ["session-launch-settings"]);
-	queryClient.setQueryData(launchSettingsKey(sessionId, hostId), settings);
+	queryClient.setQueryData(launchSettingsKey(sessionId), settings);
 }
 
-export function forgetLaunchSettings(queryClient: QueryClient, sessionId: string, hostId?: string): void {
-	queryClient.removeQueries({ queryKey: launchSettingsKey(sessionId, hostId), exact: true });
+export function forgetLaunchSettings(queryClient: QueryClient, sessionId: string): void {
+	queryClient.removeQueries({ queryKey: launchSettingsKey(sessionId), exact: true });
 }
 
-const openingStartKey = (sessionId: string, hostId?: string) => ["session-opening-started", sessionUiKey(sessionId, hostId)] as const;
+const openingStartKey = (sessionId: string) => ["session-opening-started", sessionUiKey(sessionId)] as const;
 
 /** When the brief that created this session was sent from the new chat page. */
-export function rememberOpeningStart(queryClient: QueryClient, sessionId: string, hostId: string | undefined, startedAt: string): void {
+export function rememberOpeningStart(queryClient: QueryClient, sessionId: string, startedAt: string): void {
 	keep(queryClient, ["session-opening-started"]);
-	queryClient.setQueryData(openingStartKey(sessionId, hostId), startedAt);
+	queryClient.setQueryData(openingStartKey(sessionId), startedAt);
 }
 
-export function forgetOpeningStart(queryClient: QueryClient, sessionId: string, hostId?: string): void {
-	queryClient.removeQueries({ queryKey: openingStartKey(sessionId, hostId), exact: true });
+export function forgetOpeningStart(queryClient: QueryClient, sessionId: string): void {
+	queryClient.removeQueries({ queryKey: openingStartKey(sessionId), exact: true });
 }
 
-export function openingStartFor(queryClient: QueryClient, sessionId: string, hostId?: string): string | undefined {
-	return queryClient.getQueryData<string>(openingStartKey(sessionId, hostId));
+export function openingStartFor(queryClient: QueryClient, sessionId: string): string | undefined {
+	return queryClient.getQueryData<string>(openingStartKey(sessionId));
 }
 
-export function launchSettingsFor(queryClient: QueryClient, sessionId: string, hostId?: string): LaunchSettings | undefined {
-	return queryClient.getQueryData<LaunchSettings>(launchSettingsKey(sessionId, hostId));
+export function launchSettingsFor(queryClient: QueryClient, sessionId: string): LaunchSettings | undefined {
+	return queryClient.getQueryData<LaunchSettings>(launchSettingsKey(sessionId));
 }
 
 const ignoreChange = () => undefined;
@@ -63,7 +62,7 @@ const ignorePending = () => undefined;
 
 // The new chat page's settings bar, held still while the task starts. The
 // session's own bar replaces it, in the same place, once its agent is ready.
-export function LaunchSettingsBar({ harness, projectId, hostId, models, settings, configOptions, showApprovalMode, unsetModelLabel, approvalModes }: LaunchSettings) {
+export function LaunchSettingsBar({ harness, projectId, models, settings, configOptions, showApprovalMode, unsetModelLabel, approvalModes }: LaunchSettings) {
 	const providerMode = Boolean(configOptions?.length);
 	return (
 		<div className="contents [&_button:disabled]:cursor-default [&_button:disabled]:opacity-100">
@@ -77,7 +76,7 @@ export function LaunchSettingsBar({ harness, projectId, hostId, models, settings
 				showApprovalMode={showApprovalMode}
 				unsetModelLabel={unsetModelLabel}
 				approvalModes={approvalModes}
-				agentSwitch={{ projectId, hostId, disabled: true, onPendingChange: ignorePending }}
+				agentSwitch={{ projectId, disabled: true, onPendingChange: ignorePending }}
 				disabled
 			/>
 		</div>

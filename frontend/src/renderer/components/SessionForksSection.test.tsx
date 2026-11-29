@@ -7,9 +7,9 @@ import { SessionForksSection } from "./SessionForksSection";
 
 const { getMock, navigateMock } = vi.hoisted(() => ({ getMock: vi.fn(), navigateMock: vi.fn() }));
 
-vi.mock("../lib/local-daemon-client", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../lib/local-daemon-client")>()),
-	clientForSessionHost: () => ({ GET: getMock }),
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: getMock }))()[key as never] }),
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),

@@ -342,10 +342,10 @@ export function recordSessionSurface(surface: SessionSurface): void {
 	else if (surface) pendingSurface = surface;
 }
 
-export function recordManualWorkerOpen(sessionId: string, hostId?: string): void {
-	runtime?.markManualWorkerOpen(sessionUiKey(sessionId, hostId));
+export function recordManualWorkerOpen(sessionId: string): void {
+	runtime?.markManualWorkerOpen(sessionUiKey(sessionId));
 }
 
-export function recordDirectWorkerInteraction(sessionId: string, kind: Interaction, role?: "orchestrator" | "worker", hostId?: string): void {
-	runtime?.recordInteraction(sessionUiKey(sessionId, hostId), kind, role);
+export function recordDirectWorkerInteraction(sessionId: string, kind: Interaction, role?: "orchestrator" | "worker"): void {
+	runtime?.recordInteraction(sessionUiKey(sessionId), kind, role);
 }

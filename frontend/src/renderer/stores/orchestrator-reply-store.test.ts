@@ -92,7 +92,7 @@ describe("useOrchestratorReplyState", () => {
 		fetchRecentConversation.mockResolvedValue(workerTurn("Noted."));
 		const hook = afterYourReply();
 		hook.rerender({ orchestrator: orchestrator("idle", "2026-11-08T10:05:30Z"), viewing: false, projectId: "project-a" });
-		await waitFor(() => expect(fetchRecentConversation).toHaveBeenCalledWith("orch-1", undefined));
+		await waitFor(() => expect(fetchRecentConversation).toHaveBeenCalledWith("orch-1"));
 		await act(async () => {});
 		expect(hook.result.current).toBeNull();
 	});
@@ -113,7 +113,7 @@ describe("useOrchestratorReplyState", () => {
 		});
 		const hook = afterYourReply();
 		hook.rerender({ orchestrator: orchestrator("idle", "2026-11-08T10:05:30Z"), viewing: false, projectId: "project-a" });
-		await waitFor(() => expect(fetchRecentConversation).toHaveBeenCalledWith("orch-1", undefined));
+		await waitFor(() => expect(fetchRecentConversation).toHaveBeenCalledWith("orch-1"));
 		await act(async () => {});
 		expect(hook.result.current).toBeNull();
 	});

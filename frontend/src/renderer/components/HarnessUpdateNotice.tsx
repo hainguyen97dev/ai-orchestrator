@@ -37,9 +37,9 @@ export function HarnessUpdateNotice({ enabled }: { enabled: boolean }) {
 	const readiness = useAgentReadinessQuery(enabled);
 	const readinessComplete = useEnsureAgentReadiness({ enabled, retryOnError: true });
 	const installed = useMemo(() => installedAgentIds(readiness.data), [readiness.data]);
-	const advisories = useHarnessUpdates(installed, undefined, readinessComplete && !readiness.isError);
+	const advisories = useHarnessUpdates(installed, readinessComplete && !readiness.isError);
 	const installers = useQuery({ ...installersQueryOptions(), enabled });
-	const authPlans = useAgentAuthPlans(undefined, enabled);
+	const authPlans = useAgentAuthPlans(enabled);
 	const jobs = useQuery({ ...installJobsQueryOptions(), enabled });
 	const startHarnessUpdate = useStartHarnessUpdate();
 	const observedJobs = useRef(new Set<string>());

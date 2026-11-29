@@ -17,6 +17,6 @@ export function isArtifactPreviewUrl(url: string | undefined): boolean {
 }
 
 /** Local artifact output remains available after its session is terminated. */
-export function sessionBrowserUnavailable(session: WorkspaceSession | undefined, hostId = session?.hostId): boolean {
-	return Boolean(session && !sessionIsActive(session) && !(isArtifactPreviewUrl(session.previewUrl) && !hostId));
+export function sessionBrowserUnavailable(session: WorkspaceSession | undefined): boolean {
+	return Boolean(session && !sessionIsActive(session) && !(isArtifactPreviewUrl(session.previewUrl)));
 }

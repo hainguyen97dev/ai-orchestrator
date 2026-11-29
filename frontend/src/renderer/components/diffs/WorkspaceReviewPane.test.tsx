@@ -26,10 +26,6 @@ vi.mock("../../lib/api-client", () => ({
 	getApiBaseUrl: () => "",
 }));
 
-vi.mock("../../lib/local-daemon-client", async (importOriginal) => ({
-	...await importOriginal<typeof import("../../lib/local-daemon-client")>(),
-	clientForSessionHost: () => ({ GET: getMock, POST: postMock }),
-}));
 
 // Minimal patch-only "change" metadata. A patch containing "ends-at-eof" gets a
 // last hunk that ends on a change (the file provably ends there); any other
@@ -593,25 +589,6 @@ describe("WorkspaceReviewPane", () => {
 		await waitFor(() => expect(getMock).toHaveBeenCalledTimes(4));
 		expect(getMock.mock.calls.slice(2).every((call) => call[1].params.query.path === "src/App.tsx")).toBe(true);
 		view.unmount();
-	});
-
-	it("does not let a stalled host block the same session on another host", async () => {
-		postMock.mockResolvedValue({ data: { sessionId: "sess-1", workspaceVersion: "workspace-1", groups: [
-			{ repository: "", patch: "README.md ends-at-eof", includedPaths: ["README.md"], deferred: [] },
-		] } });
-		const signals: AbortSignal[] = [];
-		getMock.mockImplementation((_url: string, init: { signal: AbortSignal }) => {
-			signals.push(init.signal);
-			return new Promise(() => {});
-		});
-		const data = workspace([{ path: "README.md", status: "modified", additions: 1, deletions: 0, size: 20, binary: false }]);
-		const first = renderWithQuery(<WorkspaceReviewPane annotation={annotation()} target={reviewTarget(data)} filter="" hostId="host-a" onBrowseAll={vi.fn()} sessionId="sess-1" split={false} />);
-		await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
-		const second = renderWithQuery(<WorkspaceReviewPane annotation={annotation()} target={reviewTarget(data)} filter="" hostId="host-b" onBrowseAll={vi.fn()} sessionId="sess-1" split={false} />);
-		await waitFor(() => expect(getMock).toHaveBeenCalledTimes(4));
-		first.unmount();
-		second.unmount();
-		await waitFor(() => expect(signals.every((signal) => signal.aborted)).toBe(true));
 	});
 
 	it("aborts a stalled context pair at its deadline and starts the next file", async () => {

@@ -5,8 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { postMock } = vi.hoisted(() => ({ postMock: vi.fn() }));
 
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: () => ({ GET: vi.fn(async () => ({ data: { shellTerminals: [] } })), POST: postMock }),
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: vi.fn(async () => ({ data: { shellTerminals: [] } })), POST: postMock }))()[key as never] }),
 }));
 vi.mock("../stores/terminal-shell-store", () => ({
 	terminalShellRequestValue: () => "auto",

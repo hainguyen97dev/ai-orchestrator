@@ -44,8 +44,8 @@ vi.mock("../hooks/useChatPermissionModes", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../hooks/useChatPermissionModes")>();
 	return {
 		...actual,
-		useChatPermissionModesQuery: (host: string | undefined, harness: string | undefined) => h.realPermissionDiscovery
-			? actual.useChatPermissionModesQuery(host, harness)
+		useChatPermissionModesQuery: (harness: string | undefined) => h.realPermissionDiscovery
+			? actual.useChatPermissionModesQuery(harness)
 			: { data: harness ? new Map([[harness, harness === "kimi" ? ["default"] : ["default", "accept-edits", "auto", "bypass-permissions"]]]) : undefined, isPending: false },
 	};
 });
@@ -100,12 +100,6 @@ vi.mock("../lib/api-client", () => ({
 	apiErrorMessage: (error: { message?: string }, fallback = "err") => error?.message ?? fallback,
 }));
 
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: (host?: string) => ({ GET: host ? h.remoteGet : h.get }),
-	clientForHost: () => ({ GET: h.remoteGet, POST: h.remotePost, DELETE: h.remoteDelete }),
-	connectedHosts: () => h.connectedHostIds,
-	subscribeConnectedHosts: () => () => undefined,
-}));
 
 vi.mock("../lib/telemetry", () => ({ captureRendererEvent: h.capture }));
 
@@ -404,27 +398,6 @@ describe("TaskComposer", () => {
 		await waitForTaskReady();
 		fireEvent.click(startTask());
 		expect(await screen.findByText("Choose a base branch in project settings, then start again.")).toBeInTheDocument();
-	});
-
-	it("does not start a remote task with the project's uninstalled default agent", async () => {
-		h.agentCatalog = { agents: [
-			agentReadiness("claude-code", "Claude Code", { installation: "not_installed" }),
-			agentReadiness("opencode", "OpenCode", { authentication: "unknown" }),
-		] };
-		h.remoteGet.mockImplementation(async (path: string) => path === "/api/v1/settings"
-			? { data: { defaultSessionMode: "chat", chatHarnesses: ["opencode"] } }
-			: { data: { status: "ok", project: { id: "project-a", config: { worker: { agent: "claude-code" } } } } });
-		h.remotePost.mockImplementation(async (path: string) => path === "/api/v1/agents/readiness/ensure"
-			? { data: { agents: [
-				agentReadiness("claude-code", "Claude Code", { installation: "not_installed" }),
-				agentReadiness("opencode", "OpenCode", { authentication: "unknown" }),
-			] } }
-			: { data: {} });
-		render(<Wrap><TaskComposer hostId="box-a" projectId="project-a" onCreated={vi.fn()} /></Wrap>);
-		await waitFor(() => expect(screen.getByTestId("agent-field")).toHaveAttribute("data-value", "claude-code"));
-		await waitFor(() => expect(screen.getByTestId("agent-field")).toBeEnabled());
-		expect(startTask()).toBeDisabled();
-		expect(screen.queryByText("No agent is ready on this host. Configure one there first.")).not.toBeInTheDocument();
 	});
 
 	it("reuses a task request id after an uncertain response and changes it with the draft", async () => {
@@ -1006,7 +979,7 @@ describe("TaskComposer", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Start task" }));
 
 		await waitFor(() => expect(onCreated).toHaveBeenCalledWith("worker-1"));
-		expect(h.ensureTargetedReadiness).toHaveBeenCalledWith(["claude-code"], "launch", undefined);
+		expect(h.ensureTargetedReadiness).toHaveBeenCalledWith(["claude-code"], "launch");
 	});
 
 	it("keeps submission enabled for a gateway-backed Claude project when cached global readiness is unauthorized", async () => {
@@ -1043,7 +1016,7 @@ describe("TaskComposer", () => {
 		expect(submit).toBeEnabled();
 		fireEvent.click(submit);
 
-		await waitFor(() => expect(h.ensureTargetedReadiness).toHaveBeenCalledWith(["claude-code"], "launch", undefined));
+		await waitFor(() => expect(h.ensureTargetedReadiness).toHaveBeenCalledWith(["claude-code"], "launch"));
 		await waitFor(() => expect(h.post).toHaveBeenCalled());
 	});
 
@@ -1114,7 +1087,7 @@ describe("TaskComposer", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Start task" }));
 
 		await waitFor(() => expect(h.ensureTargetedReadiness).toHaveBeenCalledTimes(2));
-		expect(h.ensureTargetedReadiness).toHaveBeenLastCalledWith(["codex"], "launch", undefined);
+		expect(h.ensureTargetedReadiness).toHaveBeenLastCalledWith(["codex"], "launch");
 		const expectedError = errorCode === "AGENT_BINARY_NOT_FOUND"
 			? "This agent is not installed. Open Agents settings to install it, then try again."
 			: "Codex is not ready";

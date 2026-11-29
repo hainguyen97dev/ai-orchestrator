@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudCpClient } from "../lib/cloud-cp";
 import type { WorkspaceSummary } from "../types/workspace";
 
-const { deleteMock, remoteDeleteMock, navigateMock } = vi.hoisted(() => ({
+const { deleteMock, navigateMock } = vi.hoisted(() => ({
 	deleteMock: vi.fn(),
-	remoteDeleteMock: vi.fn(),
 	navigateMock: vi.fn(),
 }));
 
@@ -15,9 +14,6 @@ vi.mock("../lib/api-client", () => ({
 	apiClient: { DELETE: deleteMock },
 	apiErrorCode: (error: { code?: string } | undefined) => error?.code,
 	apiErrorMessage: (error: { message?: string } | undefined, fallback?: string) => error?.message ?? fallback ?? "",
-}));
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForHost: (hostId: string) => ({ DELETE: (...args: unknown[]) => remoteDeleteMock(hostId, ...args) }),
 }));
 vi.mock("../lib/telemetry", () => ({
 	addRendererExceptionStep: vi.fn(),
@@ -33,7 +29,7 @@ import { useSidebarOrderStore } from "../stores/sidebar-order-store";
 import { useUiStore } from "../stores/ui-store";
 import { applyOptimisticProjectRemovals, clearOptimisticProjectRemoval, isOptimisticallyRemovedProject } from "./optimistic-project-removals";
 import { isRemoveTarget, useRemoveProject } from "./useRemoveProject";
-import { cloudProjectsQueryKey, remoteProjectsQueryKey, remoteSessionsQueryKey, remoteWorkspaceQueryKey, sharedCloudWorkspacesQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
+import { cloudProjectsQueryKey, sharedCloudWorkspacesQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
 
 const project = (id: string, name: string, extra: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({
 	id,
@@ -74,10 +70,9 @@ function setup({ viewing = false, cloud = { client: {} as CloudCpClient, orgId: 
 	queryClient.setQueryData(workspaceQueryKey, serverLocal);
 	const isViewing = vi.fn(() => viewing);
 	// Matches the way the shell finds the row, so the kind tells local from cloud.
-	const findWorkspace = (projectId: string, hostId?: string, cloud?: boolean) =>
-		[...(queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? []),
-			...(queryClient.getQueryData<WorkspaceSummary[]>(remoteWorkspaceQueryKey("box-a")) ?? [])]
-			.find((item) => isRemoveTarget(item, projectId, hostId, cloud));
+	const findWorkspace = (projectId: string, cloud?: boolean) =>
+		(queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? [])
+			.find((item) => isRemoveTarget(item, projectId, cloud));
 	const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 	const view = renderHook(() => useRemoveProject({ findWorkspace, isViewing, cloud }), { wrapper });
 	return { queryClient, remove: view.result.current, isViewing };
@@ -98,7 +93,6 @@ beforeEach(() => {
 	serverLocal = [first, doomed, last];
 	serverReadFails = false;
 	deleteMock.mockReset();
-	remoteDeleteMock.mockReset();
 	navigateMock.mockReset().mockResolvedValue(undefined);
 	useUiStore.getState().clearGlobalToast();
 	useSidebarOrderStore.setState({ pinnedProjectIds: [] });
@@ -107,8 +101,8 @@ beforeEach(() => {
 afterEach(() => {
 	for (const id of ["proj-1", "proj-2", "proj-3", "cloud-1"]) {
 		clearOptimisticProjectRemoval(id);
-		clearOptimisticProjectRemoval(id, "box-a");
-		clearOptimisticProjectRemoval(id, undefined, true);
+		clearOptimisticProjectRemoval(id);
+		clearOptimisticProjectRemoval(id, true);
 	}
 });
 
@@ -215,58 +209,6 @@ describe("useRemoveProject", () => {
 		expect(localIds(queryClient)).toEqual(["proj-1", "proj-3"]);
 	});
 
-	it("lets a remote host's project list, not its session list, decide a failed removal", async () => {
-		const remote = project("proj-2", "far", { hostId: "box-a" });
-		remoteDeleteMock.mockImplementationOnce(async () => {
-			// The host finished the teardown after the request gave up.
-			hostProjects = [];
-			return { error: { message: "context deadline exceeded" } };
-		});
-		const { queryClient, remove } = setup();
-		let hostProjects = [{ id: "proj-2", name: "far", path: "/far" }];
-		queryClient.setQueryDefaults(remoteWorkspaceQueryKey("box-a"), { queryFn: async () => [] });
-		queryClient.setQueryDefaults(remoteProjectsQueryKey("box-a"), { queryFn: async () => hostProjects });
-		queryClient.setQueryDefaults(remoteSessionsQueryKey("box-a"), { queryFn: async () => { throw new Error("sessions unavailable"); } });
-		queryClient.setQueryData(remoteProjectsQueryKey("box-a"), hostProjects);
-		queryClient.setQueryData(remoteSessionsQueryKey("box-a"), []);
-		queryClient.setQueryData(remoteWorkspaceQueryKey("box-a"), [remote]);
-
-		act(() => remove("proj-2", "box-a"));
-
-		await waitFor(() => expect(queryClient.getQueryData(remoteProjectsQueryKey("box-a"))).toEqual([]));
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(toasts()).toEqual([expect.objectContaining({ title: "Removed far", tone: "success" })]);
-		expect(queryClient.getQueryData(remoteWorkspaceQueryKey("box-a"))).toEqual([]);
-	});
-
-	it("removes a remote project from its host's lists the same way", async () => {
-		const remote = project("proj-2", "far", { hostId: "box-a" });
-		const response = deferred<{ error?: { message: string } }>();
-		remoteDeleteMock.mockReturnValue(response.promise);
-		const { queryClient, remove } = setup();
-		let hostProjects = [{ id: "proj-2", name: "far", path: "/far" }];
-		// Defaults merge by key prefix in registration order: the host's list first, its raw projects list after.
-		queryClient.setQueryDefaults(remoteWorkspaceQueryKey("box-a"), {
-			queryFn: async () => applyOptimisticProjectRemovals(hostProjects.map((item) => ({ ...remote, id: item.id }))),
-		});
-		queryClient.setQueryDefaults(remoteProjectsQueryKey("box-a"), { queryFn: async () => hostProjects });
-		queryClient.setQueryData(remoteProjectsQueryKey("box-a"), hostProjects);
-		queryClient.setQueryData(remoteWorkspaceQueryKey("box-a"), [remote]);
-
-		act(() => remove("proj-2", "box-a"));
-
-		await waitFor(() => expect(queryClient.getQueryData(remoteWorkspaceQueryKey("box-a"))).toEqual([]));
-		expect(isOptimisticallyRemovedProject("proj-2", "box-a")).toBe(true);
-		// The local project with the same id is untouched.
-		expect(localIds(queryClient)).toEqual(["proj-1", "proj-2", "proj-3"]);
-		expect(remoteDeleteMock).toHaveBeenCalledWith("box-a", "/api/v1/projects/{id}", { params: { path: { id: "proj-2" } } });
-
-		hostProjects = [];
-		await act(async () => response.resolve({}));
-		await waitFor(() => expect(isOptimisticallyRemovedProject("proj-2", "box-a")).toBe(false));
-		expect(queryClient.getQueryData(remoteWorkspaceQueryKey("box-a"))).toEqual([]);
-	});
-
 	it("drops a cloud project from the raw cloud list too, and keeps it hidden after the control plane accepts", async () => {
 		const cloudy = project("cloud-1", "cloudy", { kind: "cloud" });
 		serverLocal = [first, cloudy];
@@ -276,7 +218,7 @@ describe("useRemoveProject", () => {
 		// The control plane archives after answering, so it still lists the
 		// project; the fetch filters pending removals, as useCloudProjectsQuery does.
 		queryClient.setQueryDefaults(cloudProjectsQueryKey, {
-			queryFn: async () => [{ id: "cloud-1", name: "cloudy" }].filter((item) => !isOptimisticallyRemovedProject(item.id, undefined, true)),
+			queryFn: async () => [{ id: "cloud-1", name: "cloudy" }].filter((item) => !isOptimisticallyRemovedProject(item.id, true)),
 		});
 		queryClient.setQueryData(rawKey, [{ id: "cloud-1", name: "cloudy" }]);
 
@@ -286,7 +228,7 @@ describe("useRemoveProject", () => {
 		await waitFor(() => expect(deleteProject).toHaveBeenCalledWith("org-1", "cloud-1"));
 		await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ title: "Deleted cloudy", tone: "success" })]));
 		// Cloud ids are never reused, so the tombstone outlives the async archive.
-		expect(isOptimisticallyRemovedProject("cloud-1", undefined, true)).toBe(true);
+		expect(isOptimisticallyRemovedProject("cloud-1", true)).toBe(true);
 		expect(queryClient.getQueryData(rawKey)).toEqual([]);
 	});
 
@@ -303,7 +245,7 @@ describe("useRemoveProject", () => {
 
 		await waitFor(() => expect(toasts()[0]).toMatchObject({ title: "Could not remove cloudy", body: "control plane said no", tone: "error" }));
 		expect(queryClient.getQueryData(rawKey)).toEqual([{ id: "other", name: "other" }, { id: "cloud-1", name: "cloudy" }]);
-		expect(isOptimisticallyRemovedProject("cloud-1", undefined, true)).toBe(false);
+		expect(isOptimisticallyRemovedProject("cloud-1", true)).toBe(false);
 	});
 
 	it("puts a shared cloud project back when the control plane refuses to remove it", async () => {
@@ -322,7 +264,7 @@ describe("useRemoveProject", () => {
 		act(() => remove("cloud-1"));
 
 		await waitFor(() => expect(toasts()[0]).toMatchObject({ title: "Could not remove theirs", body: "Not the project owner", tone: "error" }));
-		expect(isOptimisticallyRemovedProject("cloud-1", undefined, true)).toBe(false);
+		expect(isOptimisticallyRemovedProject("cloud-1", true)).toBe(false);
 		expect(toasts()[0]?.action?.label).toBe("Retry");
 	});
 
@@ -332,11 +274,11 @@ describe("useRemoveProject", () => {
 		const deleteProject = vi.fn().mockReturnValue(new Promise(() => undefined));
 		const { queryClient, remove } = setup({ cloud: { client: { deleteProject } as unknown as CloudCpClient, orgId: "org-1" } });
 
-		act(() => remove("proj-2", undefined, true));
+		act(() => remove("proj-2", true));
 
 		await waitFor(() => expect(deleteProject).toHaveBeenCalledWith("org-1", "proj-2"));
 		expect(deleteMock).not.toHaveBeenCalled();
-		expect(isOptimisticallyRemovedProject("proj-2", undefined, true)).toBe(true);
+		expect(isOptimisticallyRemovedProject("proj-2", true)).toBe(true);
 		// The local project keeps its row and its tombstone stays clear.
 		expect(isOptimisticallyRemovedProject("proj-2")).toBe(false);
 		expect(applyOptimisticProjectRemovals([doomed, cloudTwin])).toEqual([doomed]);
@@ -352,7 +294,7 @@ describe("useRemoveProject", () => {
 		const deleteProject = vi.fn();
 		const { remove } = setup({ cloud: { client: { deleteProject } as unknown as CloudCpClient, orgId: "org-1" } });
 
-		act(() => remove("proj-2", undefined, false));
+		act(() => remove("proj-2", false));
 
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("/api/v1/projects/{id}", { params: { path: { id: "proj-2" } } }));
 		expect(deleteProject).not.toHaveBeenCalled();
@@ -367,7 +309,7 @@ describe("useRemoveProject", () => {
 		const deleteProject = vi.fn();
 		const { remove } = setup({ cloud: { client: { deleteProject } as unknown as CloudCpClient, orgId: "org-1" } });
 
-		act(() => remove("proj-2", undefined, false));
+		act(() => remove("proj-2", false));
 
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("/api/v1/projects/{id}", { params: { path: { id: "proj-2" } } }));
 		expect(deleteProject).not.toHaveBeenCalled();
@@ -381,7 +323,7 @@ describe("useRemoveProject", () => {
 		act(() => remove("cloud-1"));
 
 		await waitFor(() => expect(toasts()[0]).toMatchObject({ title: "Could not remove cloudy", tone: "error" }));
-		expect(isOptimisticallyRemovedProject("cloud-1", undefined, true)).toBe(false);
+		expect(isOptimisticallyRemovedProject("cloud-1", true)).toBe(false);
 		expect(localIds(queryClient)).toEqual(["proj-1", "cloud-1"]);
 	});
 });

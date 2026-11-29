@@ -12,7 +12,6 @@ export function GlobalSettingsForm({
 	selfServeBilling = false,
 	teams = "none",
 	focusAgentId,
-	hostId,
 	harnessView,
 	startLogin,
 	showDiagnostics,
@@ -26,7 +25,6 @@ export function GlobalSettingsForm({
 	/** What the Teams page offers (SettingsDialog reads the offering and the person's teams). */
 	teams?: "manage" | "member" | "none";
 	focusAgentId?: string;
-	hostId?: string;
 	harnessView?: "local" | "cloud";
 	startLogin?: boolean;
 	showDiagnostics?: HarnessDiagnosticsRequest;
@@ -35,7 +33,7 @@ export function GlobalSettingsForm({
 	const { t } = useTranslation();
 	const diagnostics = useUiStore((state) => state.developerMode && state.diagnostics);
 	const all = section === "all";
-	const context = { cloudEnabled, diagnostics, customCoder, selfServeBilling, teams, focusAgentId, hostId, harnessView, startLogin, showDiagnostics, singlePage: !all };
+	const context = { cloudEnabled, diagnostics, customCoder, selfServeBilling, teams, focusAgentId, harnessView, startLogin, showDiagnostics, singlePage: !all };
 	const items = globalSettingsItemsFor(section, context);
 	// On a single page the pane's title names it; SettingsSection hides only a
 	// heading that would repeat that title, so other section headings show.

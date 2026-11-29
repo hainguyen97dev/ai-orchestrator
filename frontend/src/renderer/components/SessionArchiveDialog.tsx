@@ -4,7 +4,6 @@ import { sessionArtifacts, sessionDeliverables, type WorkspaceSession } from "..
 import { sessionPublishedCheck, type PublishedCheck } from "../lib/unpublish-artifacts";
 import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
 import { useSettings } from "../hooks/useSettings";
-import { useHostShareLinks } from "./ShareArtifactPopover";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Checkbox } from "./ui/checkbox";
 
@@ -85,7 +84,7 @@ export function SessionArchiveDialog({
 							<p className="text-settings-muted">
 								{t("archive.deleteArtifactsHint", { count: artifactCount })}
 								{otherFiles ? ` ${t("archive.deleteArtifactsFiles")}` : null}
-								{session?.hostId ? <HostPublishedNote session={session} /> : published.lookup.length > 0 ? <LookedUpPublishedNote check={published} /> : <PublishedNote count={published.known} />}
+								{published.lookup.length > 0 ? <LookedUpPublishedNote check={published} /> : <PublishedNote count={published.known} />}
 							</p>
 						</div>
 					</div>
@@ -107,9 +106,4 @@ function PublishedNote({ count }: { count: number }) {
 function LookedUpPublishedNote({ check }: { check: PublishedCheck }) {
 	const baseUrl = useSettings().settings?.cloudControlPlaneUrl ?? "";
 	return <PublishedNote count={usePublishedLinkCount(baseUrl, check, true)} />;
-}
-
-/** The note for a remote host's session, whose links only this computer's host links name. */
-function HostPublishedNote({ session }: { session: WorkspaceSession }) {
-	return <PublishedNote count={sessionPublishedCheck(session, useHostShareLinks()).known} />;
 }

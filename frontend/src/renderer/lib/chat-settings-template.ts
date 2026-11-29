@@ -11,7 +11,7 @@ export type ChatSettingsTemplate = {
 	options: ChatConfigOption[];
 };
 
-const keyFor = (harness: string, hostId?: string) => `${hostId ?? "local"}:${harness}`;
+const keyFor = (harness: string) => `local:${harness}`;
 
 function storage(): Storage | undefined {
 	try {
@@ -30,15 +30,15 @@ function readAll(): Record<string, ChatSettingsTemplate> {
 	}
 }
 
-export function readChatSettingsTemplate(harness: string, hostId?: string): ChatSettingsTemplate | undefined {
+export function readChatSettingsTemplate(harness: string): ChatSettingsTemplate | undefined {
 	if (!harness) return undefined;
-	const template = readAll()[keyFor(harness, hostId)];
+	const template = readAll()[keyFor(harness)];
 	return template && Array.isArray(template.options) ? template : undefined;
 }
 
-export function rememberChatSettingsTemplate(harness: string, hostId: string | undefined, template: ChatSettingsTemplate): void {
+export function rememberChatSettingsTemplate(harness: string, template: ChatSettingsTemplate): void {
 	const all = readAll();
-	const key = keyFor(harness, hostId);
+	const key = keyFor(harness);
 	const next = { options: template.options };
 	if (JSON.stringify(all[key]) === JSON.stringify(next)) return;
 	all[key] = next;
@@ -94,19 +94,19 @@ function writeSkillLists(key: string, lists: SkillLists): void {
  * (`.claude/skills`, `.agents/skills`) differ between repos; otherwise the list
  * any session of this agent last reported.
  */
-export function readChatSkills(harness: string, hostId?: string, projectId?: string): ChatSkill[] {
+export function readChatSkills(harness: string, projectId?: string): ChatSkill[] {
 	if (!harness) return [];
 	if (projectId) {
-		const own = readSkillLists(PROJECT_SKILLS_KEY)[`${keyFor(harness, hostId)}:${projectId}`];
+		const own = readSkillLists(PROJECT_SKILLS_KEY)[`${keyFor(harness)}:${projectId}`];
 		if (Array.isArray(own)) return own;
 	}
-	const skills = readSkillLists(SKILLS_KEY)[keyFor(harness, hostId)];
+	const skills = readSkillLists(SKILLS_KEY)[keyFor(harness)];
 	return Array.isArray(skills) ? skills : [];
 }
 
-export function rememberChatSkills(harness: string, hostId: string | undefined, skills: ChatSkill[], projectId?: string): void {
+export function rememberChatSkills(harness: string, skills: ChatSkill[], projectId?: string): void {
 	try {
-		const key = keyFor(harness, hostId);
+		const key = keyFor(harness);
 		const all = readSkillLists(SKILLS_KEY);
 		if (JSON.stringify(all[key]) !== JSON.stringify(skills)) writeSkillLists(SKILLS_KEY, { ...all, [key]: skills });
 		if (!projectId) return;

@@ -22,24 +22,22 @@ const NO_CHOICES = { models: [], modelLabel: "", efforts: [] };
  */
 export function TerminalAgentPickerRow({
 	session,
-	hostId,
 	blocked,
 }: {
 	session: WorkspaceSession;
-	hostId?: string;
 	/** The agent is working, so it cannot be replaced right now. */
 	blocked: boolean;
 }) {
 	const { t } = useTranslation();
 	const closeMenu = useCloseMenu();
 	const [pending, setPending] = useState<PendingAgentSwitch>();
-	const providerSwitch = useProviderSwitchCommand(session.id, hostId);
+	const providerSwitch = useProviderSwitchCommand(session.id);
 	const cloud = session.cloud;
 	const cloudSwitch = useCloudAgentSwitch(cloud ? session : undefined);
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const agentSwitch = cloud
 		? { projectId: session.workspaceId, cloudOrgId: cloud.orgId, pending, onPendingChange: setPending, agents: cloudSwitch.agents, harnessView: "cloud" as const }
-		: { projectId: session.workspaceId, hostId, pending, onPendingChange: setPending };
+		: { projectId: session.workspaceId, pending, onPendingChange: setPending };
 	const switchPending = cloud ? cloudSwitch.switching : providerSwitch.isPending;
 	const switchNow = () => {
 		if (!pending) return;

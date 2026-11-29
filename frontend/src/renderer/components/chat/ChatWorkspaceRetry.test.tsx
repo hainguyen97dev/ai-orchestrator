@@ -295,16 +295,16 @@ describe("ChatWorkspace retry", () => {
 		expect(onRetryTurn).toHaveBeenCalledWith("turn-1");
 	});
 
-	it("opens DeepSeek setup on the session host for a typed missing-key failure", async () => {
+	it("opens DeepSeek setup for a typed missing-key failure", async () => {
 		const snapshot = failedSnapshot();
 		snapshot.harness = "deepseek-harness";
 		snapshot.turns[0]!.failureCode = "provider_key_missing";
-		render(<ChatWorkspace snapshot={snapshot} remoteHostId="host-a" retryControl={{ retry: vi.fn() }} />);
+		render(<ChatWorkspace snapshot={snapshot} retryControl={{ retry: vi.fn() }} />);
 
 		await userEvent.click(screen.getByRole("button", { name: "Set up DeepSeek" }));
 		expect(useUiStore.getState().settingsModal).toMatchObject({
 			scope: "global", section: "harness", focusAgentId: "deepseek-harness",
-			hostId: "host-a", harnessView: "local", startLogin: true,
+			harnessView: "local", startLogin: true,
 		});
 		useUiStore.getState().closeSettings();
 	});

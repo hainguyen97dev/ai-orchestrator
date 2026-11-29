@@ -87,7 +87,7 @@ describe("usePaletteSessionSearch", () => {
 	});
 
 	it("does nothing while disabled", () => {
-		const { result } = renderHook(() => usePaletteSessionSearch("flaky", undefined, false), { wrapper });
+		const { result } = renderHook(() => usePaletteSessionSearch("flaky", false), { wrapper });
 		expect(result.current.fetchStatus).toBe("idle");
 		expect(getMock).not.toHaveBeenCalled();
 	});

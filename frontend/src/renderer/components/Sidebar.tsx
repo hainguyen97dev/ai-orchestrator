@@ -87,7 +87,7 @@ import { apiErrorCode, hasTrustedApiBaseUrl } from "../lib/api-client";
 import { useCommandPaletteEnabled } from "../hooks/useCommandPaletteEnabled";
 import { useEdgeFade } from "../hooks/useEdgeFade";
 import { canResumeAgent, resumeAgentOnOpen, useCanResumeAgent } from "../hooks/useCanResumeAgent";
-import { cloudSessionsQueryKey, workspaceQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useCloudOffering } from "../hooks/useCloudOffering";
 import { conversationQueryKey, conversationQueryOptions } from "../hooks/useConversation";
 import { usePinSession, useUnpinSession } from "../hooks/usePinSession";
@@ -511,17 +511,6 @@ type SidebarProps = {
 	topbarOffset?: "toolbar" | "titlebar" | "trafficLights" | "session";
 	workspaceError?: string;
 	workspaces: WorkspaceSummary[];
-	remoteHosts?: { hostId: string; label: string; url?: string; status?: string }[];
-	onCreateRemoteProject: (hostId: string, input: CreateProjectInput) => Promise<void>;
-	onInitializeRemoteProject: (hostId: string, path: string) => Promise<void>;
-	onOpenRemoteProject?: (hostId: string, projectId: string) => void;
-	onOpenRemoteOrchestrator?: (hostId: string, projectId: string) => void;
-	onConfigureRemoteProject?: (hostId: string, projectId: string) => void;
-	/** Removes the project optimistically; the shell owns feedback and rollback. */
-	onRemoveRemoteProject?: (hostId: string, projectId: string) => void;
-	onRetryRemoteHosts?: () => void;
-	remoteWorkspaces?: WorkspaceSummary[];
-	remoteFailedHostIds?: string[];
 	onCloneProject: (input: CloneProjectInput) => Promise<void>;
 	onCreateProject: (input: CreateProjectInput) => Promise<void>;
 	onInitializeProject: (path: string) => Promise<void>;
@@ -541,7 +530,6 @@ function useSelection() {
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
 	const openProjectSettings = useUiStore((state) => state.openProjectSettings);
 	const params = useParams({ strict: false }) as {
-		hostId?: string;
 		projectId?: string;
 		sessionId?: string;
 	};
@@ -577,11 +565,8 @@ function useSelection() {
 		isAutomations: pathname === "/automations",
 		isArtifacts: pathname === "/artifacts",
 		isUsage: pathname === "/usage",
-		activeRemoteHostId: params.hostId,
-		activeRemoteProjectId: params.hostId ? params.projectId : undefined,
-		activeRemoteSessionId: params.hostId ? params.sessionId : undefined,
-		activeProjectId: params.hostId ? undefined : params.projectId,
-		activeSessionId: params.hostId ? undefined : params.sessionId,
+		activeProjectId: params.projectId,
+		activeSessionId: params.sessionId,
 		goHome,
 		goAutomations,
 		goArtifacts,
@@ -593,7 +578,7 @@ function useSelection() {
 		goSettings,
 		goProject,
 		goSession,
-	}), [goArtifacts, goAutomations, goUsage, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.hostId, params.projectId, params.sessionId, pathname]);
+	}), [goArtifacts, goAutomations, goUsage, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.projectId, params.sessionId, pathname]);
 }
 
 // A marker that asks the user to act now: the agent's question, or the red alert.
@@ -735,15 +720,6 @@ export const Sidebar = memo(function Sidebar({
 	topbarOffset = "toolbar",
 	workspaceError,
 	workspaces,
-	remoteHosts = [],
-	onCreateRemoteProject,
-	onInitializeRemoteProject,
-	onOpenRemoteProject: _onOpenRemoteProject = () => undefined,
-	onOpenRemoteOrchestrator: _onOpenRemoteOrchestrator = () => undefined,
-	onConfigureRemoteProject: _onConfigureRemoteProject = () => undefined,
-	onRemoveRemoteProject: _onRemoveRemoteProject = () => undefined,
-	onRetryRemoteHosts: _onRetryRemoteHosts = () => undefined,
-	remoteFailedHostIds: _remoteFailedHostIds = [],
 	onCloneProject,
 	onCreateProject,
 	onInitializeProject,
@@ -853,7 +829,7 @@ export const Sidebar = memo(function Sidebar({
 	// Open whatever hides the active session, then scroll its row into view.
 	// Only a change of session triggers this, so a project the user collapses
 	// while staying on a session is left alone.
-	const activeSessionKey = selection.activeSessionId ?? selection.activeRemoteSessionId;
+	const activeSessionKey = selection.activeSessionId;
 	const activeProjectKey = selection.activeProjectId;
 	// A project row's Orchestrator button opens its chat without touching the
 	// project's disclosure, so the reveal below must not expand the project for
@@ -980,7 +956,7 @@ export const Sidebar = memo(function Sidebar({
 		showAll: showAllProjects,
 		toggleShowAll: toggleShowAllProjects,
 	} = useShowMoreCap(projectWorkspaces, projectLimit, selection.activeProjectId, isIconRail);
-	const projectContentOpen = (projectWorkspaces.length > 0 || remoteHosts.length > 0) && (projectsOpen || isIconRail);
+	const projectContentOpen = (projectWorkspaces.length > 0) && (projectsOpen || isIconRail);
 	const projectIds = useMemo(
 		() => projectWorkspaces.map((workspace) => workspace.id),
 		[projectWorkspaces],
@@ -1211,9 +1187,6 @@ export const Sidebar = memo(function Sidebar({
 								trailing={
 									<CreateProjectButton
 										existingProjectPaths={existingProjectPaths}
-										remoteHosts={remoteHosts}
-										onCreateRemoteProject={onCreateRemoteProject}
-										onInitializeRemoteProject={onInitializeRemoteProject}
 										onCloneProject={onCloneProject}
 										onCreateProject={onCreateProject}
 										onInitializeProject={onInitializeProject}
@@ -1228,7 +1201,7 @@ export const Sidebar = memo(function Sidebar({
 								<p className="mt-1 text-caption text-passive">{workspaceError}</p>
 							</div>
 						) : null}
-						{projectWorkspaces.length > 0 || remoteHosts.length > 0 ? (
+						{projectWorkspaces.length > 0 ? (
 							<SectionBody open={projectContentOpen} className="min-h-0 flex-initial group-data-[collapsible=icon]:flex-none">
 								<SidebarSectionScroller
 									className={`${SECTION_SCROLLER_CLASS} min-h-0 flex-1`}
@@ -1484,7 +1457,7 @@ const ProjectItem = memo(function ProjectItem({
 	const queryClient = useQueryClient();
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const [isSpawning, setIsSpawning] = useState(false);
-	const projectKey = sessionUiKey(workspace.id, workspace.hostId);
+	const projectKey = sessionUiKey(workspace.id);
 	const isProjectProvisioning = useUiStore((state) => state.provisioningProjectIds.has(projectKey));
 	const projectActive = dashboardActive || orchestratorActive || (activeProjectMatches && isProjectProvisioning);
 	const isProjectRestarting = useUiStore((state) => state.restartingProjectIds.has(projectKey));
@@ -1607,10 +1580,9 @@ const ProjectItem = memo(function ProjectItem({
 	// The project's live orchestrator (if any) backs the hover Orchestrator
 	// button: navigate to it when present, otherwise spawn one first.
 	const orchestrator = newestActiveOrchestrator(workspace.sessions);
-	const canResumeOrchestrator = useCanResumeAgent(orchestrator, workspace.hostId);
+	const canResumeOrchestrator = useCanResumeAgent(orchestrator);
 	const orchestratorReply = useOrchestratorReplyState({
 		projectId: workspace.id,
-		hostId: workspace.hostId,
 		orchestrator,
 		viewing: orchestratorActive,
 	});
@@ -1733,11 +1705,11 @@ const ProjectItem = memo(function ProjectItem({
 
 
 	const removeProject = () => setConfirmOpen(true);
-	const isCloudProject = !workspace.hostId && workspace.kind === CLOUD_PROJECT_KIND;
+	const isCloudProject = workspace.kind === CLOUD_PROJECT_KIND;
 	const copyToClipboard = useCopyToClipboard();
 	// Pins are a local list preference; remote host rows and the Scratchpad
 	// have their own sections and are not pinnable.
-	const canPin = !isStandalone && !workspace.hostId;
+	const canPin = !isStandalone;
 	const isPinned = useSidebarOrderStore((state) => canPin && state.pinnedProjectIds.includes(workspace.id));
 	const setProjectPinned = useSidebarOrderStore((state) => state.setProjectPinned);
 	const openPullRequestCount = new Set(
@@ -1748,7 +1720,6 @@ const ProjectItem = memo(function ProjectItem({
 	// Closing it returns focus to the ⋮ trigger or the right-clicked row.
 	const openArchive = () => useUiStore.getState().openArchive({
 		projectId: workspace.id,
-		hostId: workspace.hostId,
 		returnFocus: menuFocusReturnTarget(),
 	});
 	// The ⋮ button and right-click show these same rows. Built only while a menu
@@ -1768,7 +1739,7 @@ const ProjectItem = memo(function ProjectItem({
 					icon: <Plus aria-hidden="true" />,
 					label: t("shell.newTask"),
 					disabled: isProjectRestarting,
-					onSelect: () => requestNewTask(workspace.id, workspace.hostId),
+					onSelect: () => requestNewTask(workspace.id),
 				}]
 				: []),
 			...(!isStandalone && !isAgent && (!workspace.shared || orchestrator)
@@ -1803,7 +1774,7 @@ const ProjectItem = memo(function ProjectItem({
 				: []),
 			{ kind: "separator", id: "path-sep" },
 			// A remote host's path names a folder on that machine, not this one.
-			...(workspace.path && !workspace.hostId
+			...(workspace.path
 				? [{
 					kind: "item" as const,
 					id: "copy-path",
@@ -1864,8 +1835,6 @@ const ProjectItem = memo(function ProjectItem({
 					data-dragging={projectIsDragging ? "true" : undefined}
 					data-project-drop-target=""
 					data-project-id={workspace.id}
-					data-remote-project-row={workspace.hostId ? "" : undefined}
-					data-host-id={workspace.hostId}
 					data-sidebar="menu-item"
 					data-slot="sidebar-menu-item"
 					onDragOver={(event) => onProjectDragOver(event, workspace.id)}
@@ -1879,7 +1848,7 @@ const ProjectItem = memo(function ProjectItem({
 						)}
 						data-project-drag-row=""
 						data-project-id={workspace.id}
-						draggable={!workspace.hostId}
+						draggable={true}
 						onDragStart={(event) => onProjectDragStart(event, workspace.id)}
 						onDragEnd={onProjectDragEnd}
 					>
@@ -1900,7 +1869,7 @@ const ProjectItem = memo(function ProjectItem({
 										// Same 32px row, gap, and icon size as Search/Automations and the
 										// Projects header so icons and labels share one left edge.
 										SIDEBAR_ROW_CLASS,
-										!workspace.hostId && "cursor-grab active:cursor-grabbing",
+										"cursor-grab active:cursor-grabbing",
 										isPinned ? "pr-sidebar-project-actions-pinned" : "pr-sidebar-project-actions",
 										"transition-none",
 										projectIsDragging && "!cursor-grabbing",
@@ -2039,7 +2008,7 @@ const ProjectItem = memo(function ProjectItem({
 													aria-label={t("shell.openNewAgent")}
 													className={ROW_ACTION_BUTTON_CLASS}
 													disabled={isProjectRestarting}
-													onClick={() => requestNewTask(workspace.id, workspace.hostId)}
+													onClick={() => requestNewTask(workspace.id)}
 													type="button"
 												>
 													<Plus aria-hidden="true" />
@@ -2239,7 +2208,7 @@ function ScratchpadSection({
 	const sessions = useMemo(() => orderGroupSessions(visibleSessions, sessionOrder), [sessionOrder, visibleSessions]);
 	const pinnedCount = leadingPinnedCount(sessions);
 	// Publish the order shown here so keyboard navigation follows it.
-	const scratchpadKey = sessionUiKey(workspace.id, workspace.hostId);
+	const scratchpadKey = sessionUiKey(workspace.id);
 	useEffect(() => {
 		const sessionIds = sessions.map((session) => session.id);
 		useSidebarOrderStore.getState().setSessionOrder(scratchpadKey, sessionIds);
@@ -2631,8 +2600,8 @@ const SessionRow = memo(function SessionRow({
 	const marker = working ? null : indicator;
 	const queryClient = useQueryClient();
 	const refreshWorkspaces = useCallback(
-		() => queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(session.hostId) }),
-		[queryClient, session.hostId],
+		() => queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
+		[queryClient],
 	);
 	const rename = useSessionRename(session, refreshWorkspaces);
 	const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -2654,13 +2623,13 @@ const SessionRow = memo(function SessionRow({
 	const hoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	// A remote chat prefetches its page too; only a local agent can be woken from here.
 	const canPrefetchChat = session.mode === "chat" && !session.cloud && !active && !listIsDragging && !reorder?.isDragging;
-	const canPrefetch = canPrefetchChat && !session.hostId;
+	const canPrefetch = canPrefetchChat;
 	useEffect(() => () => clearTimeout(hoverTimerRef.current), [canPrefetch]);
 	const resumeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(resumeTimerRef.current), [canPrefetch]);
 	const prefetchConversation = () => {
-		if (!canPrefetchChat || (!session.hostId && !hasTrustedApiBaseUrl()) || queryClient.getQueryData(conversationQueryKey(session.id, session.hostId))) return;
-		void queryClient.prefetchInfiniteQuery(conversationQueryOptions(session.id, session.hostId));
+		if (!canPrefetchChat || (!hasTrustedApiBaseUrl()) || queryClient.getQueryData(conversationQueryKey(session.id))) return;
+		void queryClient.prefetchInfiniteQuery(conversationQueryOptions(session.id));
 	};
 	// Reads the chat once the pointer rests on the row, not as it passes over: every
 	// move restarts the wait, so sweeping down the list, however slowly, reads nothing.
@@ -2763,7 +2732,7 @@ const SessionRow = memo(function SessionRow({
 					<div className={cn("relative z-[1] flex min-w-0 flex-1", reorder?.isDragging && "cursor-grabbing")}>
 						<Pressable
 							aria-current={active ? "page" : undefined}
-							data-testid={session.hostId ? "remote-session-row" : undefined}
+							data-testid={undefined}
 							aria-keyshortcuts="F2"
 							data-telemetry-id="sidebar.session_row"
 							aria-label={t("shell.openSession", { title: [session.title, hostLabel, cloud ? t("shell.cloudProjectBadge") : undefined].filter(Boolean).join(" · ") })}
@@ -3603,14 +3572,11 @@ function SidebarSearchButton({ onOpen }: { onOpen: () => void }) {
 
 function CreateProjectButton({
 	existingProjectPaths,
-	remoteHosts,
-	onCreateRemoteProject,
-	onInitializeRemoteProject,
 	onCloneProject,
 	onCreateProject,
 	onInitializeProject,
 	onOpenExistingProject,
-}: Pick<SidebarProps, "onCloneProject" | "onCreateProject" | "onInitializeProject" | "onCreateRemoteProject" | "onInitializeRemoteProject" | "remoteHosts"> & {
+}: Pick<SidebarProps, "onCloneProject" | "onCreateProject" | "onInitializeProject"> & {
 	existingProjectPaths: readonly string[];
 	onOpenExistingProject: (path: string) => void | Promise<void>;
 }) {
@@ -3622,28 +3588,17 @@ function CreateProjectButton({
 	const createProjectNonce = useUiStore((state) => state.createProjectNonce);
 	const folderDropRequest = useUiStore((state) => state.folderDropRequest);
 	const requestNewTask = useUiStore((state) => state.requestNewTask);
-	const [hostId, setHostId] = useState<string>();
-	const host = remoteHosts?.find((candidate) => candidate.hostId === hostId);
 	return (
 		<CreateProjectFlow
 			droppedPath={folderDropRequest}
 			existingProjectPaths={existingProjectPaths}
-			remoteHosts={remoteHosts}
-			hostId={hostId}
-			hostLabel={host?.label ?? hostId}
-			connected={!hostId || host?.status === "connected"}
-			onSelectHost={setHostId}
-			onDismiss={() => setHostId(undefined)}
 			mode="choose"
 			onCloneProject={onCloneProject}
 			onCreateProject={async (input) => {
-				if (hostId) {
-					await onCreateRemoteProject(hostId, input);
-					setHostId(undefined);
-				} else await onCreateProject(input);
+				await onCreateProject(input);
 			}}
-			onCreateStandaloneAgent={() => requestNewTask(STANDALONE_WORKSPACE_ID, hostId)}
-			onInitializeProject={(path) => hostId ? onInitializeRemoteProject(hostId, path) : onInitializeProject(path)}
+			onCreateStandaloneAgent={() => requestNewTask(STANDALONE_WORKSPACE_ID)}
+			onInitializeProject={(path) => onInitializeProject(path)}
 			onOpenExistingProject={onOpenExistingProject}
 			openSignal={createProjectNonce}
 		>

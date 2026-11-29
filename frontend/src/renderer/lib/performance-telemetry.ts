@@ -564,15 +564,14 @@ export function useSessionOpenTiming(liveSessionId: string | undefined, shownSes
 }
 
 /** Called by a local chat surface with whether its messages have rendered. */
-export function useTranscriptTiming(sessionId: string, shown: boolean, hostId: string | undefined): void {
+export function useTranscriptTiming(sessionId: string, shown: boolean): void {
 	useLayoutEffect(() => {
-		if (hostId) return;
 		chatTranscripts.set(sessionId, shown);
 		if (shown) transcriptShown(sessionId);
 		return () => {
 			chatTranscripts.delete(sessionId);
 		};
-	}, [hostId, sessionId, shown]);
+	}, [sessionId, shown]);
 }
 
 function observe(type: string, callback: (entries: PerformanceEntry[]) => void, options: Record<string, unknown>): PerformanceObserver | null {

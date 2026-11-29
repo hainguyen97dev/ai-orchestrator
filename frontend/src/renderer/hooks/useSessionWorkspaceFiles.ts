@@ -5,11 +5,10 @@ import type { QueryClient, UseQueryOptions } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { components } from "../../api/schema";
 import { appI18n } from "../i18n";
-import { apiErrorCode, apiErrorMessage } from "../lib/api-client";
+import { apiErrorCode, apiErrorMessage, apiClient } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
 import { cloudCpFetch } from "../lib/cloud-cp/renderer-client";
 import { CHECKED_OUT_BRANCH, buildReviewTarget, defaultChanges, followsDefaultSelection, isLegacyManifest, workspaceSelectionKey } from "../lib/files-review-selection";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { fileMediaKind } from "../lib/file-media";
 import { artifactContentUrl } from "../lib/artifact-content-url";
@@ -170,20 +169,20 @@ export function isStaleWorkspaceSnapshotError(error: unknown): boolean {
 const missingWorkspaces = new Map<string, { error: WorkspaceRequestError; expiresAt: number }>();
 const MISSING_WORKSPACE_TTL_MS = 60_000;
 const workspaceRecoveryEpochs = new Map<string, number>();
-const missingWorkspaceKey = (sessionId: string, hostId?: string) => sessionUiKey(sessionId, hostId);
+const missingWorkspaceKey = (sessionId: string) => sessionUiKey(sessionId);
 
-export function workspaceRecoveryEpoch(sessionId: string, hostId?: string): number {
-	return workspaceRecoveryEpochs.get(missingWorkspaceKey(sessionId, hostId)) ?? 0;
+export function workspaceRecoveryEpoch(sessionId: string): number {
+	return workspaceRecoveryEpochs.get(missingWorkspaceKey(sessionId)) ?? 0;
 }
 
-export function clearMissingWorkspace(sessionId: string, hostId?: string): void {
-	const key = missingWorkspaceKey(sessionId, hostId);
+export function clearMissingWorkspace(sessionId: string): void {
+	const key = missingWorkspaceKey(sessionId);
 	missingWorkspaces.delete(key);
-	workspaceRecoveryEpochs.set(key, workspaceRecoveryEpoch(sessionId, hostId) + 1);
+	workspaceRecoveryEpochs.set(key, workspaceRecoveryEpoch(sessionId) + 1);
 }
 
-export function knownMissingWorkspace(sessionId: string, hostId?: string): WorkspaceRequestError | undefined {
-	const key = missingWorkspaceKey(sessionId, hostId);
+export function knownMissingWorkspace(sessionId: string): WorkspaceRequestError | undefined {
+	const key = missingWorkspaceKey(sessionId);
 	const entry = missingWorkspaces.get(key);
 	if (entry && entry.expiresAt <= Date.now()) {
 		missingWorkspaces.delete(key);
@@ -192,10 +191,10 @@ export function knownMissingWorkspace(sessionId: string, hostId?: string): Works
 	return entry?.error;
 }
 
-export function recordWorkspaceResult(sessionId: string, hostId: string | undefined, error: unknown, response: Response | undefined, fallback: string, epoch = workspaceRecoveryEpoch(sessionId, hostId)): WorkspaceRequestError {
+export function recordWorkspaceResult(sessionId: string, error: unknown, response: Response | undefined, fallback: string, epoch = workspaceRecoveryEpoch(sessionId)): WorkspaceRequestError {
 	const typed = workspaceRequestError(error, response, fallback);
-	if (isMissingWorkspaceError(typed) && epoch === workspaceRecoveryEpoch(sessionId, hostId)) {
-		missingWorkspaces.set(missingWorkspaceKey(sessionId, hostId), { error: typed, expiresAt: Date.now() + MISSING_WORKSPACE_TTL_MS });
+	if (isMissingWorkspaceError(typed) && epoch === workspaceRecoveryEpoch(sessionId)) {
+		missingWorkspaces.set(missingWorkspaceKey(sessionId), { error: typed, expiresAt: Date.now() + MISSING_WORKSPACE_TTL_MS });
 		if (missingWorkspaces.size > 256) missingWorkspaces.delete(missingWorkspaces.keys().next().value!);
 	}
 	return typed;
@@ -211,20 +210,20 @@ export function retryWorkspaceRead(failureCount: number, error: Error): boolean 
 	return failureCount < 3 && !(status !== undefined && status >= 400 && status < 500);
 }
 
-export const sessionWorkspaceFilesQueryKey = (sessionId: string, hostId?: string) =>
-	hostId ? ["session-workspace-files", hostId, sessionId] as const : ["session-workspace-files", sessionId] as const;
+export const sessionWorkspaceFilesQueryKey = (sessionId: string) =>
+	["session-workspace-files", sessionId] as const;
 const WORKSPACE_FILES_DEGRADED_REFETCH_MS = 30_000;
 const MAX_ARTIFACT_TEXT_BYTES = 256 * 1024;
 
-async function fetchSessionWorkspaceFiles(sessionId: string, errorMessage: string, hostId?: string, signal?: AbortSignal): Promise<WorkspaceFilesResponse> {
-	const missing = knownMissingWorkspace(sessionId, hostId);
+async function fetchSessionWorkspaceFiles(sessionId: string, errorMessage: string, signal?: AbortSignal): Promise<WorkspaceFilesResponse> {
+	const missing = knownMissingWorkspace(sessionId);
 	if (missing) throw missing;
-	const epoch = workspaceRecoveryEpoch(sessionId, hostId);
-	const { data, error, response: httpResponse } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/manifest", {
+	const epoch = workspaceRecoveryEpoch(sessionId);
+	const { data, error, response: httpResponse } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/manifest", {
 		params: { path: { sessionId } },
 		signal,
 	});
-	if (error) throw recordWorkspaceResult(sessionId, hostId, error, httpResponse, errorMessage, epoch);
+	if (error) throw recordWorkspaceResult(sessionId, error, httpResponse, errorMessage, epoch);
 	const response = (data ? { ...data, commits: [] } : {
 		sessionId,
 		files: [],
@@ -241,18 +240,18 @@ async function fetchSessionWorkspaceFiles(sessionId: string, errorMessage: strin
 	};
 }
 
-async function fetchSessionWorkspaceHistory(sessionId: string, errorMessage: string, hostId?: string, branch: FilesBranchTarget = CHECKED_OUT_BRANCH, signal?: AbortSignal): Promise<WorkspaceHistoryResponse> {
-	const missing = knownMissingWorkspace(sessionId, hostId);
+async function fetchSessionWorkspaceHistory(sessionId: string, errorMessage: string, branch: FilesBranchTarget = CHECKED_OUT_BRANCH, signal?: AbortSignal): Promise<WorkspaceHistoryResponse> {
+	const missing = knownMissingWorkspace(sessionId);
 	if (missing) throw missing;
-	const epoch = workspaceRecoveryEpoch(sessionId, hostId);
+	const epoch = workspaceRecoveryEpoch(sessionId);
 	const query = branch.kind === "branch" ? { branch: branch.name }
 		: branch.kind === "pull_request" ? { prNumber: branch.number, sourceUrl: branch.url || undefined }
 		: undefined;
-	const { data, error, response } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/history", {
+	const { data, error, response } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/history", {
 		params: query ? { path: { sessionId }, query } : { path: { sessionId } },
 		signal,
 	});
-	if (error) throw recordWorkspaceResult(sessionId, hostId, error, response, errorMessage, epoch);
+	if (error) throw recordWorkspaceResult(sessionId, error, response, errorMessage, epoch);
 	if (!data) throw new Error(errorMessage);
 	return {
 		...data,
@@ -260,14 +259,14 @@ async function fetchSessionWorkspaceHistory(sessionId: string, errorMessage: str
 	} as WorkspaceHistoryResponse;
 }
 
-async function fetchSessionWorkspaceBranches(sessionId: string, errorMessage: string, hostId?: string): Promise<WorkspaceBranches> {
-	const missing = knownMissingWorkspace(sessionId, hostId);
+async function fetchSessionWorkspaceBranches(sessionId: string, errorMessage: string): Promise<WorkspaceBranches> {
+	const missing = knownMissingWorkspace(sessionId);
 	if (missing) throw missing;
-	const epoch = workspaceRecoveryEpoch(sessionId, hostId);
-	const { data, error, response } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/branches", {
+	const epoch = workspaceRecoveryEpoch(sessionId);
+	const { data, error, response } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/branches", {
 		params: { path: { sessionId } },
 	});
-	if (error) throw recordWorkspaceResult(sessionId, hostId, error, response, errorMessage, epoch);
+	if (error) throw recordWorkspaceResult(sessionId, error, response, errorMessage, epoch);
 	if (!data) throw new Error(errorMessage);
 	return { ...data, branches: data.branches ?? [] };
 }
@@ -275,19 +274,17 @@ async function fetchSessionWorkspaceBranches(sessionId: string, errorMessage: st
 async function fetchWorkspaceCommitSelection({
 	commitShas,
 	errorMessage,
-	hostId,
 	sessionId,
 	view,
 	workspaceVersion,
 }: {
 	commitShas: readonly string[];
 	errorMessage: string;
-	hostId?: string;
 	sessionId: string;
 	view?: WorkspaceViewParams;
 	workspaceVersion?: string;
 }): Promise<WorkspaceCommitSelection> {
-	const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/workspace/history/selection", {
+	const { data, error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/workspace/history/selection", {
 		params: { path: { sessionId } },
 		body: { ...view, commitShas: [...commitShas], workspaceVersion },
 	});
@@ -306,12 +303,11 @@ function selectionKeyFor(view: WorkspaceViewParams | undefined, commitSha: strin
 	return workspaceSelectionKey(view, commitShas ?? (commitSha ? [commitSha] : []));
 }
 
-export const sessionWorkspaceFileQueryKey = (sessionId: string, path: string, scope: WorkspaceDiffScope = "combined", commitSha?: string, hostId?: string) =>
-	hostId ? ["session-workspace-file", hostId, sessionId, scope, commitSha ?? "", path] as const
-		: ["session-workspace-file", sessionId, scope, commitSha ?? "", path] as const;
+export const sessionWorkspaceFileQueryKey = (sessionId: string, path: string, scope: WorkspaceDiffScope = "combined", commitSha?: string) =>
+	["session-workspace-file", sessionId, scope, commitSha ?? "", path] as const;
 
-async function fetchSessionWorkspaceFile(sessionId: string, path: string, scope: WorkspaceDiffScope, errorMessage: string, commitSha?: string, hostId?: string): Promise<WorkspaceFileDetail> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/file", {
+async function fetchSessionWorkspaceFile(sessionId: string, path: string, scope: WorkspaceDiffScope, errorMessage: string, commitSha?: string): Promise<WorkspaceFileDetail> {
+	const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/file", {
 		params: { path: { sessionId }, query: { path, section: scope === "combined" ? undefined : scope, commitSha } },
 	});
 	if (error) throw apiErrorException(error, errorMessage);
@@ -326,9 +322,9 @@ export type WorkspacePathResolution = components["schemas"]["WorkspacePathResolu
  * daemon cannot say (network failure, or a remote host running a build without
  * this route), so a caller always has a defined fallback.
  */
-export async function resolveSessionWorkspacePath(sessionId: string, path: string, hostId?: string): Promise<WorkspacePathResolution | undefined> {
+export async function resolveSessionWorkspacePath(sessionId: string, path: string): Promise<WorkspacePathResolution | undefined> {
 	try {
-		const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/resolve", {
+		const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/resolve", {
 			params: { path: { sessionId }, query: { path } },
 		});
 		return error ? undefined : data;
@@ -337,8 +333,8 @@ export async function resolveSessionWorkspacePath(sessionId: string, path: strin
 	}
 }
 
-async function fetchSessionPRFile(sessionId: string, number: number, sourceUrl: string, path: string, previousPath: string, errorMessage: string, commitSha?: string, hostId?: string): Promise<WorkspaceFileDetail> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/pr/{prNumber}/file", {
+async function fetchSessionPRFile(sessionId: string, number: number, sourceUrl: string, path: string, previousPath: string, errorMessage: string, commitSha?: string): Promise<WorkspaceFileDetail> {
+	const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/pr/{prNumber}/file", {
 		params: { path: { sessionId, prNumber: number }, query: { path, previousPath, sourceUrl, commitSha } },
 	});
 	if (error) throw apiErrorException(error, errorMessage);
@@ -503,10 +499,10 @@ export function sessionArtifactFileQueryOptions(sessionId: string, path: string,
 
 // Shared so the diff view (expand-on-demand) and the plain read-only viewer
 // always resolve to the same cache entry for a given (session, path).
-export function sessionWorkspaceFileQueryOptions(sessionId: string, path: string, errorMessage = "Unable to load workspace file", scope: WorkspaceDiffScope = "combined", commitSha?: string, hostId?: string) {
+export function sessionWorkspaceFileQueryOptions(sessionId: string, path: string, errorMessage = "Unable to load workspace file", scope: WorkspaceDiffScope = "combined", commitSha?: string) {
 	return {
-		queryKey: sessionWorkspaceFileQueryKey(sessionId, path, scope, commitSha, hostId),
-		queryFn: () => fetchSessionWorkspaceFile(sessionId, path, scope, errorMessage, commitSha, hostId),
+		queryKey: sessionWorkspaceFileQueryKey(sessionId, path, scope, commitSha),
+		queryFn: () => fetchSessionWorkspaceFile(sessionId, path, scope, errorMessage, commitSha),
 		staleTime: 5_000,
 	};
 }
@@ -519,13 +515,12 @@ export function sessionSourceFileQueryOptions(
 	scope: WorkspaceDiffScope = "combined",
 	commitSha?: string,
 	previousPath = "",
-	hostId?: string,
 ): UseQueryOptions<WorkspaceFileDetail> {
 	if (source.kind === "snapshot")
 		return {
-			queryKey: ["session-snapshot-file", hostId ?? "local", sessionId, JSON.stringify(source), path],
+			queryKey: ["session-snapshot-file", "local", sessionId, JSON.stringify(source), path],
 			queryFn: async ({ signal }) => {
-				const { data, error, response } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/file", {
+				const { data, error, response } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/file", {
 					signal,
 					params: { path: { sessionId }, query: { path, ...snapshotQuery(source) } },
 				});
@@ -537,13 +532,11 @@ export function sessionSourceFileQueryOptions(
 			retry: retryWorkspaceRead,
 			staleTime: Infinity,
 		};
-	if (source.kind === "workspace") return sessionWorkspaceFileQueryOptions(sessionId, path, errorMessage, scope, commitSha, hostId);
+	if (source.kind === "workspace") return sessionWorkspaceFileQueryOptions(sessionId, path, errorMessage, scope, commitSha);
 	if (source.kind === "artifact") return sessionArtifactFileQueryOptions(sessionId, path, source.rawUrl, errorMessage, source.cloud);
 	return {
-		queryKey: hostId
-			? ["session-source-file", hostId, sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", path]
-			: ["session-source-file", sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", path],
-		queryFn: () => fetchSessionPRFile(sessionId, source.number, source.url, path, previousPath, errorMessage, commitSha, hostId),
+		queryKey: ["session-source-file", sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", path],
+		queryFn: () => fetchSessionPRFile(sessionId, source.number, source.url, path, previousPath, errorMessage, commitSha),
 	};
 }
 
@@ -557,9 +550,7 @@ export const sessionWorkspaceDiffsQueryKey = (
 	ignoreWhitespace: boolean,
 	workspaceVersion?: string,
 	selectionKey?: string,
-	hostId?: string,
-) => hostId ? ["session-workspace-diffs", hostId, sessionId, scope, selectionKey ?? "", paths, contextLines, ignoreWhitespace, workspaceVersion ?? ""] as const
-	: ["session-workspace-diffs", sessionId, scope, selectionKey ?? "", paths, contextLines, ignoreWhitespace, workspaceVersion ?? ""] as const;
+) => ["session-workspace-diffs", sessionId, scope, selectionKey ?? "", paths, contextLines, ignoreWhitespace, workspaceVersion ?? ""] as const;
 
 /**
  * Patches for `paths`. `view` reads another branch or a PR; `commitShas` (or
@@ -576,7 +567,6 @@ export function sessionWorkspaceDiffsQueryOptions({
 	commitSha,
 	commitShas,
 	view,
-	hostId,
 }: {
 	contextLines?: number;
 	errorMessage?: string;
@@ -588,12 +578,11 @@ export function sessionWorkspaceDiffsQueryOptions({
 	commitSha?: string;
 	commitShas?: readonly string[];
 	view?: WorkspaceViewParams;
-	hostId?: string;
 }) {
 	return {
-		queryKey: sessionWorkspaceDiffsQueryKey(sessionId, scope, paths, contextLines, ignoreWhitespace, workspaceVersion, selectionKeyFor(view, commitSha, commitShas), hostId),
+		queryKey: sessionWorkspaceDiffsQueryKey(sessionId, scope, paths, contextLines, ignoreWhitespace, workspaceVersion, selectionKeyFor(view, commitSha, commitShas)),
 		queryFn: async ({ signal }: { signal?: AbortSignal } = {}): Promise<WorkspaceDiffsResponse> => {
-			const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/workspace/diffs", {
+			const { data, error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/workspace/diffs", {
 				signal,
 				params: { path: { sessionId } },
 				body: { ...view, ...commitParams(commitSha, commitShas), contextLines, ignoreWhitespace, paths: [...paths], scope, workspaceVersion },
@@ -617,7 +606,6 @@ export async function fetchWorkspaceFileRevision({
 	commitSha,
 	commitShas,
 	view,
-	hostId,
 	signal,
 }: {
 	errorMessage?: string;
@@ -630,11 +618,10 @@ export async function fetchWorkspaceFileRevision({
 	commitSha?: string;
 	commitShas?: readonly string[];
 	view?: WorkspaceViewParams;
-	hostId?: string;
 	signal?: AbortSignal;
 }): Promise<WorkspaceFileRevision> {
 	const commits = commitParams(commitSha, commitShas);
-	const { data, error, response } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/file/revision", {
+	const { data, error, response } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/file/revision", {
 		signal,
 		params: {
 			path: { sessionId },
@@ -646,8 +633,8 @@ export async function fetchWorkspaceFileRevision({
 	return data;
 }
 
-export async function fetchPRFileRevision(sessionId: string, number: number, sourceUrl: string, path: string, side: "before" | "after", commitSha?: string, hostId?: string): Promise<WorkspaceFileRevision> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/pr/{prNumber}/file/revision", {
+export async function fetchPRFileRevision(sessionId: string, number: number, sourceUrl: string, path: string, side: "before" | "after", commitSha?: string): Promise<WorkspaceFileRevision> {
+	const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/pr/{prNumber}/file/revision", {
 		params: { path: { sessionId, prNumber: number }, query: { path, side, sourceUrl, commitSha } },
 	});
 	if (error || !data) throw apiErrorException(error, "Unable to load pull request file revision");
@@ -663,7 +650,6 @@ export function sessionWorkspaceFileRevisionQueryOptions({
 	commitSha,
 	commitShas,
 	view,
-	hostId,
 }: {
 	path: string;
 	scope: WorkspaceDiffScope;
@@ -673,13 +659,11 @@ export function sessionWorkspaceFileRevisionQueryOptions({
 	commitSha?: string;
 	commitShas?: readonly string[];
 	view?: WorkspaceViewParams;
-	hostId?: string;
 }) {
 	const selectionKey = selectionKeyFor(view, commitSha, commitShas);
 	return {
-		queryKey: hostId ? ["session-workspace-file-revision", hostId, sessionId, scope, selectionKey, side, path, workspaceVersion ?? ""] as const
-			: ["session-workspace-file-revision", sessionId, scope, selectionKey, side, path, workspaceVersion ?? ""] as const,
-		queryFn: () => fetchWorkspaceFileRevision({ sessionId, path, scope, side, workspaceVersion, commitSha, commitShas, view, hostId }),
+		queryKey: ["session-workspace-file-revision", sessionId, scope, selectionKey, side, path, workspaceVersion ?? ""] as const,
+		queryFn: () => fetchWorkspaceFileRevision({ sessionId, path, scope, side, workspaceVersion, commitSha, commitShas, view }),
 	};
 }
 
@@ -691,9 +675,7 @@ export const filesReviewEndOfFileQueryKey = (
 	path: string,
 	fileFingerprint: string,
 	patchIdentity: string,
-	hostId?: string,
-) => hostId ? ["files-review-end-of-file", hostId, sessionId, scope, selectionKey, path, fileFingerprint, patchIdentity] as const
-	: ["files-review-end-of-file", sessionId, scope, selectionKey, path, fileFingerprint, patchIdentity] as const;
+) => ["files-review-end-of-file", sessionId, scope, selectionKey, path, fileFingerprint, patchIdentity] as const;
 
 export function sessionSourceFileRevisionQueryOptions({
 	path,
@@ -703,7 +685,6 @@ export function sessionSourceFileRevisionQueryOptions({
 	source,
 	workspaceVersion,
 	commitSha,
-	hostId,
 }: {
 	path: string;
 	scope: WorkspaceDiffScope;
@@ -712,15 +693,13 @@ export function sessionSourceFileRevisionQueryOptions({
 	source: FilesSource;
 	workspaceVersion?: string;
 	commitSha?: string;
-	hostId?: string;
 }): UseQueryOptions<WorkspaceFileRevision> {
- if(source.kind === "snapshot") return sessionWorkspaceFileRevisionQueryOptions({path,scope:"committed",sessionId,side,view:source.view,commitShas:source.commitShas,hostId});
-	if (source.kind === "workspace") return sessionWorkspaceFileRevisionQueryOptions({ path, scope, sessionId, side, workspaceVersion, commitSha, hostId });
+ if(source.kind === "snapshot") return sessionWorkspaceFileRevisionQueryOptions({path,scope:"committed",sessionId,side,view:source.view,commitShas:source.commitShas});
+	if (source.kind === "workspace") return sessionWorkspaceFileRevisionQueryOptions({ path, scope, sessionId, side, workspaceVersion, commitSha });
 	if (source.kind === "pull_request") {
 		return {
-			queryKey: hostId ? ["session-source-file-revision", hostId, sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", side, path] as const
-				: ["session-source-file-revision", sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", side, path] as const,
-			queryFn: () => fetchPRFileRevision(sessionId, source.number, source.url, path, side, commitSha, hostId),
+			queryKey: ["session-source-file-revision", sessionId, "pull_request", source.url, source.snapshot ?? "", commitSha ?? "", side, path] as const,
+			queryFn: () => fetchPRFileRevision(sessionId, source.number, source.url, path, side, commitSha),
 		};
 	}
 	// Artifacts have no split before/after comparison — they're not diffed
@@ -742,15 +721,13 @@ export async function updateSessionWorkspaceFile({
 	expectedFileFingerprint,
 	path,
 	sessionId,
-	hostId,
 }: {
 	content: string;
 	expectedFileFingerprint: string;
 	path: string;
 	sessionId: string;
-	hostId?: string;
 }): Promise<WorkspaceFileDetail> {
-	const { data, error } = await clientForSessionHost(hostId).PUT("/api/v1/sessions/{sessionId}/workspace/file", {
+	const { data, error } = await apiClient.PUT("/api/v1/sessions/{sessionId}/workspace/file", {
 		params: { path: { sessionId } },
 		body: { content, expectedFileFingerprint, path },
 	});
@@ -768,15 +745,13 @@ export async function updateSessionArtifactFile({
 	expectedFileFingerprint,
 	path,
 	sessionId,
-	hostId,
 }: {
 	content: string;
 	expectedFileFingerprint: string;
 	path: string;
 	sessionId: string;
-	hostId?: string;
 }): Promise<components["schemas"]["ArtifactFileResponse"]> {
-	const { data, error } = await clientForSessionHost(hostId).PUT("/api/v1/sessions/{sessionId}/artifact-files", {
+	const { data, error } = await apiClient.PUT("/api/v1/sessions/{sessionId}/artifact-files", {
 		params: { path: { sessionId } },
 		body: { content, expectedFileFingerprint, path },
 	});
@@ -786,8 +761,8 @@ export async function updateSessionArtifactFile({
 }
 
 /** Deletes one listed file from the session's artifact directory. */
-export async function deleteSessionArtifactFile({ path, sessionId, hostId }: { path: string; sessionId: string; hostId?: string }): Promise<void> {
-	const { error } = await clientForSessionHost(hostId).DELETE("/api/v1/sessions/{sessionId}/artifact-files", {
+export async function deleteSessionArtifactFile({ path, sessionId }: { path: string; sessionId: string; }): Promise<void> {
+	const { error } = await apiClient.DELETE("/api/v1/sessions/{sessionId}/artifact-files", {
 		params: { path: { sessionId }, query: { path } },
 	});
 	if (error) throw apiErrorException(error, "Unable to delete artifact");
@@ -797,13 +772,12 @@ export function sessionWorkspaceSearchQueryOptions(
 	sessionId: string,
 	query: string,
 	errorMessage = "Unable to search workspace files",
-	hostId?: string,
 	limit = 100,
 ) {
 	return {
-		queryKey: hostId ? ["session-workspace-search", hostId, sessionId, query, limit] as const : ["session-workspace-search", sessionId, query, limit] as const,
+		queryKey: ["session-workspace-search", sessionId, query, limit] as const,
 		queryFn: async ({ signal }: { signal?: AbortSignal } = {}): Promise<WorkspaceFileSearchResponse> => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/search", {
+			const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/search", {
 				params: { path: { sessionId }, query: { query, limit } },
 				signal,
 			});
@@ -816,42 +790,42 @@ export function sessionWorkspaceSearchQueryOptions(
 
 // Shared so SessionFileExplorer and SessionInspector resolve to the same cache
 // entry while SSE invalidation remains the normal refresh path.
-export function sessionWorkspaceFilesQueryOptions(sessionId: string, errorMessage = "Unable to load workspace files", hostId?: string) {
+export function sessionWorkspaceFilesQueryOptions(sessionId: string, errorMessage = "Unable to load workspace files") {
 	return {
-		queryKey: sessionWorkspaceFilesQueryKey(sessionId, hostId),
-		queryFn: ({ signal }: { signal?: AbortSignal } = {}) => fetchSessionWorkspaceFiles(sessionId, errorMessage, hostId, signal),
+		queryKey: sessionWorkspaceFilesQueryKey(sessionId),
+		queryFn: ({ signal }: { signal?: AbortSignal } = {}) => fetchSessionWorkspaceFiles(sessionId, errorMessage, signal),
 		retry: retryWorkspaceRead,
 		refetchOnWindowFocus: false,
 	};
 }
 
-const historyKeyPrefix = (sessionId: string, hostId?: string) =>
-	hostId ? ["session-workspace-history", hostId, sessionId] as const : ["session-workspace-history", sessionId] as const;
-const branchesQueryKey = (sessionId: string, hostId?: string) =>
-	hostId ? ["session-workspace-branches", hostId, sessionId] as const : ["session-workspace-branches", sessionId] as const;
+const historyKeyPrefix = (sessionId: string) =>
+	["session-workspace-history", sessionId] as const;
+const branchesQueryKey = (sessionId: string) =>
+	["session-workspace-branches", sessionId] as const;
 
 /**
  * The commits a branch lists. The checked-out branch keeps its original key;
  * another branch or a PR is keyed by the tip the branch list shows, so a moved
  * tip reads a new history.
  */
-export function sessionWorkspaceHistoryQueryOptions(sessionId: string, errorMessage = "Unable to load workspace history", hostId?: string, branch: FilesBranchTarget = CHECKED_OUT_BRANCH) {
-	const prefix = historyKeyPrefix(sessionId, hostId);
+export function sessionWorkspaceHistoryQueryOptions(sessionId: string, errorMessage = "Unable to load workspace history", branch: FilesBranchTarget = CHECKED_OUT_BRANCH) {
+	const prefix = historyKeyPrefix(sessionId);
 	return {
 		queryKey: branch.kind === "branch" ? [...prefix, "branch", branch.name, branch.tipSha ?? ""] as const
 			: branch.kind === "pull_request" ? [...prefix, "pr", branch.url, branch.tipSha ?? ""] as const
 			: prefix,
-		queryFn: ({ signal }: { signal?: AbortSignal } = {}) => fetchSessionWorkspaceHistory(sessionId, errorMessage, hostId, branch, signal),
+		queryFn: ({ signal }: { signal?: AbortSignal } = {}) => fetchSessionWorkspaceHistory(sessionId, errorMessage, branch, signal),
 		staleTime: Infinity,
 		retry: retryWorkspaceRead,
 	};
 }
 
 /** The branches and PRs the review can read. Refetched when the branch menu opens, since nothing watches other branches. */
-export function sessionWorkspaceBranchesQueryOptions(sessionId: string, errorMessage = "Unable to load branches", hostId?: string) {
+export function sessionWorkspaceBranchesQueryOptions(sessionId: string, errorMessage = "Unable to load branches") {
 	return {
-		queryKey: branchesQueryKey(sessionId, hostId),
-		queryFn: () => fetchSessionWorkspaceBranches(sessionId, errorMessage, hostId),
+		queryKey: branchesQueryKey(sessionId),
+		queryFn: () => fetchSessionWorkspaceBranches(sessionId, errorMessage),
 		staleTime: 15_000,
 		retry: retryWorkspaceRead,
 	};
@@ -865,7 +839,6 @@ export function sessionWorkspaceBranchesQueryOptions(sessionId: string, errorMes
 export function sessionWorkspaceCommitSelectionQueryOptions({
 	commitShas,
 	errorMessage = "Unable to combine commits",
-	hostId,
 	selectionKey,
 	sessionId,
 	view,
@@ -873,25 +846,23 @@ export function sessionWorkspaceCommitSelectionQueryOptions({
 }: {
 	commitShas: readonly string[];
 	errorMessage?: string;
-	hostId?: string;
 	selectionKey: string;
 	sessionId: string;
 	view?: WorkspaceViewParams;
 	workspaceVersion?: string;
 }) {
 	return {
-		queryKey: hostId ? ["session-workspace-commit-selection", hostId, sessionId, selectionKey, workspaceVersion ?? ""] as const
-			: ["session-workspace-commit-selection", sessionId, selectionKey, workspaceVersion ?? ""] as const,
-		queryFn: () => fetchWorkspaceCommitSelection({ commitShas, errorMessage, hostId, sessionId, view, workspaceVersion }),
+		queryKey: ["session-workspace-commit-selection", sessionId, selectionKey, workspaceVersion ?? ""] as const,
+		queryFn: () => fetchWorkspaceCommitSelection({ commitShas, errorMessage, sessionId, view, workspaceVersion }),
 		staleTime: Infinity,
 		retry: retryWorkspaceRead,
 	};
 }
 
 /** A moved tip or base: refetch the branch list and the views' histories, whose new tips key new reads. */
-export function invalidateWorkspaceViews(queryClient: QueryClient, sessionId: string, hostId?: string) {
-	const prefix = historyKeyPrefix(sessionId, hostId);
-	void queryClient.invalidateQueries({ queryKey: branchesQueryKey(sessionId, hostId) });
+export function invalidateWorkspaceViews(queryClient: QueryClient, sessionId: string) {
+	const prefix = historyKeyPrefix(sessionId);
+	void queryClient.invalidateQueries({ queryKey: branchesQueryKey(sessionId) });
 	void queryClient.invalidateQueries({ queryKey: prefix, predicate: (query) => query.queryKey.length > prefix.length });
 }
 
@@ -899,12 +870,12 @@ export function workspaceFilesRefetchInterval(state: WorkspaceFileConnectionStat
 	return state === "degraded" || degraded ? WORKSPACE_FILES_DEGRADED_REFETCH_MS : false;
 }
 
-export function useWorkspaceFileConnectionState(sessionId: string, hostId?: string): WorkspaceFileConnectionState {
+export function useWorkspaceFileConnectionState(sessionId: string): WorkspaceFileConnectionState {
 	const subscribe = useCallback(
-		(listener: () => void) => subscribeWorkspaceFileConnectionState(sessionId, listener, hostId),
-		[sessionId, hostId],
+		(listener: () => void) => subscribeWorkspaceFileConnectionState(sessionId, listener),
+		[sessionId],
 	);
-	const getSnapshot = useCallback(() => getWorkspaceFileConnectionState(sessionId, hostId), [sessionId, hostId]);
+	const getSnapshot = useCallback(() => getWorkspaceFileConnectionState(sessionId), [sessionId]);
 	return useSyncExternalStore(subscribe, getSnapshot);
 }
 
@@ -917,10 +888,10 @@ export function isChangedWorkspaceFile(file: WorkspaceFileSummary): boolean {
 // misleading zero while its first request starts. The same moment also
 // preloads the default review's diffs, because that view is unmounted until
 // the Files tab is selected.
-export function useSessionWorkspaceFilesChangedCount(sessionId: string | undefined, hostId?: string): number | undefined {
+export function useSessionWorkspaceFilesChangedCount(sessionId: string | undefined): number | undefined {
 	const queryClient = useQueryClient();
 	const query = useQuery({
-		...sessionWorkspaceFilesQueryOptions(sessionId ?? "", "Unable to load workspace files", hostId),
+		...sessionWorkspaceFilesQueryOptions(sessionId ?? "", "Unable to load workspace files"),
 		enabled: Boolean(sessionId),
 		// Live invalidations keep the inactive tab fresh; polling starts only
 		// when the full Files view is visible.
@@ -929,16 +900,16 @@ export function useSessionWorkspaceFilesChangedCount(sessionId: string | undefin
 	});
 	useEffect(() => {
 		if (!sessionId) return;
-		return subscribeWorkspaceFileChanges(sessionId, queryClient, hostId);
-	}, [queryClient, sessionId, hostId]);
+		return subscribeWorkspaceFileChanges(sessionId, queryClient);
+	}, [queryClient, sessionId]);
 	useEffect(() => {
 		if (!sessionId || query.data === undefined) return;
 		// A picked branch or set of changes is not what the default would warm.
-		if (!followsDefaultSelection(useUiStore.getState().inspectorSessions[sessionUiKey(sessionId, hostId)]?.filesSelection)) return;
-		const data = queryClient.getQueryData<WorkspaceFilesResponse>(sessionWorkspaceFilesQueryKey(sessionId, hostId));
+		if (!followsDefaultSelection(useUiStore.getState().inspectorSessions[sessionUiKey(sessionId)]?.filesSelection)) return;
+		const data = queryClient.getQueryData<WorkspaceFilesResponse>(sessionWorkspaceFilesQueryKey(sessionId));
 		if (!data) return;
-		void prefetchDefaultWorkspaceReviewDiffs(queryClient, sessionId, data, hostId).catch(() => {});
-	}, [query.data, query.dataUpdatedAt, queryClient, sessionId, hostId]);
+		void prefetchDefaultWorkspaceReviewDiffs(queryClient, sessionId, data).catch(() => {});
+	}, [query.data, query.dataUpdatedAt, queryClient, sessionId]);
 	return sessionId ? query.data : undefined;
 }
 
@@ -965,7 +936,7 @@ export function defaultWorkspaceReviewTarget(data: WorkspaceFilesResponse): Revi
 	return buildReviewTarget({ branch: CHECKED_OUT_BRANCH, changes: defaultChanges(CHECKED_OUT_BRANCH, data, legacy), manifest: data, legacy });
 }
 
-export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClient, sessionId: string, data: WorkspaceFilesResponse, hostId?: string) {
+export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClient, sessionId: string, data: WorkspaceFilesResponse) {
 	// The Files tab count can be seeded from a files array alone. Prefetch only
 	// runs against a full workspace response.
 	if (!data.sections) return;
@@ -979,11 +950,11 @@ export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClie
 		const { parsePatchFiles } = await import("@pierre/diffs");
 		const batches: WorkspaceFileSummary[][] = [];
 		for (let index = 0; index < files.length; index += WORKSPACE_REVIEW_BATCH_SIZE) batches.push(files.slice(index, index + WORKSPACE_REVIEW_BATCH_SIZE));
-		const cacheKey = sessionUiKey(sessionId, hostId);
+		const cacheKey = sessionUiKey(sessionId);
 		// An existing entry can be invalidated by a file edit without its summary
 		// version changing. Skip only if every batch is still present and fresh.
 		if (lastPrefetchedReview.get(cacheKey) === token && batches.every((batch) => {
-			const state = queryClient.getQueryState(sessionWorkspaceDiffsQueryKey(sessionId, target.scope, batch.map((file) => file.path), REVIEW_CONTEXT_LINES, false, target.workspaceVersion, target.selectionKey, hostId));
+			const state = queryClient.getQueryState(sessionWorkspaceDiffsQueryKey(sessionId, target.scope, batch.map((file) => file.path), REVIEW_CONTEXT_LINES, false, target.workspaceVersion, target.selectionKey));
 			return state?.data !== undefined && !state.isInvalidated;
 		})) return;
 		lastPrefetchedReview.set(cacheKey, token);
@@ -1001,7 +972,6 @@ export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClie
 					workspaceVersion: target.workspaceVersion,
 					commitShas: target.commitShas,
 					view: target.view,
-					hostId,
 				}),
 				// A prefetch never retries, as fetchQuery's own default.
 				retry: false,
@@ -1033,9 +1003,9 @@ export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClie
 		// no data, and the pane reads that file itself when it mounts.
 		for (const { file, identity } of endOfFile) {
 			await queryClient.prefetchQuery({
-				queryKey: filesReviewEndOfFileQueryKey(sessionId, target.scope, target.selectionKey, file.path, file.fileFingerprint ?? "", identity, hostId),
+				queryKey: filesReviewEndOfFileQueryKey(sessionId, target.scope, target.selectionKey, file.path, file.fileFingerprint ?? "", identity),
 				queryFn: async ({ signal }) => {
-					const read = { commitShas: target.commitShas, view: target.view, sessionId, path: file.path, scope: target.scope, workspaceVersion: target.workspaceVersion, hostId, signal };
+					const read = { commitShas: target.commitShas, view: target.view, sessionId, path: file.path, scope: target.scope, workspaceVersion: target.workspaceVersion, signal };
 					const [before, after] = await Promise.all([
 						fetchWorkspaceFileRevision({ ...read, side: "before" }),
 						fetchWorkspaceFileRevision({ ...read, side: "after" }),
@@ -1052,7 +1022,7 @@ export async function prefetchDefaultWorkspaceReviewDiffs(queryClient: QueryClie
 			});
 		}
 	} catch {
-		const cacheKey = sessionUiKey(sessionId, hostId);
+		const cacheKey = sessionUiKey(sessionId);
 		if (lastPrefetchedReview.get(cacheKey) === token) lastPrefetchedReview.delete(cacheKey);
 	}
 }

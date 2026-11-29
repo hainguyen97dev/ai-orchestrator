@@ -16,12 +16,6 @@ describe("harness update evidence", () => {
 		expect(maintenanceMethodId({ ...advisory, reason: "ownership_unconfirmed" })).toBe("");
 		expect(maintenanceMethodId({ ...advisory, source: "homebrew" })).toBe("homebrew");
 	});
-	it("scopes dismissals to host, agent and target release", () => {
-		const key = harnessUpdateNoticeKey("claude-code", "2.1.292");
-		expect(key).not.toBe(harnessUpdateNoticeKey("claude-code", "2.1.293"));
-		expect(key).not.toBe(harnessUpdateNoticeKey("codex", "2.1.292"));
-		expect(key).not.toBe(harnessUpdateNoticeKey("claude-code", "2.1.292", "remote"));
-	});
 });
 
 describe("updateAdvisoryRefreshInterval", () => {
@@ -48,5 +42,11 @@ describe("harness job and login helpers", () => {
 		expect(needsHarnessLogin({ action: "instructions" }, "unauthorized")).toBe(false);
 		expect(needsHarnessLogin({ action: "login" }, "authorized")).toBe(false);
 		expect(needsHarnessLogin(undefined, "unauthorized")).toBe(false);
+	});
+
+	it("scopes dismissals to agent and target release", () => {
+		const key = harnessUpdateNoticeKey("claude-code", "2.1.292");
+		expect(key).not.toBe(harnessUpdateNoticeKey("claude-code", "2.1.293"));
+		expect(key).not.toBe(harnessUpdateNoticeKey("codex", "2.1.292"));
 	});
 });

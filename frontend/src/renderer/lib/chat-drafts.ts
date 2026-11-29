@@ -29,8 +29,8 @@ export interface ChatDraftScope {
 type ChatDraftScopeInput = string | ChatDraftScope;
 
 /** The new chat page's composer draft; one per host, shared by every project on it. */
-export function newChatDraftScope(hostId?: string): ChatDraftScope {
-	const id = `new-chat:${hostId ?? "local"}`;
+export function newChatDraftScope(): ChatDraftScope {
+	const id = `new-chat:local`;
 	return { sessionId: id, incarnation: id };
 }
 

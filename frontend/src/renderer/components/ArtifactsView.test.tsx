@@ -19,8 +19,8 @@ vi.mock("../hooks/useSettings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../hooks/useSettings")>();
 	return {
 		...actual,
-		useSettings: (...args: Parameters<typeof actual.useSettings>) => {
-			const result = actual.useSettings(...args);
+		useSettings: () => {
+			const result = actual.useSettings();
 			return { ...result, settings: { ...result.settings, cloudControlPlaneUrl: "https://cp.test" } as NonNullable<typeof result.settings> };
 		},
 	};
@@ -39,11 +39,6 @@ vi.mock("./NotificationCenter", () => ({ NotificationCenter: () => <button type=
 
 const mocks = vi.hoisted(() => ({
 	workspaces: [] as WorkspaceSummary[],
-	remoteWorkspaces: [] as WorkspaceSummary[],
-	remoteHosts: [] as Array<{ hostId: string; label: string; url: string; status: "connected" | "offline" }>,
-	remoteFailedHostIds: [] as string[],
-	remoteRefetch: vi.fn(),
-	remoteDel: vi.fn(),
 	agents: [] as Array<Record<string, unknown>>,
 	navigate: vi.fn(),
 	post: vi.fn(),
@@ -96,9 +91,7 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	workspaceQueryKey: ["workspaces"],
 	cloudSessionsQueryKey: ["cloud-sessions"],
-	workspaceQueryKeyForHost: () => ["workspaces"],
 	useWorkspaceQuery: () => ({ data: mocks.workspaces, isLoading: false, error: null }),
-	useRemoteWorkspaces: () => ({ data: mocks.remoteWorkspaces ?? [], failedHostIds: mocks.remoteFailedHostIds, refetch: mocks.remoteRefetch }),
 }));
 vi.mock("../hooks/useCloudCp", () => ({
 	useCloudCp: () => ({ client: { deleteSessionArtifact: mocks.deleteCloudArtifact } }),
@@ -122,14 +115,6 @@ vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () =
 vi.mock("../lib/api-client", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/api-client")>(),
 	apiClient: { POST: mocks.post, GET: mocks.get, DELETE: mocks.del },
-}));
-vi.mock("../lib/local-daemon-client", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../lib/local-daemon-client")>();
-	return { ...actual, clientForSessionHost: (hostId?: string) => hostId ? { DELETE: mocks.remoteDel } : actual.clientForSessionHost(hostId) };
-});
-vi.mock("../lib/shell-context", async (importOriginal) => ({
-	...await importOriginal<typeof import("../lib/shell-context")>(),
-	useShellMaybe: () => ({ remoteHosts: mocks.remoteHosts }),
 }));
 vi.mock("../lib/telemetry", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/telemetry")>(),
@@ -263,11 +248,6 @@ describe("ArtifactsView", () => {
 			disconnect() {}
 		});
 		mocks.workspaces = withArtifacts;
-		mocks.remoteWorkspaces = [];
-		mocks.remoteHosts = [];
-		mocks.remoteFailedHostIds = [];
-		mocks.remoteRefetch.mockReset();
-		mocks.remoteDel.mockReset();
 		mocks.agents = [codexReady];
 		mocks.hideShellTopbar = true;
 		mocks.cloudArtifacts = undefined;

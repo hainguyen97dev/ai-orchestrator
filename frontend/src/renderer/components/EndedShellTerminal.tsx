@@ -3,18 +3,17 @@ import { useTranslation } from "react-i18next";
 import { RotateCcw } from "@/components/app-icons";
 import { useReopenShellTerminal, type ShellTerminal } from "../hooks/useShellTerminals";
 import { apiErrorCode, apiErrorMessage } from "../lib/api-client";
-import type { HostId } from "../lib/session-keys";
 import { Button } from "./ui/button";
 
 const restoring = new Map<string, Promise<unknown>>();
 
-export function EndedShellTerminal({ shell, hostId }: { shell: ShellTerminal; hostId?: HostId }) {
+export function EndedShellTerminal({ shell }: { shell: ShellTerminal; }) {
 	const { t } = useTranslation();
-	const { mutateAsync } = useReopenShellTerminal(hostId);
+	const { mutateAsync } = useReopenShellTerminal();
 	const [error, setError] = useState<unknown>();
 	const { handleId, resumeHarness } = shell;
 	useEffect(() => {
-		const key = `${hostId ?? ""}\u0000${handleId}`;
+		const key = `\u0000${handleId}`;
 		let attempt = restoring.get(key);
 		if (!attempt) {
 			attempt = mutateAsync({ handleId, ...(resumeHarness ? { resumeAgent: true } : {}) });
@@ -23,7 +22,7 @@ export function EndedShellTerminal({ shell, hostId }: { shell: ShellTerminal; ho
 			attempt.then(settled, settled);
 		}
 		attempt.catch(setError);
-	}, [handleId, hostId, mutateAsync, resumeHarness]);
+	}, [handleId, mutateAsync, resumeHarness]);
 
 	if (!error) {
 		return <div aria-busy="true" className="terminal-surface h-full" data-testid="ended-shell-terminal" />;

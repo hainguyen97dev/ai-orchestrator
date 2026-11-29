@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceScope } from "../hooks/useWorkspaceQuery";
 import { spawnOrchestrator } from "../lib/spawn-orchestrator";
-import { openRemoteOrchestrator } from "../lib/local-daemon-client";
 import { apiErrorCode } from "../lib/api-client";
 import { useUiStore } from "../stores/ui-store";
 import { hasConfiguredOrchestratorAgent, isOrchestratorSession } from "../types/workspace";
@@ -21,14 +20,13 @@ import {
 type RestoreUnavailableDialogProps = {
 	open: boolean;
 	session: WorkspaceSession;
-	hostId?: string;
 	onOpenChange: (open: boolean) => void;
 	onRecreated: (newOrchestratorId: string) => void;
 };
 
-export function RestoreUnavailableDialog({ open, session, hostId, onOpenChange, onRecreated }: RestoreUnavailableDialogProps) {
+export function RestoreUnavailableDialog({ open, session, onOpenChange, onRecreated }: RestoreUnavailableDialogProps) {
 	const { t } = useTranslation();
-	const workspaceQuery = useWorkspaceScope(session.workspaceId, undefined, hostId);
+	const workspaceQuery = useWorkspaceScope(session.workspaceId, undefined);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | undefined>();
 	const orchestrator = isOrchestratorSession(session);
@@ -52,15 +50,13 @@ export function RestoreUnavailableDialog({ open, session, hostId, onOpenChange, 
 			// leave the project with none if the daemon rejects with AGENT_REQUIRED
 			// (an older host or a machine with no launchable agent installed). When
 			// no live orchestrator exists, clean=false still starts a new one.
-			const id = hostId
-				? await openRemoteOrchestrator(hostId, session.workspaceId, undefined, undefined, hasOrchestratorAgent, "restore_dialog")
-				: await spawnOrchestrator(session.workspaceId, "restore_dialog", hasOrchestratorAgent);
+			const id = await spawnOrchestrator(session.workspaceId, "restore_dialog", hasOrchestratorAgent);
 			onOpenChange(false);
 			onRecreated(id);
 		} catch (err) {
 			if (apiErrorCode(err) === "AGENT_REQUIRED") {
 				onOpenChange(false);
-				useUiStore.getState().openProjectSettings(session.workspaceId, { hostId, section: "agents" });
+				useUiStore.getState().openProjectSettings(session.workspaceId, { section: "agents" });
 				return;
 			}
 			setError(err instanceof Error ? err.message : t("restoreUnavailable.createFailed"));

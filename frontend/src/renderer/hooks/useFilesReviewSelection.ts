@@ -72,14 +72,12 @@ export type FilesReviewSelection = {
  */
 export function useFilesReviewSelection({
 	sessionId,
-	hostId,
 	manifest,
 	projectKind,
 	checkedOutBranch,
 	onBranchChange,
 }: {
 	sessionId: string;
-	hostId?: string;
 	/** The session's branch, which names the checked-out pick until the branch list arrives. */
 	checkedOutBranch?: string;
 	/** The checked-out manifest. History and branches wait for it, so they never hold up opening Files. */
@@ -91,7 +89,7 @@ export function useFilesReviewSelection({
 }): FilesReviewSelection {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const uiKey = sessionUiKey(sessionId, hostId);
+	const uiKey = sessionUiKey(sessionId);
 	const stored = useUiStore((state) => state.inspectorSessions[uiKey]?.filesSelection) ?? DEFAULT_FILES_SELECTION;
 	const setFilesSelection = useUiStore((state) => state.setFilesSelection);
 	const resetFilesSelection = useUiStore((state) => state.resetFilesSelection);
@@ -114,7 +112,7 @@ export function useFilesReviewSelection({
 	// keys a new history read, so the review follows it.
 	const viewingOtherBranch = branch.kind !== "checked_out";
 	const branchesQuery = useQuery({
-		...sessionWorkspaceBranchesQueryOptions(sessionId, t("files.branches.error"), hostId),
+		...sessionWorkspaceBranchesQueryOptions(sessionId, t("files.branches.error")),
 		enabled: Boolean(manifest) && !legacy && !scratch,
 		refetchInterval: viewingOtherBranch ? OTHER_BRANCH_REFRESH_MS : false,
 		// "always": the list counts as fresh for 15s, which would skip a focus read.
@@ -127,7 +125,7 @@ export function useFilesReviewSelection({
 	// Key another branch's history by the tip the list shows now, so a moved tip reads anew.
 	const historyBranch: FilesBranchTarget = branch.kind === "checked_out" || !selectedRow?.tipSha || prBranchRow ? branch : { ...branch, tipSha: selectedRow.tipSha };
 	const historyQuery = useQuery({
-		...sessionWorkspaceHistoryQueryOptions(sessionId, t("files.error.loadWorkspace"), hostId, historyBranch),
+		...sessionWorkspaceHistoryQueryOptions(sessionId, t("files.error.loadWorkspace"), historyBranch),
 		enabled: Boolean(manifest) && !(uncommittedOnly && branch.kind === "checked_out"),
 	});
 	const history = historyQuery.data;
@@ -140,7 +138,6 @@ export function useFilesReviewSelection({
 		...sessionWorkspaceCommitSelectionQueryOptions({
 			commitShas: request?.commitShas ?? [],
 			errorMessage: t("files.error.loadWorkspace"),
-			hostId,
 			selectionKey: request?.selectionKey ?? "",
 			sessionId,
 			view: request?.view,
@@ -177,8 +174,8 @@ export function useFilesReviewSelection({
 	// A moved tip or base fails the read it fenced; the new one arrives under new keys.
 	const selectionErrorCode = workspaceErrorCode(selectionQuery.error);
 	useEffect(() => {
-		if (selectionErrorCode === "WORKSPACE_REF_MOVED") invalidateWorkspaceViews(queryClient, sessionId, hostId);
-	}, [hostId, queryClient, selectionErrorCode, sessionId]);
+		if (selectionErrorCode === "WORKSPACE_REF_MOVED") invalidateWorkspaceViews(queryClient, sessionId);
+	}, [queryClient, selectionErrorCode, sessionId]);
 
 	// The picked branch or PR left the whole list, or its history says it is
 	// gone. A capped list leaves branches out, so missing from it proves nothing;

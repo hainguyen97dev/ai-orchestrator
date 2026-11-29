@@ -9,7 +9,6 @@ import { agentLabel } from "../lib/agent-options";
 import { isConcreteModelID, modelChoiceLabel } from "../lib/agent-model-choices";
 import {
 	buildRankedAgentOptions,
-	isLaunchableAgent,
 	isReadyAgent,
 	type AgentInfo,
 	type RankedAgentOption,
@@ -57,7 +56,6 @@ export function ReviewerSelect({
 	model = "",
 	mode = "",
 	projectId,
-	hostId,
 	triggerClassName,
 	ariaLabel,
 	defaultHarness,
@@ -73,7 +71,6 @@ export function ReviewerSelect({
 	model?: string;
 	mode?: string;
 	projectId?: string;
-	hostId?: string;
 	triggerClassName?: string;
 	ariaLabel?: string;
 	defaultHarness: string;
@@ -100,7 +97,7 @@ export function ReviewerSelect({
 		priorityRank: REVIEWER_AGENT_PRIORITY_RANK,
 		fallbackAgents,
 	});
-	const isSelectable = hostId ? isLaunchableAgent : isReadyAgent;
+	const isSelectable = isReadyAgent;
 	const selectableOptions = options.filter((agent) => {
 		if (agents !== undefined && !isSelectable(agent)) return false;
 		if (agent.id === excludedHarness) return false;
@@ -111,9 +108,9 @@ export function ReviewerSelect({
 	const defaultHarnessLabel = catalogDefaultLabel && catalogDefaultLabel !== defaultHarness ? catalogDefaultLabel : agentLabel(defaultHarness);
 	const effectiveHarness = value || defaultHarness;
 	const needsSetup = agents !== undefined && Boolean(effectiveHarness && !options.some((agent) => agent.id === effectiveHarness && isSelectable(agent)));
-	const management = useAgentManagementMenu(needsSetup ? effectiveHarness : undefined, hostId);
+	const management = useAgentManagementMenu(needsSetup ? effectiveHarness : undefined);
 	const menuProjectID = projectId ?? "";
-	const triggerCatalog = useQuery(agentModelsQueryOptions(effectiveHarness, menuProjectID, hostId));
+	const triggerCatalog = useQuery(agentModelsQueryOptions(effectiveHarness, menuProjectID));
 
 	useEffect(() => {
 		if (!menuOpen) return;
@@ -124,9 +121,9 @@ export function ReviewerSelect({
 		}
 		for (const harness of harnesses) {
 			if (!harness) continue;
-			void queryClient.prefetchQuery(agentModelsQueryOptions(harness, menuProjectID, hostId));
+			void queryClient.prefetchQuery(agentModelsQueryOptions(harness, menuProjectID));
 		}
-	}, [defaultHarness, hostId, menuOpen, menuProjectID, queryClient, selectableOptions]);
+	}, [defaultHarness, menuOpen, menuProjectID, queryClient, selectableOptions]);
 	// An unidentified model is left off the trigger rather than labelled.
 	const selectedModelLabel = modelOrModeLabel(triggerCatalog.data, model, mode, "");
 	const triggerLabel = [value ? agentLabel(value) : defaultHarnessLabel, harnessOnly ? null : selectedModelLabel]
@@ -163,7 +160,6 @@ export function ReviewerSelect({
 						onConfigChange?.(nextHarness, nextConfig);
 					}}
 					projectId={menuProjectID}
-					hostId={hostId}
 					harnessOnly={harnessOnly}
 					resolvedHarness={defaultHarness}
 					persistHarness=""
@@ -182,7 +178,6 @@ export function ReviewerSelect({
 							onConfigChange?.(nextHarness, nextConfig);
 						}}
 						projectId={menuProjectID}
-						hostId={hostId}
 						harnessOnly={harnessOnly}
 						resolvedHarness={agent.id}
 						persistHarness={agent.id}
@@ -202,7 +197,6 @@ function ReviewerHarnessOption({
 	currentMode,
 	onSelect,
 	projectId,
-	hostId,
 	harnessOnly,
 	resolvedHarness,
 	persistHarness,
@@ -214,7 +208,6 @@ function ReviewerHarnessOption({
 	currentMode: string;
 	onSelect: (harness: string, config: ReviewerAgentConfig) => void;
 	projectId: string;
-	hostId?: string;
 	harnessOnly: boolean;
 	resolvedHarness: string;
 	persistHarness: string;
@@ -223,7 +216,7 @@ function ReviewerHarnessOption({
 	const { t } = useTranslation();
 	const [open, setOpen] = useState(false);
 	const catalogQuery = useQuery({
-		...agentModelsQueryOptions(resolvedHarness, projectId, hostId),
+		...agentModelsQueryOptions(resolvedHarness, projectId),
 		enabled: false,
 	});
 	const catalog = catalogQuery.data;
@@ -232,7 +225,6 @@ function ReviewerHarnessOption({
 	const isCurrentHarness = effectiveCurrentHarness !== "" && effectiveCurrentHarness === effectivePersistHarness;
 	const isCurrentDefaultSelection = isCurrentHarness && currentModel === "" && currentMode === "";
 	const { models: offeredModels } = useOfferedModels(resolvedHarness, catalog?.models, {
-		hostId,
 		keep: isCurrentHarness ? [currentModel, currentMode] : [],
 	});
 	const options = modelOptions(catalog, offeredModels);

@@ -47,16 +47,16 @@ export const useOrchestratorReplyStore = create<OrchestratorReplyStore>((set, ge
 	return { ...load(), recordReply: advance("replyAt"), markSeen: advance("seenAt"), markHandled: advance("handledAt") };
 });
 
-export const orchestratorReplyKey = (projectId: string, hostId?: string) => `${hostId ?? ""}:${projectId}`;
+export const orchestratorReplyKey = (projectId: string) => `:${projectId}`;
 
 type Check = { standsOut: boolean | "unsure"; yoursWaiting: boolean };
 
 const checks = new Map<string, Promise<Check>>();
 
-function settledTurnsStandOut(id: string, sessionId: string, hostId: string | undefined, since: number, until: number): Promise<Check> {
+function settledTurnsStandOut(id: string, sessionId: string, since: number, until: number): Promise<Check> {
 	let check = checks.get(id);
 	if (!check) {
-		check = fetchRecentConversation(sessionId, hostId).then((snapshot): Check => {
+		check = fetchRecentConversation(sessionId).then((snapshot): Check => {
 			const prompted = new Set(snapshot.items.flatMap((item) => isUserQueuePrompt(item) && item.turnId ? [item.turnId] : []));
 			const yoursWaiting = snapshot.turns.some((turn) => (turn.hasHumanPrompt || prompted.has(turn.id)) && (turn.state === "queued" || turn.state === "running"));
 			if (snapshot.hasMoreBefore && !(Date.parse(snapshot.items[0]?.createdAt ?? "") <= since)) return { standsOut: true, yoursWaiting };
@@ -95,13 +95,12 @@ export type OrchestratorReplyState = "working" | "unread" | null;
  * calls inside a turn keep it working. Viewing the orchestrator marks its
  * replies seen; both facts persist per project across restarts.
  */
-export function useOrchestratorReplyState({ projectId, hostId, orchestrator, viewing }: {
+export function useOrchestratorReplyState({ projectId, orchestrator, viewing }: {
 	projectId?: string;
-	hostId?: string;
 	orchestrator?: WorkspaceSession;
 	viewing: boolean;
 }): OrchestratorReplyState {
-	const key = projectId ? orchestratorReplyKey(projectId, hostId) : "";
+	const key = projectId ? orchestratorReplyKey(projectId) : "";
 	const replyAt = useOrchestratorReplyStore((state) => state.replyAt[key] ?? 0);
 	const seenAt = useOrchestratorReplyStore((state) => state.seenAt[key] ?? 0);
 	const handledAt = useOrchestratorReplyStore((state) => state.handledAt[key] ?? 0);
@@ -130,7 +129,7 @@ export function useOrchestratorReplyState({ projectId, hostId, orchestrator, vie
 			return;
 		}
 		const checkedFrom = Date.now();
-		void settledTurnsStandOut(`${key}:${at}:${prev.since}`, orchestrator.id, hostId, prev.since, at).then(({ standsOut, yoursWaiting }) => {
+		void settledTurnsStandOut(`${key}:${at}:${prev.since}`, orchestrator.id, prev.since, at).then(({ standsOut, yoursWaiting }) => {
 			if (!yoursWaiting) useOrchestratorReplyStore.getState().markHandled(key, lastUserAt);
 			const now = previous.current;
 			if (standsOut === "unsure" && now?.id === orchestrator.id && now.working) {
@@ -142,7 +141,7 @@ export function useOrchestratorReplyState({ projectId, hostId, orchestrator, vie
 			replies.recordReply(key, at);
 			if (viewedAt.current >= checkedFrom) replies.markSeen(key, at);
 		});
-	}, [activityState, hostId, key, lastActivityAt, lastUserAt, orchestrator, quiet, viewing, working]);
+	}, [activityState, key, lastActivityAt, lastUserAt, orchestrator, quiet, viewing, working]);
 	useEffect(() => {
 		if (viewing && key && replyAt > seenAt) useOrchestratorReplyStore.getState().markSeen(key, replyAt);
 	}, [key, replyAt, seenAt, viewing]);

@@ -6,7 +6,10 @@ import { chatFixtureEmpty } from "../lib/chat-fixture";
 import type { ConversationMessage, ConversationSnapshot } from "../types/conversation";
 
 const { clientForSessionHost, post } = vi.hoisted(() => ({ clientForSessionHost: vi.fn(), post: vi.fn() }));
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost }));
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (clientForSessionHost)()[key as never] }),
+}));
 import { useConversationPromptSuggestion } from "./useConversationPromptSuggestion";
 
 const settled: ConversationSnapshot = {
@@ -200,44 +203,24 @@ describe("useConversationPromptSuggestion", () => {
 		expect(post).toHaveBeenCalledTimes(2);
 	});
 
-	it("cancels an obsolete turn and uses the owning remote daemon", async () => {
-		let resolveFirst!: (value: unknown) => void;
-		let firstSignal: AbortSignal | undefined;
-		post.mockImplementationOnce((_path, options: { signal: AbortSignal }) => {
-			firstSignal = options.signal;
-			return new Promise((resolve) => { resolveFirst = resolve; });
-		}).mockResolvedValue({ data: { turnId: "turn-2", prompt: "Review the tests." } });
-		const { result, rerender } = renderHook(({ snapshot }) => useConversationPromptSuggestion(snapshot, true, "host-2"), {
+	it("keeps sessions, conversations, and branches in separate suggestion contexts", async () => {
+		const { result, rerender } = renderHook(({ snapshot }) => useConversationPromptSuggestion(snapshot, true), {
 			wrapper: wrapperFor(), initialProps: { snapshot: settled },
-		});
-		await waitFor(() => expect(post).toHaveBeenCalledOnce());
-		rerender({ snapshot: { ...settled, turns: [...settled.turns, { id: "turn-2", state: "completed", requestedAt: "" }] } });
-		expect(firstSignal?.aborted).toBe(true);
-		await waitFor(() => expect(result.current?.text).toBe("Review the tests."));
-		await act(async () => resolveFirst({ data: { turnId: "turn-1", prompt: "Obsolete." } }));
-		expect(result.current?.text).toBe("Review the tests.");
-		expect(clientForSessionHost).toHaveBeenCalledWith("host-2");
-	});
-
-	it("keeps sessions, conversations, branches, and hosts in separate suggestion contexts", async () => {
-		const { result, rerender } = renderHook(({ snapshot, hostId }) => useConversationPromptSuggestion(snapshot, true, hostId), {
-			wrapper: wrapperFor(), initialProps: { snapshot: settled, hostId: "host-1" },
 		});
 		await waitFor(() => expect(result.current?.text).toBe("Explain the fix."));
 		const ids = new Set([result.current?.id]);
 		for (const props of [
-			{ snapshot: { ...settled, sessionId: "session-2" }, hostId: "host-1" },
-			{ snapshot: { ...settled, conversationId: "conversation-2" }, hostId: "host-1" },
-			{ snapshot: { ...settled, activeBranchId: "branch-2" }, hostId: "host-1" },
-			{ snapshot: settled, hostId: "host-2" },
+			{ snapshot: { ...settled, sessionId: "session-2" } },
+			{ snapshot: { ...settled, conversationId: "conversation-2" } },
+			{ snapshot: { ...settled, activeBranchId: "branch-2" } },
 		]) {
 			rerender(props);
 			expect(result.current).toBeUndefined();
 			await waitFor(() => expect(result.current?.text).toBe("Explain the fix."));
 			ids.add(result.current?.id);
 		}
-		expect(post).toHaveBeenCalledTimes(5);
-		expect(ids.size).toBe(5);
+		expect(post).toHaveBeenCalledTimes(4);
+		expect(ids.size).toBe(4);
 	});
 
 	it.each([
@@ -258,5 +241,23 @@ describe("useConversationPromptSuggestion", () => {
 		const second = renderHook(() => useConversationPromptSuggestion(settled, true), { wrapper });
 		expect(second.result.current).toBeUndefined();
 		expect(post).toHaveBeenCalledOnce();
+	});
+
+	it("cancels an obsolete turn", async () => {
+		let resolveFirst!: (value: unknown) => void;
+		let firstSignal: AbortSignal | undefined;
+		post.mockImplementationOnce((_path, options: { signal: AbortSignal }) => {
+			firstSignal = options.signal;
+			return new Promise((resolve) => { resolveFirst = resolve; });
+		}).mockResolvedValue({ data: { turnId: "turn-2", prompt: "Review the tests." } });
+		const { result, rerender } = renderHook(({ snapshot }) => useConversationPromptSuggestion(snapshot, true), {
+			wrapper: wrapperFor(), initialProps: { snapshot: settled },
+		});
+		await waitFor(() => expect(post).toHaveBeenCalledOnce());
+		rerender({ snapshot: { ...settled, turns: [...settled.turns, { id: "turn-2", state: "completed", requestedAt: "" }] } });
+		expect(firstSignal?.aborted).toBe(true);
+		await waitFor(() => expect(result.current?.text).toBe("Review the tests."));
+		await act(async () => resolveFirst({ data: { turnId: "turn-1", prompt: "Obsolete." } }));
+		expect(result.current?.text).toBe("Review the tests.");
 	});
 });

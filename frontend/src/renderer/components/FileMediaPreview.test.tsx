@@ -5,9 +5,6 @@ import { aoBridge } from "../lib/bridge";
 import { FileMediaPreview } from "./FileMediaPreview";
 
 vi.mock("../lib/api-client", () => ({ getApiBaseUrl: () => "http://127.0.0.1:3001" }));
-vi.mock("../hooks/useLocalHostConnection", () => ({
-	useHostConnection: (hostId?: string) => ({ baseUrl: hostId === "remote" ? "http://127.0.0.1:4000/token" : undefined }),
-}));
 
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "pdf.worker.js" }));
 const textLayer = vi.hoisted(() => ({ render: vi.fn(async () => {}), cancel: vi.fn() }));
@@ -30,17 +27,6 @@ describe("FileMediaPreview", () => {
 	it.each(["image", "video", "audio"] as const)("uses renderer-origin CORS for protected %s", (kind) => {
 		render(<FileMediaPreview kind={kind} path="media" sessionId="s1" source={{kind: "workspace"}} version={1} />);
 		expect(screen.getByLabelText("media")).toHaveAttribute("crossorigin", "anonymous");
-	});
-
-	it("encodes paths and streams from the selected remote host", () => {
-		render(<FileMediaPreview hostId="remote" kind="video" path="clips/a #1.mp4" sessionId="session 1" source={{ kind: "workspace" }} version={7} />);
-		expect(screen.getByLabelText("clips/a #1.mp4")).toHaveAttribute("src", "http://127.0.0.1:4000/token/api/v1/sessions/session%201/preview/files/clips/a%20%231.mp4?raw=true&v=7");
-	});
-
-	it("does not fall back to local media when the selected host is offline", () => {
-		render(<FileMediaPreview hostId="offline" kind="audio" path="voice.mp3" sessionId="session-1" source={{ kind: "workspace" }} version={1} />);
-		expect(screen.getByText("Unable to load this file.")).toBeInTheDocument();
-		expect(screen.queryByLabelText("voice.mp3")).not.toBeInTheDocument();
 	});
 
 	it("retries a changed artifact URL after a failed load", () => {

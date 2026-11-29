@@ -1,5 +1,5 @@
 import { useUiStore } from "../stores/ui-store";
-import { sessionUiKey, type HostId } from "./session-keys";
+import { sessionUiKey } from "./session-keys";
 
 /**
  * Carries a search result's match into the session that result opens.
@@ -91,7 +91,6 @@ export function subscribeSessionSearchReveal(sessionId: string, listener: () => 
 export type SessionSearchMatchTarget = {
 	sessionId: string;
 	/** The machine the session is on; absent for this machine. */
-	hostId?: HostId;
 	messageId?: string;
 	snippet: string;
 	/** Matched spans in the snippet (UTF-16 offsets, as the daemon returns them). */
@@ -135,7 +134,7 @@ const ACTIVITY_MATCH_KINDS = new Set(["tool", "command", "path"]);
 export function revealSessionSearchMatch(target: SessionSearchMatchTarget): void {
 	if (!target.messageId) return;
 	const text = sessionSearchMatchText(target.snippet, target.highlights);
-	const sessionKey = sessionUiKey(target.sessionId, target.hostId);
+	const sessionKey = sessionUiKey(target.sessionId);
 	if (target.reviewId) {
 		useUiStore.getState().requestChatMessageFocus(sessionKey, target.messageId, text, target.reviewId);
 		return;

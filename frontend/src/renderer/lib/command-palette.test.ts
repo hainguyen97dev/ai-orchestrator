@@ -104,10 +104,9 @@ describe("session import commands", () => {
 		["Scratch", { id: STANDALONE_WORKSPACE_ID, kind: STANDALONE_PROJECT_KIND }],
 		["Cloud", { kind: CLOUD_PROJECT_KIND }],
 		["shared", { shared: {} }],
-		["connected host", { hostId: "host-a" }],
 	] satisfies [string, Partial<WorkspaceSummary>][])("omits project import for %s", (_name, overrides) => {
 		const workspace = { ...workspaces()[0]!, ...overrides };
-		const items = byId(buildCommands({ workspaces: [workspace], currentProjectId: workspace.id, currentHostId: workspace.hostId }));
+		const items = byId(buildCommands({ workspaces: [workspace], currentProjectId: workspace.id }));
 		expect(items.has("current-import-sessions")).toBe(false);
 		expect(items.get("global-import-sessions")?.action).toEqual({ kind: "open-session-import" });
 	});

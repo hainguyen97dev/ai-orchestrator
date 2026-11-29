@@ -4,9 +4,8 @@ import {
 	useSessionInterfaceTransitionStatus,
 } from "./useSessionInterfaceTransition";
 import { sessionAgentExited, sessionIsActive, type WorkspaceSession } from "../types/workspace";
-import { apiErrorCode, apiErrorMessage } from "../lib/api-client";
+import { apiErrorCode, apiErrorMessage, apiClient } from "../lib/api-client";
 import { appI18n } from "../i18n";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { sessionUiKey } from "../lib/session-keys";
 
 const resumesInFlight = new Map<string, Promise<void>>();
@@ -44,9 +43,9 @@ export function resumeOpenElsewhere(error: unknown): boolean {
  * session. Hovering a session starts it early; opening the session then joins
  * the same request instead of being refused as a second resume.
  */
-export function resumeAgentOnOpen(sessionId: string, hostId?: string): Promise<void> {
-	return resumeOnce(sessionUiKey(sessionId, hostId), async () => {
-		const { error, response } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/resume-agent", {
+export function resumeAgentOnOpen(sessionId: string): Promise<void> {
+	return resumeOnce(sessionUiKey(sessionId), async () => {
+		const { error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/resume-agent", {
 			params: { path: { sessionId } },
 		});
 		if (error) throw resumeAgentError(error, response.status);
@@ -74,9 +73,9 @@ export function canResumeAgent(
 	);
 }
 
-export function useCanResumeAgent(session: WorkspaceSession | undefined, hostId?: string): boolean {
+export function useCanResumeAgent(session: WorkspaceSession | undefined): boolean {
 	const baseEligible = canResumeAgent(session);
-	const interfaceTransition = useSessionInterfaceTransitionStatus(baseEligible ? session?.id : undefined, hostId);
+	const interfaceTransition = useSessionInterfaceTransitionStatus(baseEligible ? session?.id : undefined);
 	return Boolean(
 		baseEligible &&
 			!interfaceTransition.isLoading &&

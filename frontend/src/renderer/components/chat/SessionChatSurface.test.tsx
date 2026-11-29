@@ -127,7 +127,7 @@ vi.mock("../../lib/api-client", () => ({
 const permissionModesState = vi.hoisted(() => ({ known: true }));
 const conversationCommandArgs = vi.hoisted(() => [] as unknown[][]);
 vi.mock("../../hooks/useChatPermissionModes", () => ({
-	useChatPermissionModes: (_hostId: string | undefined, harness: string | undefined) =>
+	useChatPermissionModes: (harness: string | undefined) =>
 		harness && permissionModesState.known ? new Map([[harness, ["default", "accept-edits", "bypass-permissions"]]]) : undefined,
 }));
 
@@ -271,7 +271,6 @@ vi.mock("./ChatWorkspace", async () => {
 	};
 });
 
-import { sessionUiKey } from "../../lib/session-keys";
 import { SessionChatSurface } from "./SessionChatSurface";
 import {
 	peekSessionSearchReveal,
@@ -340,7 +339,7 @@ afterEach(() => {
 });
 
 // The skills hook also takes the remembered list; these tests are about gating.
-const catalogCall = (hook: unknown) => (hook as ReturnType<typeof vi.fn>).mock.lastCall?.slice(0, 3);
+const catalogCall = (hook: unknown) => (hook as ReturnType<typeof vi.fn>).mock.lastCall?.slice(0, 2);
 
 describe("SessionChatSurface recovery", () => {
 	it.each<[string, WorkspaceSession, boolean]>([
@@ -349,7 +348,7 @@ describe("SessionChatSurface recovery", () => {
 		["a session read as terminated", { ...session, status: "terminated" }, true],
 	])("tells the commands whether %s can only be restored", (_name, target, terminated) => {
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={target} /></Wrapper>);
-		expect(conversationCommandArgs.at(-1)).toEqual([target.id, undefined, terminated, false, undefined]);
+		expect(conversationCommandArgs.at(-1)).toEqual([target.id, terminated, false, undefined]);
 	});
 
 	it("takes files only once an archived session is back", () => {
@@ -376,7 +375,7 @@ describe("SessionChatSurface recovery", () => {
 			turns: [{ id: "turn-1", state: "running", requestedAt: "2026-11-16T00:00:00Z" }],
 		};
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
-		expect(conversationCommandArgs.at(-1)).toEqual([session.id, undefined, false, true, "turn-1"]);
+		expect(conversationCommandArgs.at(-1)).toEqual([session.id, false, true, "turn-1"]);
 	});
 });
 
@@ -472,7 +471,7 @@ describe("SessionChatSurface pending switch effort", () => {
 		// Switched from another window: this one only sees the new agent.
 		conversationState.snapshot = { ...snapshotFor(session.id), harness: "codex" };
 		view.rerender(<Wrapper client={client}><SessionChatSurface session={{ ...session }} /></Wrapper>);
-		expect(clearCatalogsMock).toHaveBeenCalledWith(client, session.id, undefined);
+		expect(clearCatalogsMock).toHaveBeenCalledWith(client, session.id);
 	});
 
 	it("keeps the pick when a switch got no clear answer, until the chat shows its agent", async () => {
@@ -558,30 +557,6 @@ describe("SessionChatSurface search reveal", () => {
 		await waitFor(() => expect(screen.getByTestId("annotation-request")).toHaveTextContent("msg-2"));
 		expect(screen.getByTestId("annotation-text")).toHaveTextContent("timeout");
 		expect(peekSessionSearchReveal("sess-1")).toBeUndefined();
-	});
-
-	// A match on another machine is keyed by host and id. This machine's open
-	// session with the same id must not take it, and that machine's session must.
-	it("takes only its own machine's search target", async () => {
-		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const remoteKey = sessionUiKey("sess-1", "h_air");
-		requestSessionSearchReveal(remoteKey, { messageId: "msg-remote", text: "flaky", find: true });
-		const local = render(
-			<Wrapper client={client}>
-				<SessionChatSurface session={session} />
-			</Wrapper>,
-		);
-		expect(screen.getByTestId("annotation-request")).not.toHaveTextContent("msg-remote");
-		expect(peekSessionSearchReveal(remoteKey)).toMatchObject({ messageId: "msg-remote" });
-		local.unmount();
-
-		render(
-			<Wrapper client={client}>
-				<SessionChatSurface session={session} hostId="h_air" />
-			</Wrapper>,
-		);
-		await waitFor(() => expect(screen.getByTestId("annotation-request")).toHaveTextContent("msg-remote"));
-		expect(peekSessionSearchReveal(remoteKey)).toBeUndefined();
 	});
 
 	// Main's find in chat (useChatFind) searches the whole history; a result
@@ -1318,13 +1293,13 @@ describe("controller catalogs during an interface handoff", () => {
 		const client = new QueryClient();
 		const { rerender } = render(<Wrapper client={client}><SessionChatSurface session={session} controllerTransitioning /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, false, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, false]);
 		}
 
 		conversationState.snapshot = { capabilities: ["config_options"], controller: { state: "ready" } };
 		rerender(<Wrapper client={client}><SessionChatSurface session={session} /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, true, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, true]);
 		}
 	});
 
@@ -1340,18 +1315,18 @@ describe("controller catalogs during an interface handoff", () => {
 		const client = new QueryClient();
 		const { rerender } = render(<Wrapper client={client}><SessionChatSurface session={session} agentResuming /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, false, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, false]);
 		}
 
 		rerender(<Wrapper client={client}><SessionChatSurface session={{ ...session, needsResume: true }} agentResuming /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, false, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, false]);
 		}
 
 		conversationState.snapshot = { capabilities: ["config_options"], controller: { state: "ready" } };
 		rerender(<Wrapper client={client}><SessionChatSurface session={{ ...session, needsResume: true }} agentResuming /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, true, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, true]);
 		}
 	});
 
@@ -1359,7 +1334,7 @@ describe("controller catalogs during an interface handoff", () => {
 		conversationState.snapshot = { capabilities: ["config_options"], controller: { state: "stopped" } };
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
 		for (const hook of [useConversationConfigOptions, useConversationModels, useConversationSkills]) {
-			expect(catalogCall(hook)).toEqual([session.id, false, undefined]);
+			expect(catalogCall(hook)).toEqual([session.id, false]);
 		}
 	});
 });
@@ -1429,17 +1404,14 @@ describe("side command routing", () => {
 		conversationState.snapshot = { ...conversationState.snapshot, capabilities: ["resume"] };
 	});
 
-	it.each([
-		["the harness cannot resume", [], undefined],
-		["the session is on another machine", ["resume"], "h_air"],
-	] as const)("sends /btw to the main chat when %s", async (_case, capabilities, hostId) => {
-		conversationState.snapshot = { ...conversationState.snapshot, capabilities: [...capabilities] };
+	it("sends /btw to the main chat when the harness cannot resume", async () => {
+		conversationState.snapshot = { ...conversationState.snapshot, capabilities: [] };
 		sideMocks.create.mockReset();
 		const mainSend = conversationCommandState.send;
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		render(
 			<Wrapper client={queryClient}>
-				<SessionChatSurface session={{ ...session, provider: "codex" }} hostId={hostId} />
+				<SessionChatSurface session={{ ...session, provider: "codex" }} />
 			</Wrapper>,
 		);
 		await act(async () => {

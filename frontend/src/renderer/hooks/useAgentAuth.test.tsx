@@ -99,8 +99,8 @@ describe("agent authentication hooks", () => {
 		const request = vi.spyOn(aoBridge.agentLogin, "request").mockResolvedValue({ status: 202, body: snapshot });
 		const post = vi.spyOn(apiClient, "POST");
 		await expect(startAgentUILogin("codex", "browser", "")).resolves.toEqual(snapshot);
-		await expect(startAgentUILogin("codex", "api_key", "test-secret", "local")).resolves.toEqual(snapshot);
-		await expect(startAgentUILogin("openhands", "env_LLM_API_KEY", "test-key", "local", "anthropic/claude-sonnet-4-5")).resolves.toEqual(snapshot);
+		await expect(startAgentUILogin("codex", "api_key", "test-secret")).resolves.toEqual(snapshot);
+		await expect(startAgentUILogin("openhands", "env_LLM_API_KEY", "test-key", "anthropic/claude-sonnet-4-5")).resolves.toEqual(snapshot);
 		expect(request).toHaveBeenNthCalledWith(1, { action: "start", agentId: "codex", method: "browser" });
 		expect(request).toHaveBeenNthCalledWith(2, { action: "start", agentId: "codex", method: "api_key", secret: "test-secret" });
 		expect(request).toHaveBeenNthCalledWith(3, { action: "start", agentId: "openhands", method: "env_LLM_API_KEY", secret: "test-key", model: "anthropic/claude-sonnet-4-5" });

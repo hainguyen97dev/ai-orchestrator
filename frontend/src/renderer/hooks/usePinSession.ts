@@ -1,11 +1,10 @@
 import { apiErrorException } from "../lib/api-error-exception";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceSession } from "../types/workspace";
-import { cloudSessionsQueryKey, workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
 import { apiClient } from "../lib/api-client";
 import type { CloudCpSession } from "../lib/cloud-cp";
 import { createRendererCloudCpClient } from "../lib/cloud-cp/renderer-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { settingsQueryKey, type Settings } from "./useSettings";
 
 export const pinSessionMutationKey = ["pin-session"] as const;
@@ -39,7 +38,7 @@ function restoreCloudSessions(queryClient: QueryClient, snapshot: CloudSessionsS
 }
 
 function refreshAfterPin(queryClient: QueryClient, session: WorkspaceSession) {
-	return queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKeyForHost(session.hostId) });
+	return queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKey });
 }
 
 export function usePinSession() {
@@ -48,7 +47,7 @@ export function usePinSession() {
 		mutationKey: pinSessionMutationKey,
 		mutationFn: async (session: WorkspaceSession) => {
 			if (session.cloud) return setCloudPinned(queryClient, session, true);
-			const { error, response } = await (session.hostId ? clientForSessionHost(session.hostId) : apiClient).POST("/api/v1/sessions/{sessionId}/pin", {
+			const { error, response } = await (apiClient).POST("/api/v1/sessions/{sessionId}/pin", {
 				params: { path: { sessionId: session.id } },
 			});
 			if (error) {
@@ -75,7 +74,7 @@ export function useUnpinSession() {
 		mutationKey: unpinSessionMutationKey,
 		mutationFn: async (session: WorkspaceSession) => {
 			if (session.cloud) return setCloudPinned(queryClient, session, false);
-			const { error, response } = await (session.hostId ? clientForSessionHost(session.hostId) : apiClient).DELETE("/api/v1/sessions/{sessionId}/pin", {
+			const { error, response } = await (apiClient).DELETE("/api/v1/sessions/{sessionId}/pin", {
 				params: { path: { sessionId: session.id } },
 			});
 			if (error) {

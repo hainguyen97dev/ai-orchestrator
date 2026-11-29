@@ -8,27 +8,17 @@ import { ForkableTurnContext, ForkSessionContext, ForkTextCopyNotice, LatestFork
 import { useSessionMenuEntries } from "./SessionContextMenuItems";
 import { TooltipProvider } from "./ui/tooltip";
 
-const { getMock, postMock, navigateMock, remote } = vi.hoisted(() => ({
+const { getMock, postMock, navigateMock } = vi.hoisted(() => ({
 	getMock: vi.fn(),
 	postMock: vi.fn(),
 	navigateMock: vi.fn(),
-	// The remote "flaky" host, which a test connects and disconnects.
-	remote: { online: false, listeners: new Set<() => void>(), host: { hostId: "flaky", label: "flaky", url: "https://flaky", base: "https://flaky/api" } },
 }));
 
-vi.mock("../lib/local-daemon-client", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../lib/local-daemon-client")>()),
-	clientForSessionHost: (hostId?: string) => {
-		// As the real helper does for a remote host that has disconnected.
-		if (hostId === "gone" || (hostId === "flaky" && !remote.online)) throw new Error(`host ${hostId} is not connected`);
-		return { GET: getMock, POST: postMock };
-	},
-	connectedHost: (hostId: string) => (hostId === "flaky" && remote.online ? remote.host : undefined),
-	subscribeConnectedHosts: (listener: () => void) => {
-		remote.listeners.add(listener);
-		return () => remote.listeners.delete(listener);
-	},
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: { GET: getMock, POST: postMock },
 }));
+
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
 	useNavigate: () => navigateMock,
@@ -198,8 +188,8 @@ describe("session fork controls", () => {
 	it("greys out the menu's Fork session with the reason when forking isn't possible", async () => {
 		getMock.mockResolvedValue({ data: { allowed: false, refusal: { code: "FORK_ORCHESTRATOR", message: "Orchestrators can't be forked." } } });
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const remote = { ...session, hostId: "host-1", prs: [] } as unknown as WorkspaceSession;
-		const { result } = renderHook(() => useSessionMenuEntries(remote), {
+		const menuSession = { ...session, prs: [] } as unknown as WorkspaceSession;
+		const { result } = renderHook(() => useSessionMenuEntries(menuSession), {
 			wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
 		});
 		await waitFor(() => {
@@ -210,8 +200,8 @@ describe("session fork controls", () => {
 
 	it("leaves the menu's Fork session on where forking is possible", async () => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const remote = { ...session, hostId: "host-1", prs: [] } as unknown as WorkspaceSession;
-		const { result } = renderHook(() => useSessionMenuEntries(remote), {
+		const menuSession = { ...session, prs: [] } as unknown as WorkspaceSession;
+		const { result } = renderHook(() => useSessionMenuEntries(menuSession), {
 			wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
 		});
 		await waitFor(() => expect(getMock).toHaveBeenCalled());

@@ -1,7 +1,6 @@
 import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { getApiBaseUrl, reportingFetch } from "./api-client";
-import { baseUrlForHost } from "./local-daemon-client";
-import { LOCAL_HOST, type HostId } from "./session-keys";
+import { LOCAL_HOST } from "./session-keys";
 
 /**
  * Files up to this size travel inline, as base64 in a JSON body, which is also
@@ -23,19 +22,14 @@ export type WireAttachment = { mimeType: string; data?: string; uploadId?: strin
 const UPLOAD_REUSE_MS = 12 * 60 * 60 * 1000;
 const uploads = new WeakMap<Blob, Map<string, { id: Promise<string>; at: number }>>();
 
-function uploadBase(hostId?: HostId): string {
-	if (hostId && hostId !== LOCAL_HOST) {
-		const base = baseUrlForHost(hostId);
-		if (base === undefined) throw new Error("This machine is not connected. Reconnect it and attach the file again.");
-		return base;
-	}
+function uploadBase(): string {
 	return getApiBaseUrl();
 }
 
-async function postUpload(file: Blob, hostId: HostId | undefined, signal?: AbortSignal): Promise<string> {
+async function postUpload(file: Blob, signal?: AbortSignal): Promise<string> {
 	// The File is the body: Chromium streams it from disk, so its bytes never
 	// enter JS memory. A raw fetch, because the local API client buffers bodies.
-	const response = await reportingFetch(new Request(`${uploadBase(hostId)}/api/v1/attachment-uploads`, {
+	const response = await reportingFetch(new Request(`${uploadBase()}/api/v1/attachment-uploads`, {
 		method: "POST",
 		headers: { "Content-Type": "application/octet-stream" },
 		body: file,
@@ -49,8 +43,8 @@ async function postUpload(file: Blob, hostId: HostId | undefined, signal?: Abort
 }
 
 /** Stream one file to the daemon that will use it and resolve with its upload id. */
-export function uploadAttachmentFile(file: Blob, hostId?: HostId, signal?: AbortSignal): Promise<string> {
-	const host = hostId ?? LOCAL_HOST;
+export function uploadAttachmentFile(file: Blob, signal?: AbortSignal): Promise<string> {
+	const host = LOCAL_HOST;
 	let byHost = uploads.get(file);
 	if (!byHost) {
 		byHost = new Map();
@@ -58,7 +52,7 @@ export function uploadAttachmentFile(file: Blob, hostId?: HostId, signal?: Abort
 	}
 	const cached = byHost.get(host);
 	if (cached && Date.now() - cached.at < UPLOAD_REUSE_MS) return cached.id;
-	const id = postUpload(file, hostId, signal);
+	const id = postUpload(file, signal);
 	const entry = { id, at: Date.now() };
 	byHost.set(host, entry);
 	// A failed or cancelled upload is not reused.
@@ -69,9 +63,9 @@ export function uploadAttachmentFile(file: Blob, hostId?: HostId, signal?: Abort
 }
 
 /** Turn outgoing attachments into request entries, uploading the ones too large to inline. */
-export function toWireAttachments(attachments: readonly OutgoingAttachment[], hostId?: HostId, signal?: AbortSignal): Promise<WireAttachment[]> {
+export function toWireAttachments(attachments: readonly OutgoingAttachment[], signal?: AbortSignal): Promise<WireAttachment[]> {
 	return Promise.all(attachments.map(async ({ mimeType, data, file }) =>
-		!data && file ? { mimeType, uploadId: await uploadAttachmentFile(file, hostId, signal) } : { mimeType, data }));
+		!data && file ? { mimeType, uploadId: await uploadAttachmentFile(file, signal) } : { mimeType, data }));
 }
 
 /** Read a file as base64 without its data: URL prefix, for a destination that only takes inline bytes. */

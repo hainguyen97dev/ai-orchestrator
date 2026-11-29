@@ -23,9 +23,8 @@ import { queueCloudShellInput } from "../lib/cloud-shell-input";
 import { markTerminalHandleFresh } from "../lib/fresh-terminal-handles";
 import { paneTerminalGridHint } from "../lib/terminal-grid-hint";
 import type { components } from "../../api/schema";
-import { apiErrorCode, hasTrustedApiBaseUrl } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
-import { LOCAL_HOST, type HostId } from "../lib/session-keys";
+import { apiErrorCode, hasTrustedApiBaseUrl, apiClient } from "../lib/api-client";
+import { LOCAL_HOST } from "../lib/session-keys";
 import { mockShellTerminals } from "../lib/mock-data";
 import { useShellAgentStore } from "../stores/shell-agent-store";
 import { terminalShellRequestValue, useTerminalShellStore } from "../stores/terminal-shell-store";
@@ -45,7 +44,6 @@ export type ShellTerminal = {
 	endedAt?: string | null;
 	resumeHarness?: string;
 	/** Owning daemon; absent for local and cloud shells. */
-	hostId?: HostId;
 	/** Present when the shell lives in a control-plane sandbox, not the local daemon. */
 	cloud?: { orgId: string };
 	/**
@@ -57,8 +55,6 @@ export type ShellTerminal = {
 };
 
 export const shellTerminalsQueryKey = ["shell-terminals"] as const;
-export const shellTerminalsQueryKeyForHost = (hostId?: HostId) =>
-	hostId && hostId !== LOCAL_HOST ? ["remote-shell-terminals", hostId] as const : shellTerminalsQueryKey;
 const usePreviewData = import.meta.env.VITE_NO_ELECTRON === "1";
 
 function isLegacyDirectoryTitle(title: string, workingDir: string): boolean {
@@ -66,7 +62,7 @@ function isLegacyDirectoryTitle(title: string, workingDir: string): boolean {
 	return parts.at(-1) === title;
 }
 
-export function toShellTerminal(t: components["schemas"]["ShellTerminalResponse"], hostId?: HostId): ShellTerminal {
+export function toShellTerminal(t: components["schemas"]["ShellTerminalResponse"]): ShellTerminal {
 	const title = isLegacyDirectoryTitle(t.title, t.workingDir) ? "Terminal" : t.title;
 	return {
 		handleId: t.handleId,
@@ -80,7 +76,6 @@ export function toShellTerminal(t: components["schemas"]["ShellTerminalResponse"
 		createdAt: t.createdAt,
 		...(t.endedAt ? { endedAt: t.endedAt } : {}),
 		...(t.resumeHarness ? { resumeHarness: t.resumeHarness } : {}),
-		...(hostId && hostId !== LOCAL_HOST ? { hostId } : {}),
 	};
 }
 
@@ -169,11 +164,11 @@ export function adoptedShellHandle(handleId: string): string | undefined {
 }
 
 const isPendingShellHandle = (handleId: string) => handleId.startsWith(PENDING_SHELL_PREFIX);
-const hostKey = (hostId?: HostId) => (hostId && hostId !== LOCAL_HOST ? hostId : LOCAL_HOST);
+const hostKey = () => (LOCAL_HOST);
 
 const reopeningShells = new Set<string>();
 const closedWhileReopening = new Set<string>();
-const reopenKey = (handleId: string, hostId?: HostId) => `${hostKey(hostId)}\u0000${handleId}`;
+const reopenKey = (handleId: string) => `${hostKey()}\u0000${handleId}`;
 
 function trackPendingShell(shell: ShellTerminal) {
 	if (!cancelledPendingShells.has(shell.handleId)) pendingShells.set(shell.handleId, shell);
@@ -184,16 +179,16 @@ function settlePendingShell(handleId: string) {
 	cancelledPendingShells.delete(handleId);
 }
 
-async function fetchShellTerminals(hostId?: HostId): Promise<ShellTerminal[]> {
+async function fetchShellTerminals(): Promise<ShellTerminal[]> {
 	// A rename confirmed while this read is out shows over what it returns.
 	const readStartedAt = renameReadStarted();
-	let listed = await fetchListedShellTerminals(hostId);
+	let listed = await fetchListedShellTerminals();
 	if (discardingShells.size) listed = listed.filter((shell) => !discardingShells.has(shell.handleId));
-	const pending = [...pendingShells.values()].filter((shell) => hostKey(shell.hostId) === hostKey(hostId));
-	return applyOptimisticShellTitles(pending.length ? [...listed, ...pending] : listed, hostId, readStartedAt);
+	const pending = [...pendingShells.values()];
+	return applyOptimisticShellTitles(pending.length ? [...listed, ...pending] : listed, readStartedAt);
 }
 
-const shellRenameKey = (handleId: string, hostId?: HostId) => `shell:${reopenKey(handleId, hostId)}`;
+const shellRenameKey = (handleId: string) => `shell:${reopenKey(handleId)}`;
 
 /** A shell's tab with the title the user gave it. A given name hides the program's title, on the daemon too. */
 function withShellTitle(shell: ShellTerminal, title: string): ShellTerminal {
@@ -201,11 +196,11 @@ function withShellTitle(shell: ShellTerminal, title: string): ShellTerminal {
 }
 
 /** The shells with their confirmed renames (see optimistic-renames); the same array when none applies. */
-function applyOptimisticShellTitles(shells: ShellTerminal[], hostId?: HostId, readStartedAt?: number): ShellTerminal[] {
+function applyOptimisticShellTitles(shells: ShellTerminal[], readStartedAt?: number): ShellTerminal[] {
 	if (!hasOptimisticRenames()) return shells;
 	let changed = false;
 	const next = shells.map((shell) => {
-		const title = renamedTitle(shellRenameKey(shell.handleId, hostId), readStartedAt);
+		const title = renamedTitle(shellRenameKey(shell.handleId), readStartedAt);
 		const renamed = title === undefined ? shell : withShellTitle(shell, title);
 		if (renamed !== shell) changed = true;
 		return renamed;
@@ -213,22 +208,21 @@ function applyOptimisticShellTitles(shells: ShellTerminal[], hostId?: HostId, re
 	return changed ? next : shells;
 }
 
-async function fetchListedShellTerminals(hostId?: HostId): Promise<ShellTerminal[]> {
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
-	if (usePreviewData && !remote) {
+async function fetchListedShellTerminals(): Promise<ShellTerminal[]> {
+	if (usePreviewData) {
 		return previewShellTerminals;
 	}
-	if (!remote && !hasTrustedApiBaseUrl()) {
+	if (!hasTrustedApiBaseUrl()) {
 		return [];
 	}
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/shell-terminals");
+	const { data, error } = await apiClient.GET("/api/v1/shell-terminals");
 	if (error) throw error;
-	const closing = closingShellHandles.get(hostKey(hostId));
+	const closing = closingShellHandles.get(hostKey());
 	return [
 		...(data?.shellTerminals ?? [])
 			.filter((terminal) => !closing?.has(terminal.handleId))
-			.map((terminal) => toShellTerminal(terminal, hostId)),
-		...(remote ? [] : cloudShellTerminals),
+			.map((terminal) => toShellTerminal(terminal)),
+		...(cloudShellTerminals),
 	];
 }
 
@@ -241,19 +235,15 @@ export const shellTerminalsQueryOptions = {
 	retry: 1,
 };
 
-export function useShellTerminals(hostId?: HostId) {
-	const query = useQuery(hostId && hostId !== LOCAL_HOST ? {
-		...shellTerminalsQueryOptions,
-		queryKey: shellTerminalsQueryKeyForHost(hostId),
-		queryFn: () => fetchShellTerminals(hostId),
-	} : shellTerminalsQueryOptions);
+export function useShellTerminals() {
+	const query = useQuery(shellTerminalsQueryOptions);
 	// A rename in flight redraws the tabs in the commit that closes the editor;
 	// the cached list catches up a tick later (TanStack notifies on a timeout).
 	const renameVersion = useOptimisticRenamesVersion();
 	const listed = query.data;
 	// renameVersion is read outside React by applyOptimisticShellTitles.
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	const data = useMemo(() => listed && applyOptimisticShellTitles(listed, hostId), [listed, hostId, renameVersion]);
+	const data = useMemo(() => listed && applyOptimisticShellTitles(listed), [listed, renameVersion]);
 	return withQueryFields(query, { data });
 }
 
@@ -282,13 +272,12 @@ type OpenShellTerminalMutationInput = OpenShellTerminalInput & {
 };
 
 /** Destroys a shell this renderer owns: daemon, cloud, or preview. */
-async function destroyShellTerminal(handleId: string, hostId?: HostId): Promise<void> {
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
-	if (!remote && cloudShellTerminals.some((shell) => shell.handleId === handleId)) {
+async function destroyShellTerminal(handleId: string): Promise<void> {
+	if (cloudShellTerminals.some((shell) => shell.handleId === handleId)) {
 		setCloudShellTerminals(cloudShellTerminals.filter((shell) => shell.handleId !== handleId));
 		return;
 	}
-	await closeShellTerminal(handleId, hostId);
+	await closeShellTerminal(handleId);
 }
 
 function nextShellTerminalTitle(terminals: ShellTerminal[]): string {
@@ -307,7 +296,6 @@ function nextShellTerminalTitle(terminals: ShellTerminal[]): string {
 function createOptimisticShellTerminal(
 	{ projectId, sessionId }: OpenShellTerminalInput,
 	terminals: ShellTerminal[],
-	hostId?: HostId,
 ): ShellTerminal {
 	const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 	return {
@@ -317,12 +305,11 @@ function createOptimisticShellTerminal(
 		workingDir: "",
 		title: nextShellTerminalTitle(terminals),
 		createdAt: new Date().toISOString(),
-		...(hostId && hostId !== LOCAL_HOST ? { hostId } : {}),
 		optimistic: true,
 	};
 }
 
-function addOptimisticShell(queryClient: ReturnType<typeof useQueryClient>, queryKey: ReturnType<typeof shellTerminalsQueryKeyForHost>, shell: ShellTerminal) {
+function addOptimisticShell(queryClient: ReturnType<typeof useQueryClient>, queryKey: typeof shellTerminalsQueryKey, shell: ShellTerminal) {
 	queryClient.setQueryData<ShellTerminal[]>(queryKey, (current) =>
 		current?.some((candidate) => candidate.handleId === shell.handleId) ? current : [...(current ?? []), shell],
 	);
@@ -333,10 +320,9 @@ function addOptimisticShell(queryClient: ReturnType<typeof useQueryClient>, quer
  * omitted). When sessionId is set the shell is scoped to that session and only
  * appears in its tab strip.
  */
-export function useOpenShellTerminal(hostId?: HostId) {
+export function useOpenShellTerminal() {
 	const queryClient = useQueryClient();
-	const queryKey = shellTerminalsQueryKeyForHost(hostId);
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
+	const queryKey = shellTerminalsQueryKey;
 	const { client: cloudCpClient } = useCloudCp();
 	const createShell = async ({
 		projectId,
@@ -346,7 +332,7 @@ export function useOpenShellTerminal(hostId?: HostId) {
 		initialInput,
 		optimisticShell,
 	}: OpenShellTerminalMutationInput): Promise<ShellTerminal> => {
-		if (usePreviewData && !remote) {
+		if (usePreviewData) {
 			previewShellSeq += 1;
 			const shell: ShellTerminal = {
 				handleId: `shellterm-preview-${previewShellSeq}`,
@@ -396,16 +382,13 @@ export function useOpenShellTerminal(hostId?: HostId) {
 		if (optimisticShell) body.title = optimisticShell.title;
 		if (projectId) body.projectId = projectId;
 		if (sessionId) body.sessionId = sessionId;
-		if (remote && shell) body.shell = shell;
-		if (!remote) {
-			await useTerminalShellStore.getState().load();
-			body.shell = shell ?? terminalShellRequestValue(useTerminalShellStore.getState().preference);
-		}
-		const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/shell-terminals", { body });
+		await useTerminalShellStore.getState().load();
+body.shell = shell ?? terminalShellRequestValue(useTerminalShellStore.getState().preference);
+		const { data, error } = await apiClient.POST("/api/v1/shell-terminals", { body });
 		if (error) throw error;
 		if (!data) throw new Error("Daemon returned no shell terminal");
-		if (!remote) markTerminalHandleFresh(data.shellTerminal.handleId);
-		return toShellTerminal(data.shellTerminal, hostId);
+		markTerminalHandleFresh(data.shellTerminal.handleId);
+		return toShellTerminal(data.shellTerminal);
 	};
 
 	const mutation = useMutation({
@@ -419,7 +402,7 @@ export function useOpenShellTerminal(hostId?: HostId) {
 					current?.filter((candidate) => candidate.handleId !== shell.handleId),
 				);
 				try {
-					await destroyShellTerminal(shell.handleId, hostId);
+					await destroyShellTerminal(shell.handleId);
 				} finally {
 					discardingShells.delete(shell.handleId);
 				}
@@ -430,7 +413,7 @@ export function useOpenShellTerminal(hostId?: HostId) {
 		onMutate: (input) => {
 			const optimisticShell =
 				input.optimisticShell ??
-				createOptimisticShellTerminal(input, queryClient.getQueryData<ShellTerminal[]>(queryKey) ?? [], hostId);
+				createOptimisticShellTerminal(input, queryClient.getQueryData<ShellTerminal[]>(queryKey) ?? []);
 			trackPendingShell(optimisticShell);
 			addOptimisticShell(queryClient, queryKey, optimisticShell);
 			return { optimisticHandleId: optimisticShell.handleId };
@@ -461,7 +444,7 @@ export function useOpenShellTerminal(hostId?: HostId) {
 				current?.filter((shell) => shell.handleId !== context?.optimisticHandleId),
 			);
 			console.error("Failed to open shell terminal:", error);
-			if (!remote && apiErrorCode(error) === "SHELL_TERMINAL_SHELL_UNAVAILABLE") {
+			if (apiErrorCode(error) === "SHELL_TERMINAL_SHELL_UNAVAILABLE") {
 				void useTerminalShellStore.getState().setPreference({ kind: "auto" });
 			}
 		},
@@ -478,7 +461,6 @@ export function useOpenShellTerminal(hostId?: HostId) {
 		const optimisticShell = createOptimisticShellTerminal(
 			input,
 			queryClient.getQueryData<ShellTerminal[]>(queryKey) ?? [],
-			hostId,
 		);
 		// Send the create request before anything renders. The click's state
 		// updates render synchronously in a microtask, ahead of the mutation's own
@@ -496,12 +478,12 @@ export function useOpenShellTerminal(hostId?: HostId) {
 }
 
 /** Closes a shell and destroys its PTY. */
-export async function closeShellTerminal(handleId: string, hostId?: HostId): Promise<void> {
-	if (usePreviewData && (!hostId || hostId === LOCAL_HOST)) {
+export async function closeShellTerminal(handleId: string): Promise<void> {
+	if (usePreviewData) {
 		previewShellTerminals = previewShellTerminals.filter((shell) => shell.handleId !== handleId);
 		return;
 	}
-	const { error } = await clientForSessionHost(hostId).DELETE("/api/v1/shell-terminals/{handleId}", {
+	const { error } = await apiClient.DELETE("/api/v1/shell-terminals/{handleId}", {
 		params: { path: { handleId } },
 	});
 	// The desired postcondition is already true when the daemon no longer owns
@@ -509,30 +491,29 @@ export async function closeShellTerminal(handleId: string, hostId?: HostId): Pro
 	if (error && apiErrorCode(error) !== "SHELL_TERMINAL_NOT_FOUND") throw error;
 }
 
-export function useCloseShellTerminal(hostId?: HostId) {
+export function useCloseShellTerminal() {
 	const queryClient = useQueryClient();
-	const queryKey = shellTerminalsQueryKeyForHost(hostId);
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
+	const queryKey = shellTerminalsQueryKey;
 	return useMutation({
 		mutationFn: async (handleId: string): Promise<void> => {
-			if (usePreviewData && !remote) {
+			if (usePreviewData) {
 				previewShellTerminals = previewShellTerminals.filter((s) => s.handleId !== handleId);
 				return;
 			}
 			// A tab still being created has no shell to close yet; its create
 			// request destroys the shell when it returns (see onMutate).
 			if (isPendingShellHandle(handleId)) return;
-			await destroyShellTerminal(handleId, hostId);
+			await destroyShellTerminal(handleId);
 		},
 		onMutate: async (handleId) => {
 			if (isPendingShellHandle(handleId) && pendingShells.delete(handleId)) {
 				cancelledPendingShells.add(handleId);
 			}
-			if (reopeningShells.has(reopenKey(handleId, hostId))) closedWhileReopening.add(reopenKey(handleId, hostId));
+			if (reopeningShells.has(reopenKey(handleId))) closedWhileReopening.add(reopenKey(handleId));
 			for (const [pending, adopted] of adoptedShellHandles) {
 				if (adopted === handleId) adoptedShellHandles.delete(pending);
 			}
-			const key = hostKey(hostId);
+			const key = hostKey();
 			let closing = closingShellHandles.get(key);
 			if (!closing) closingShellHandles.set(key, (closing = new Set()));
 			closing.add(handleId);
@@ -563,7 +544,7 @@ export function useCloseShellTerminal(hostId?: HostId) {
 		// Settled, not success: a close that 404s means the daemon already lost
 		// the shell, and the stale tab still needs to disappear.
 		onSettled: (_data, _error, handleId, context) => {
-			const key = hostKey(hostId);
+			const key = hostKey();
 			const closing = closingShellHandles.get(key);
 			closing?.delete(handleId);
 			if (closing?.size === 0) closingShellHandles.delete(key);
@@ -571,7 +552,7 @@ export function useCloseShellTerminal(hostId?: HostId) {
 			// the list once the shell it created is destroyed. A tab closed while
 			// it was reopening is settled the same way by its reopen request, so a
 			// refetch here cannot show the replacement before it is destroyed.
-			if (closedWhileReopening.has(reopenKey(handleId, hostId))) return;
+			if (closedWhileReopening.has(reopenKey(handleId))) return;
 			if (!context?.isCloud && !isPendingShellHandle(handleId)) void queryClient.invalidateQueries({ queryKey });
 		},
 	});
@@ -579,20 +560,19 @@ export function useCloseShellTerminal(hostId?: HostId) {
 
 export type ReopenShellTerminalInput = { handleId: string; resumeAgent?: boolean };
 
-export function useReopenShellTerminal(hostId?: HostId) {
+export function useReopenShellTerminal() {
 	const queryClient = useQueryClient();
-	const queryKey = shellTerminalsQueryKeyForHost(hostId);
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
+	const queryKey = shellTerminalsQueryKey;
 	return useMutation({
 		mutationFn: async ({ handleId, resumeAgent }: ReopenShellTerminalInput): Promise<ShellTerminal | null> => {
-			const key = reopenKey(handleId, hostId);
+			const key = reopenKey(handleId);
 			reopeningShells.add(key);
 			try {
 				const shell = await requestReopen(handleId, resumeAgent);
 				if (!closedWhileReopening.has(key)) return shell;
 				discardingShells.add(shell.handleId);
 				try {
-					await destroyShellTerminal(shell.handleId, hostId);
+					await destroyShellTerminal(shell.handleId);
 				} finally {
 					discardingShells.delete(shell.handleId);
 				}
@@ -603,7 +583,7 @@ export function useReopenShellTerminal(hostId?: HostId) {
 			}
 		},
 		onMutate: ({ handleId, resumeAgent }) =>
-			resumeAgent && !remote
+			resumeAgent
 				? queryClient.getQueryData<ShellTerminal[]>(queryKey)?.find((candidate) => candidate.handleId === handleId)?.resumeHarness
 				: undefined,
 		onSuccess: (shell, { handleId }, harness) => {
@@ -627,18 +607,16 @@ export function useReopenShellTerminal(hostId?: HostId) {
 			body.cols = grid.cols;
 			body.rows = grid.rows;
 		}
-		if (!remote) {
-			await useTerminalShellStore.getState().load();
-			body.shell = terminalShellRequestValue(useTerminalShellStore.getState().preference);
-		}
-		const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/shell-terminals/{handleId}/reopen", {
+		await useTerminalShellStore.getState().load();
+body.shell = terminalShellRequestValue(useTerminalShellStore.getState().preference);
+		const { data, error } = await apiClient.POST("/api/v1/shell-terminals/{handleId}/reopen", {
 			params: { path: { handleId } },
 			body,
 		});
 		if (error) throw error;
 		if (!data) throw new Error("Daemon returned no shell terminal");
-		if (!remote) markTerminalHandleFresh(data.shellTerminal.handleId);
-		return toShellTerminal(data.shellTerminal, hostId);
+		markTerminalHandleFresh(data.shellTerminal.handleId);
+		return toShellTerminal(data.shellTerminal);
 	}
 }
 
@@ -647,7 +625,7 @@ export type RenameShellTerminalInput = { handleId: string; title: string };
 /** Each shell's tab as it was when its first rename still in flight started, for an exact rollback. */
 const shellsBeforeRename = new Map<string, ShellTerminal>();
 
-function writeShell(queryClient: QueryClient, queryKey: ReturnType<typeof shellTerminalsQueryKeyForHost>, handleId: string, update: (shell: ShellTerminal) => ShellTerminal) {
+function writeShell(queryClient: QueryClient, queryKey: typeof shellTerminalsQueryKey, handleId: string, update: (shell: ShellTerminal) => ShellTerminal) {
 	queryClient.setQueryData<ShellTerminal[]>(queryKey, (current) =>
 		current?.map((shell) => (shell.handleId === handleId ? update(shell) : shell)),
 	);
@@ -660,19 +638,18 @@ type RenameShellTerminalRequest = RenameShellTerminalInput & { token: number };
  * shows from the commit that calls `mutate`; a newer rename always wins over an
  * older one's answer, and a failure rolls back only its own title and says so.
  */
-export function useRenameShellTerminal(hostId?: HostId) {
+export function useRenameShellTerminal() {
 	const queryClient = useQueryClient();
-	const queryKey = shellTerminalsQueryKeyForHost(hostId);
-	const remote = Boolean(hostId && hostId !== LOCAL_HOST);
+	const queryKey = shellTerminalsQueryKey;
 	const mutation = useMutation({
 		mutationFn: async ({ handleId, title }: RenameShellTerminalRequest): Promise<ShellTerminal> => {
-			if (usePreviewData && !remote) {
+			if (usePreviewData) {
 				previewShellTerminals = previewShellTerminals.map((s) => (s.handleId === handleId ? { ...s, title } : s));
 				const shell = previewShellTerminals.find((s) => s.handleId === handleId);
 				if (!shell) throw new Error("No such shell terminal");
 				return shell;
 			}
-			const cloudIndex = remote ? -1 : cloudShellTerminals.findIndex((shell) => shell.handleId === handleId);
+			const cloudIndex = cloudShellTerminals.findIndex((shell) => shell.handleId === handleId);
 			if (cloudIndex >= 0) {
 				const shell = { ...cloudShellTerminals[cloudIndex], title };
 				setCloudShellTerminals(cloudShellTerminals.map((candidate, index) =>
@@ -681,17 +658,17 @@ export function useRenameShellTerminal(hostId?: HostId) {
 				return shell;
 			}
 			// After any earlier rename of this tab, so the newest is the one stored.
-			const { data, error } = await queueRenameWrite(shellRenameKey(handleId, hostId), () =>
-				clientForSessionHost(hostId).PATCH("/api/v1/shell-terminals/{handleId}", {
+			const { data, error } = await queueRenameWrite(shellRenameKey(handleId), () =>
+				apiClient.PATCH("/api/v1/shell-terminals/{handleId}", {
 					params: { path: { handleId } },
 					body: { title },
 				}));
 			if (error) throw error;
 			if (!data) throw new Error("Daemon returned no shell terminal");
-			return toShellTerminal(data.shellTerminal, hostId);
+			return toShellTerminal(data.shellTerminal);
 		},
 		onSuccess: (shell, { handleId, token }) => {
-			const key = shellRenameKey(handleId, hostId);
+			const key = shellRenameKey(handleId);
 			const settled = settleOptimisticRename(key, token, true, shell.title);
 			// Stored: a later failure rolls back to this name, never to the snapshot.
 			if (settled) shellsBeforeRename.delete(key);
@@ -701,7 +678,7 @@ export function useRenameShellTerminal(hostId?: HostId) {
 			if (!shell.cloud) void queryClient.invalidateQueries({ queryKey });
 		},
 		onError: (error, { handleId, title, token }) => {
-			const key = shellRenameKey(handleId, hostId);
+			const key = shellRenameKey(handleId);
 			const settled = settleOptimisticRename(key, token, false);
 			if (!settled?.latest) return;
 			// Nothing else in flight: the tab goes back to exactly what it held before
@@ -724,7 +701,7 @@ export function useRenameShellTerminal(hostId?: HostId) {
 	// Synchronous up to the request, so the tab shows the new title in the same
 	// commit as its editor closing (useMutation's onMutate runs after an await).
 	const start = useCallback(({ handleId, title }: RenameShellTerminalInput): RenameShellTerminalRequest => {
-		const key = shellRenameKey(handleId, hostId);
+		const key = shellRenameKey(handleId);
 		const shell = queryClient.getQueryData<ShellTerminal[]>(queryKey)?.find((candidate) => candidate.handleId === handleId);
 		// The first rename in flight records the tab as it is, program title and all.
 		if (!hasLiveOptimisticRename(key)) {
@@ -734,7 +711,7 @@ export function useRenameShellTerminal(hostId?: HostId) {
 		const token = beginOptimisticRename(key, title, shell ? (shell.terminalTitle ?? shell.title) : title);
 		writeShell(queryClient, queryKey, handleId, (current) => withShellTitle(current, title));
 		return { handleId, title, token };
-	}, [hostId, queryClient, queryKey]);
+	}, [queryClient, queryKey]);
 	const mutate = useCallback((input: RenameShellTerminalInput) => send(start(input)), [send, start]);
 	const mutateAsync = useCallback((input: RenameShellTerminalInput) => sendAsync(start(input)), [sendAsync, start]);
 	return { ...mutation, mutate, mutateAsync };

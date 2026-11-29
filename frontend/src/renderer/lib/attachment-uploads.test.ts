@@ -4,15 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	fetch: vi.fn<(request: Request) => Promise<Response>>(),
 	base: "http://127.0.0.1:3001",
-	hosts: new Map<string, string>(),
 }));
 
 vi.mock("./api-client", () => ({
 	getApiBaseUrl: () => h.base,
 	reportingFetch: (request: Request) => h.fetch(request),
-}));
-vi.mock("./local-daemon-client", () => ({
-	baseUrlForHost: (hostId: string) => h.hosts.get(hostId),
 }));
 
 import { toWireAttachments, uploadAttachmentFile } from "./attachment-uploads";
@@ -22,7 +18,6 @@ const uploaded = (uploadId: string) => new Response(JSON.stringify({ uploadId, b
 describe("attachment uploads", () => {
 	beforeEach(() => {
 		h.fetch.mockReset();
-		h.hosts.clear();
 	});
 
 	it("streams the file itself as the body to the daemon that will use it", async () => {
@@ -35,11 +30,6 @@ describe("attachment uploads", () => {
 		expect(request.method).toBe("POST");
 		expect(request.url).toBe("http://127.0.0.1:3001/api/v1/attachment-uploads");
 		expect(new Uint8Array(await request.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-
-		h.hosts.set("mac-mini", "http://127.0.0.1:7654/token");
-		h.fetch.mockResolvedValueOnce(uploaded("upload-b"));
-		await expect(uploadAttachmentFile(file, "mac-mini")).resolves.toBe("upload-b");
-		expect(h.fetch.mock.calls[1]![0].url).toBe("http://127.0.0.1:7654/token/api/v1/attachment-uploads");
 	});
 
 	it("reuses an upload for a retry, and uploads again after one fails", async () => {
@@ -62,10 +52,5 @@ describe("attachment uploads", () => {
 			{ mimeType: "text/plain", data: "aGk=" },
 			{ mimeType: "application/octet-stream", uploadId: "upload-d" },
 		]);
-	});
-
-	it("refuses a disconnected remote machine", async () => {
-		await expect(uploadAttachmentFile(new File(["x"], "x"), "gone")).rejects.toThrow(/not connected/);
-		expect(h.fetch).not.toHaveBeenCalled();
 	});
 });

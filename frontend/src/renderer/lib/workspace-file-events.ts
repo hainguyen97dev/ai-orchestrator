@@ -1,8 +1,6 @@
-import type { InvalidateQueryFilters, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { eventStreamBaseUrl, getApiBaseUrl, hasTrustedApiBaseUrl, subscribeApiBaseUrl } from "./api-client";
-import { baseUrlForHost, subscribeConnectedHosts } from "./local-daemon-client";
 import { sessionUiKey } from "./session-keys";
-import { probeRemoteSse } from "./local-daemon-client";
 import { computeSseRetryDelayMs } from "./sse-backoff";
 
 const INVALIDATE_DEBOUNCE_MS = 150;
@@ -31,7 +29,6 @@ type WorkspaceStream = {
 	lastVersion?: string;
 	source?: EventSource;
 	poll?: ReturnType<typeof setInterval>;
-	stopRemote?: () => void;
 	sourceBaseUrl?: string;
 	debounce?: ReturnType<typeof setTimeout>;
 	pendingInvalidations: Set<string>;
@@ -45,12 +42,12 @@ const streams = new Map<string, WorkspaceStream>();
 const connectionStates = new Map<string, WorkspaceFileConnectionState>();
 const connectionStateListeners = new Map<string, Set<() => void>>();
 
-export function getWorkspaceFileConnectionState(sessionId: string, hostId?: string): WorkspaceFileConnectionState {
-	return connectionStates.get(sessionUiKey(sessionId, hostId)) ?? "connecting";
+export function getWorkspaceFileConnectionState(sessionId: string): WorkspaceFileConnectionState {
+	return connectionStates.get(sessionUiKey(sessionId)) ?? "connecting";
 }
 
-export function subscribeWorkspaceFileConnectionState(sessionId: string, listener: () => void, hostId?: string): () => void {
-	const key = sessionUiKey(sessionId, hostId);
+export function subscribeWorkspaceFileConnectionState(sessionId: string, listener: () => void): () => void {
+	const key = sessionUiKey(sessionId);
 	let listeners = connectionStateListeners.get(key);
 	if (!listeners) {
 		listeners = new Set();
@@ -73,11 +70,11 @@ function setWorkspaceFileConnectionState(key: string, next: WorkspaceFileConnect
 // Shares one daemon watcher between the rail and maximized copies of a Files
 // view. The daemon sends only invalidation edges; Git status and visible diffs
 // are then refetched through the existing typed queries.
-export function subscribeWorkspaceFileChanges(sessionId: string, queryClient: QueryClient, hostId?: string): () => void {
-	const key = sessionUiKey(sessionId, hostId);
+export function subscribeWorkspaceFileChanges(sessionId: string, queryClient: QueryClient): () => void {
+	const key = sessionUiKey(sessionId);
 	let stream = streams.get(key);
 	if (!stream) {
-		stream = createWorkspaceStream(sessionId, queryClient, hostId);
+		stream = createWorkspaceStream(sessionId, queryClient);
 		streams.set(key, stream);
 	}
 	stream.refs += 1;
@@ -93,10 +90,10 @@ export function subscribeWorkspaceFileChanges(sessionId: string, queryClient: Qu
 	};
 }
 
-function createWorkspaceStream(sessionId: string, queryClient: QueryClient, hostId?: string): WorkspaceStream {
+function createWorkspaceStream(sessionId: string, queryClient: QueryClient): WorkspaceStream {
 	const stream = {} as WorkspaceStream;
-	const key = sessionUiKey(sessionId, hostId);
-	const queryPrefix = (name: string) => hostId ? [name, hostId, sessionId] : [name, sessionId];
+	const key = sessionUiKey(sessionId);
+	const queryPrefix = (name: string) => [name, sessionId];
 	let annotationTimer: ReturnType<typeof setTimeout> | undefined;
 	let annotationRunning = false;
 	let annotationDirty = false;
@@ -118,22 +115,6 @@ function createWorkspaceStream(sessionId: string, queryClient: QueryClient, host
 				});
 		}, 2000);
 	};
-	const awaitingRead = new Set<string>();
-	const refreshRemote = (queryKey: string[]) => {
-		const refresh = (filters: InvalidateQueryFilters) => {
-			void queryClient.invalidateQueries(filters, { cancelRefetch: false });
-		};
-		const inFlight = queryClient.getQueryCache().findAll({ queryKey, fetchStatus: "fetching" });
-		refresh({ queryKey, predicate: (query) => query.state.fetchStatus !== "fetching" });
-		for (const query of inFlight) {
-			if (awaitingRead.has(query.queryHash)) continue;
-			awaitingRead.add(query.queryHash);
-			void Promise.allSettled([query.promise]).then(() => {
-				awaitingRead.delete(query.queryHash);
-				if (!stream.disposed) refresh({ queryKey: query.queryKey, exact: true });
-			});
-		}
-	};
 	const scheduleInvalidation = (names: readonly string[]) => {
 		if (names.includes("session-workspace-file")) scheduleAnnotations();
 		for (const name of names) stream.pendingInvalidations.add(name);
@@ -145,9 +126,8 @@ function createWorkspaceStream(sessionId: string, queryClient: QueryClient, host
 			const pending = [...stream.pendingInvalidations];
 			stream.pendingInvalidations.clear();
 			for (const name of pending) {
-				const queryKey = queryPrefix(hostId && name === "workspace-file-paths" ? "remote-workspace-file-paths" : name);
-				if (hostId) refreshRemote(queryKey);
-				else void queryClient.invalidateQueries({ queryKey });
+				const queryKey = queryPrefix(name);
+				void queryClient.invalidateQueries({ queryKey });
 			}
 		}, INVALIDATE_DEBOUNCE_MS);
 	};
@@ -170,8 +150,6 @@ function createWorkspaceStream(sessionId: string, queryClient: QueryClient, host
 		stream.retry = undefined;
 		if (stream.poll !== undefined) clearInterval(stream.poll);
 		stream.poll = undefined;
-		stream.stopRemote?.();
-		stream.stopRemote = undefined;
 		stream.source?.close();
 		stream.source = undefined;
 		stream.sourceBaseUrl = undefined;
@@ -195,57 +173,17 @@ function createWorkspaceStream(sessionId: string, queryClient: QueryClient, host
 	setWorkspaceFileConnectionState(key, "connecting");
 	stream.ensureConnected = () => {
 		if (stream.disposed) return;
-		if (hostId && !baseUrlForHost(hostId)) {
-			resetConnection();
-			setWorkspaceFileConnectionState(key, "degraded");
-			return;
-		}
-		if (!hostId && !hasTrustedApiBaseUrl()) {
+		if (!hasTrustedApiBaseUrl()) {
 			resetConnection();
 			setWorkspaceFileConnectionState(key, "connecting");
 			return;
 		}
-		const baseUrl = hostId ? baseUrlForHost(hostId)! : getApiBaseUrl();
+		const baseUrl = getApiBaseUrl();
 		if (stream.sourceBaseUrl && stream.sourceBaseUrl !== baseUrl) {
 			resetConnection();
 			stream.failures = 0;
 			stream.retries = 0;
 			setWorkspaceFileConnectionState(key, "connecting");
-		}
-		if (hostId) {
-			if (stream.phase !== "idle") return;
-			stream.sourceBaseUrl = baseUrl;
-			stream.phase = "connecting";
-			const generation = ++stream.generation;
-			invalidate();
-			stream.poll = setInterval(invalidate, 2_000);
-			if (stream.failures === 0) setWorkspaceFileConnectionState(key, "connected");
-			const stopPolling = () => {
-				if (stream.poll !== undefined) clearInterval(stream.poll);
-				stream.poll = undefined;
-			};
-			stream.stopRemote = probeRemoteSse(
-				`${baseUrl.replace(/\/+$/, "")}/api/v1/sessions/${encodeURIComponent(sessionId)}/workspace/events`,
-				["workspace_changed"],
-				invalidate,
-				() => {
-					stopPolling();
-					stream.phase = "open";
-					stream.failures = 0;
-					stream.retries = 0;
-					setWorkspaceFileConnectionState(key, "connected");
-					invalidate();
-				},
-				() => {
-					stopPolling();
-					stream.stopRemote = undefined;
-					stream.failures += 1;
-					setWorkspaceFileConnectionState(key, stream.failures >= 3 ? "degraded" : "connecting");
-					invalidate();
-					scheduleRetry(generation);
-				},
-			);
-			return;
 		}
 		if (typeof EventSource === "undefined") {
 			setWorkspaceFileConnectionState(key, "degraded");
@@ -304,7 +242,7 @@ function createWorkspaceStream(sessionId: string, queryClient: QueryClient, host
 			handleTerminalFailure(generation);
 		}
 	};
-	stream.disconnectBaseUrl = hostId ? subscribeConnectedHosts(stream.ensureConnected) : subscribeApiBaseUrl(stream.ensureConnected);
+	stream.disconnectBaseUrl = subscribeApiBaseUrl(stream.ensureConnected);
 	stream.dispose = () => {
 		stream.disposed = true;
 		if (annotationTimer) clearTimeout(annotationTimer);

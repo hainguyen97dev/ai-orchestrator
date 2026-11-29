@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { getApiBaseUrl } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { getApiBaseUrl, apiClient } from "../lib/api-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { attachmentURL } from "../components/chat/messageAttachments";
 import { isPotentialWorkspaceFileLink, isWebLink, workspaceFilePath } from "../lib/external-link-policy";
@@ -9,7 +8,7 @@ import { isAbsoluteFileReference, normalizeWorkspaceFileReference } from "../lib
 import { useUiStore } from "../stores/ui-store";
 import { sessionIsActive, type WorkspaceSession } from "../types/workspace";
 import { resolveSessionWorkspacePath } from "./useSessionWorkspaceFiles";
-import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { workspaceQueryKey } from "./useWorkspaceQuery";
 
 /**
  * Open a supported link in the active session's AO Browser panel.
@@ -27,7 +26,6 @@ export function useSessionBrowserLink(
 	const setInspectorView = useUiStore((state) => state.setInspectorView);
 	const setInspectorOpen = useUiStore((state) => state.setInspectorOpen);
 	const active = session ? sessionIsActive(session) : false;
-	const hostId = session?.hostId;
 	const cloud = Boolean(session?.cloud);
 
 	return useCallback(
@@ -41,19 +39,19 @@ export function useSessionBrowserLink(
 			// `target` is what the daemon preview resolves; `workspacePath` is set
 			// only when the target is known to be that workspace-relative file.
 			const openPreview = (target: string, workspacePath: string | undefined) => {
-				const uiKey = sessionUiKey(sessionId, hostId);
+				const uiKey = sessionUiKey(sessionId);
 				setInspectorView(uiKey, "browser");
 				setInspectorOpen(uiKey, true);
 				// Local workspace paths must go through the daemon preview resolver first.
 				// Passing an absolute worktree path directly to BrowserView opens an empty
 				// tab because Chromium cannot navigate to the filesystem path.
-				if (!hostId && openInBrowser && webLink) {
+				if (openInBrowser && webLink) {
 					void openInBrowser(target).catch((error) => {
 						console.warn("Unable to open link in Browser tab", error);
 					});
 					return;
 				}
-				if (!hostId && openInBrowser && workspacePath) {
+				if (openInBrowser && workspacePath) {
 					void openInBrowser(attachmentURL(getApiBaseUrl(), sessionId, workspacePath)).catch((error) => {
 						console.warn("Unable to open workspace file in Browser tab", error);
 					});
@@ -61,7 +59,7 @@ export function useSessionBrowserLink(
 				}
 				void (async () => {
 					try {
-						const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/preview", {
+						const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/preview", {
 							params: { path: { sessionId } },
 							body: webLink ? { url: target } : { url: target, requireWorkspaceFile: true },
 						});
@@ -69,7 +67,7 @@ export function useSessionBrowserLink(
 							console.warn("Unable to open link in Browser preview", error);
 							return;
 						}
-						await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
+						await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 					} catch (error) {
 						console.warn("Unable to open link in Browser preview", error);
 					}
@@ -81,7 +79,7 @@ export function useSessionBrowserLink(
 				// necessarily that file, so the daemon says which root owns it
 				// before anything is previewed.
 				void (async () => {
-					const resolved = await resolveSessionWorkspacePath(sessionId, reference, hostId);
+					const resolved = await resolveSessionWorkspacePath(sessionId, reference);
 					if (resolved?.kind === "workspace") openPreview(resolved.path, resolved.path);
 					else if (resolved?.kind) onUnownedFile?.(reference);
 					// The daemon could not classify the path (an older build). Its
@@ -95,6 +93,6 @@ export function useSessionBrowserLink(
 			if (!webLink && !workspacePath && !isPotentialWorkspaceFileLink(uri)) return;
 			openPreview(uri, workspacePath);
 		},
-		[active, cloud, hostId, onUnownedFile, openInBrowser, queryClient, session?.id, session?.kind, setInspectorOpen, setInspectorView, workspacePaths],
+		[active, cloud, onUnownedFile, openInBrowser, queryClient, session?.id, session?.kind, setInspectorOpen, setInspectorView, workspacePaths],
 	);
 }

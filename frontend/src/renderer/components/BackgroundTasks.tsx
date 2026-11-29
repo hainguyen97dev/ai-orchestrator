@@ -26,7 +26,7 @@ function taskSummary(tasks: BackgroundTask[], t: TFunction): string | null {
 }
 
 export function supportsLocalBackgroundTasks(session: WorkspaceSession) {
-	return session.mode === "chat" && !session.isTerminated && !session.hostId && !session.cloud;
+	return session.mode === "chat" && !session.isTerminated && !session.cloud;
 }
 
 /** The board supplies its shared batch reading; cards never create a poller. Plain text: it opens nothing. */
@@ -227,7 +227,7 @@ export function useTaskStops(sessionId: string, liveIds: string) {
 export function SessionBackgroundTasks({ session, onOpenTask }: { session: WorkspaceSession; onOpenTask?: (task: BackgroundTask) => void }) {
 	const enabled = supportsLocalBackgroundTasks(session);
 	const query = useBackgroundTasks(session.id, enabled);
-	const seenFailures = useUiStore((state) => state.inspectorSessions[sessionUiKey(session.id, session.hostId)]?.seenFailedTasks);
+	const seenFailures = useUiStore((state) => state.inspectorSessions[sessionUiKey(session.id)]?.seenFailedTasks);
 	if (!enabled) return null;
 	return <ComposerBackgroundTasks sessionId={session.id} reading={query.isError ? undefined : query.data} onOpenTask={onOpenTask} seenFailures={seenFailures} />;
 }

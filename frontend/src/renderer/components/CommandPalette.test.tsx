@@ -99,7 +99,7 @@ const ctx = vi.hoisted(() => {
 		},
 	];
 	return {
-		params: {} as { hostId?: string; projectId?: string; sessionId?: string },
+		params: {} as { projectId?: string; sessionId?: string },
 		enabled: true,
 		workspaces,
 		// The mocked route and workspace hooks subscribe here, as the real ones
@@ -191,14 +191,6 @@ vi.mock("../hooks/useRemoteMachineSearch", () => ({
 	useRemoteMachineSearch: (request: { query: string }) => ({ query: request.query.trim(), ...remoteSearchMock.value }),
 }));
 
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForSessionHost: () => ({ GET: getMock, POST: postMock }),
-	clientForHost: () => ({ GET: getMock, POST: postMock }),
-	// The session menu's hooks read the connected hosts.
-	subscribeConnectedHosts: () => () => {},
-	connectedHost: () => undefined,
-	connectedHosts: () => connectedHostsMock.value,
-}));
 
 
 vi.mock("../lib/bridge", () => ({
@@ -281,14 +273,11 @@ beforeEach(() => {
 	ctx.params = {};
 	ctx.enabled = true;
 	ctx.workspaces[0].orchestratorAgent = "codex";
-	delete ctx.workspaces[0].hostId;
 	delete ctx.workspaces[0].kind;
 	ctx.workspaces[1].orchestratorAgent = "codex";
-	delete ctx.workspaces[1].hostId;
 	delete ctx.workspaces[1].kind;
 	for (const session of ctx.workspaces.flatMap((workspace) => workspace.sessions)) {
 		delete session.cloud;
-		delete session.hostId;
 	}
 	ctx.workspaces[0].sessions[0].prs = [];
 	navigateMock.mockReset();
@@ -644,12 +633,11 @@ describe("CommandPalette content search", () => {
 		expect(navigateMock).not.toHaveBeenCalled();
 	});
 
-	it.each(["remote", "cloud"])("does not open a local chat hit in a %s session with the same ID", async (location) => {
+	it.each(["cloud"])("does not open a local chat hit in a %s session with the same ID", async (location) => {
 		const localSession = ctx.workspaces[0].sessions[0];
 		const originalSessions = ctx.workspaces[1].sessions;
 		ctx.workspaces[1].sessions = [{ ...localSession, id: "local-result", workspaceId: "proj-2" }];
-		if (location === "remote") ctx.workspaces[0].hostId = "other-host";
-		else ctx.workspaces[0].kind = "cloud";
+		if (location === "cloud") ctx.workspaces[0].kind = "cloud";
 		try {
 			mockSearch([], [], [chatHit, { ...chatHit, messageId: "local", sessionId: "local-result", title: "Local chat hit" }]);
 			renderPalette();

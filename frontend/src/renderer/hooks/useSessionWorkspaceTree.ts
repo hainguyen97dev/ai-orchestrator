@@ -1,24 +1,23 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import type { components } from "../../api/schema";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { snapshotQuery, WorkspaceRequestError, retryWorkspaceRead, type FilesSource, isChangedWorkspaceFile, type WorkspaceFileSummary } from "./useSessionWorkspaceFiles";
 
 export type WorkspaceTreeEntry = components["schemas"]["WorkspaceTreeEntry"];
 export type WorkspaceTreeResponse = components["schemas"]["ListWorkspaceTreeResponse"];
 
-export const sessionWorkspaceTreeQueryKey = (sessionId: string, dir: string, hostId?: string) =>
-	hostId ? ["session-workspace-tree", hostId, sessionId, dir] as const : ["session-workspace-tree", sessionId, dir] as const;
+export const sessionWorkspaceTreeQueryKey = (sessionId: string, dir: string) =>
+	["session-workspace-tree", sessionId, dir] as const;
 
 async function fetchSessionWorkspaceTree(
 	sessionId: string,
 	dir: string,
 	errorMessage: string,
-	hostId?: string,
 	source?: FilesSource,
 	filter?: string,
 	signal?: AbortSignal,
 ): Promise<WorkspaceTreeResponse> {
-	const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/sessions/{sessionId}/workspace/tree", {
+	const { data, error } = await apiClient.GET("/api/v1/sessions/{sessionId}/workspace/tree", {
 		...(source?.kind === "snapshot" ? { signal } : {}),
 		params: {
 			path: { sessionId },
@@ -39,16 +38,15 @@ export function sessionWorkspaceTreeQueryOptions(
 	sessionId: string,
 	dir: string,
 	errorMessage = "Unable to load workspace tree",
-	hostId?: string,
 	source?: FilesSource,
 	filter?: string,
 ) {
 	return {
 		queryKey:
 			source?.kind === "snapshot"
-				? ["session-snapshot-tree", hostId ?? "local", sessionId, JSON.stringify(source), dir, filter ?? ""]
-				: sessionWorkspaceTreeQueryKey(sessionId, dir, hostId),
-		queryFn: ({ signal }: { signal?: AbortSignal }) => fetchSessionWorkspaceTree(sessionId, dir, errorMessage, hostId, source, filter, signal),
+				? ["session-snapshot-tree", "local", sessionId, JSON.stringify(source), dir, filter ?? ""]
+				: sessionWorkspaceTreeQueryKey(sessionId, dir),
+		queryFn: ({ signal }: { signal?: AbortSignal }) => fetchSessionWorkspaceTree(sessionId, dir, errorMessage, source, filter, signal),
 		staleTime: source?.kind === "snapshot" ? Infinity : 5_000,
   ...(source?.kind === "snapshot" ? {retry:retryWorkspaceRead}:{}),
 	};

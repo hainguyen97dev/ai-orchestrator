@@ -5,8 +5,7 @@ import { ChevronDown, ChevronUp, Loader2, Search, X } from "lucide-react";
 import { useAppShortcut, isSettingsPageOpen } from "./useAppShortcut";
 import { useHarnessUpdateNoticeClearance } from "./useHarnessUpdateNoticeClearance";
 import { toSnapshot, mergeConversationPages } from "./useConversation";
-import { clientForSessionHost } from "../lib/local-daemon-client";
-import { apiErrorMessage } from "../lib/api-client";
+import { apiErrorMessage, apiClient } from "../lib/api-client";
 import { findTextRanges, isEmptyFindQuery, occurrenceKey, renderedFindBlocks, findRange, type FindOccurrence } from "../lib/chat-find";
 import type { ConversationSnapshot } from "../types/conversation";
 
@@ -23,11 +22,10 @@ function isFindModalOpen(): boolean {
 		element.dataset.state !== "closed" && !element.closest("[aria-hidden='true']") && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
 }
 
-export function useChatFind({ source, root, viewport, hostId, unavailable = false, sideChat = false, pauseFollow, onScrollWritten, reveal }: {
+export function useChatFind({ source, root, viewport, unavailable = false, sideChat = false, pauseFollow, onScrollWritten, reveal }: {
 	source: ConversationSnapshot;
 	root: RefObject<HTMLDivElement | null>;
 	viewport: RefObject<HTMLDivElement | null>;
-	hostId?: string;
 	unavailable?: boolean;
 	sideChat?: boolean;
 	pauseFollow: () => void;
@@ -49,12 +47,12 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 	const [announcement, setAnnouncement] = useState("");
 	const input = useRef<HTMLInputElement>(null), previousFocus = useRef<HTMLElement | null>(null);
 	const sourceRef = useRef(source), activeRef = useRef(active), revealRef = useRef(reveal), pauseRef = useRef(pauseFollow);
-	const queryRef = useRef(query), hostRef = useRef(hostId);
+	const queryRef = useRef(query);
 	// Where openWith asked the first search to start, instead of the first match
 	// on screen: a session search opens its result's message, and find must
 	// start at that match rather than wherever the transcript was.
 	const pendingAnchor = useRef<string | undefined>(undefined);
-	queryRef.current = query; hostRef.current = hostId;
+	queryRef.current = query;
 	const writtenRef = useRef(onScrollWritten);
 	writtenRef.current = onScrollWritten;
 	sourceRef.current = source; activeRef.current = active; revealRef.current = reveal; pauseRef.current = pauseFollow;
@@ -100,7 +98,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 		}
 		ownedHighlights.current = undefined;
 	}, []);
-	const identity = `${hostId ?? "local"}:${source.conversationId}`;
+	const identity = `local:${source.conversationId}`;
 	const branch = source.activeBranchId ?? "";
 	const previousIdentity = useRef(identity), lastQuery = useRef("");
 	const previousBranch = useRef(branch);
@@ -175,10 +173,10 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 		const loaded = [...snapshot.items, ...windowItems].some((item) => item.kind === "message" && item.id === hit.messageId && (item.revision === hit.revision || item.streaming));
 		if (!loaded || !scroll && Boolean(priorPage)) {
 			try {
-				const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/conversations/{conversationId}/find-window", {
+				const { data, error } = await apiClient.GET("/api/v1/conversations/{conversationId}/find-window", {
 					params: { path: { conversationId: snapshot.conversationId }, query: { sequence: hit.sequence } }, signal: controller.signal,
 				});
-				if (!engagedRef.current || controller.signal.aborted || token !== navigation.current || queryRef.current !== navigationQuery || hostRef.current !== hostId || sourceRef.current.conversationId !== snapshot.conversationId || sourceRef.current.activeBranchId !== snapshot.activeBranchId) return;
+				if (!engagedRef.current || controller.signal.aborted || token !== navigation.current || queryRef.current !== navigationQuery || sourceRef.current.conversationId !== snapshot.conversationId || sourceRef.current.activeBranchId !== snapshot.activeBranchId) return;
 				if (error || !data) throw error ?? new Error(t("chat.find.historyUnavailable"));
 				const page = toSnapshot(data);
 				if (page.conversationId !== snapshot.conversationId || page.activeBranchId !== snapshot.activeBranchId || !page.items.some((item) => item.kind === "message" && item.id === hit.messageId && item.revision === hit.revision)) throw new Error(t("chat.find.resultChanged"));
@@ -189,7 +187,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 			}
 		}
 		if (engagedRef.current && scroll && token === navigation.current) revealRef.current(hit);
-	}, [hostId, t]);
+	}, [t]);
 
 	// Load only the occurrence page around the reader or active hit. A common
 	// query can match millions of times; counts must not imply downloading them.
@@ -236,10 +234,10 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 						}
 					}
 				}
-				const result = await clientForSessionHost(hostId).GET("/api/v1/conversations/{conversationId}/find", {
+				const result = await apiClient.GET("/api/v1/conversations/{conversationId}/find", {
 					params: { path: { conversationId: snapshot.conversationId }, query: { query, anchorMessageId, anchorBlock, anchorOffset, anchorSequence: prior?.sequence, fallbackToPrevious: Boolean(prior) } }, signal: controller.signal,
 				});
-				if (!engagedRef.current || controller.signal.aborted || stopped || token !== generation.current || queryRef.current !== query || hostRef.current !== hostId || sourceRef.current.conversationId !== snapshot.conversationId || sourceRef.current.activeBranchId !== snapshot.activeBranchId) return;
+				if (!engagedRef.current || controller.signal.aborted || stopped || token !== generation.current || queryRef.current !== query || sourceRef.current.conversationId !== snapshot.conversationId || sourceRef.current.activeBranchId !== snapshot.activeBranchId) return;
 				if (result.error || !result.data) throw result.error ?? new Error(t("chat.find.searchUnavailable"));
 				const page: FindPage = result.data;
 				const hits = page.occurrences;
@@ -263,7 +261,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 		dirty.current = true;
 		const timer = window.setInterval(() => void run(), 150);
 		return () => { stopped = true; controller.abort(); window.clearInterval(timer); };
-	}, [open, engaged, composing, query, identity, branch, retry, hostId, go, root, viewport, unavailable, finishRefresh, t]);
+	}, [open, engaged, composing, query, identity, branch, retry, go, root, viewport, unavailable, finishRefresh, t]);
 
 	const move = (direction: number) => {
 		activate();
@@ -283,7 +281,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 				const cursor = desired === 0 ? undefined : desired === current.total - 1 ? page.lastCursor : direction > 0 ? page.nextCursor : page.previousCursor;
 				commit({ ...current, updating: true });
 				try {
-					const result = await clientForSessionHost(hostId).GET("/api/v1/conversations/{conversationId}/find", {
+					const result = await apiClient.GET("/api/v1/conversations/{conversationId}/find", {
 						params: { path: { conversationId: sourceRef.current.conversationId }, query: { query: queryRef.current, cursor } }, signal: controller.signal,
 					});
 					if (epoch !== lifetime.current || controller.signal.aborted) return;
@@ -393,7 +391,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 		const controller = new AbortController(); windowAbort.current = controller;
 		const snapshot = sourceRef.current;
 		try {
-			const { data } = await clientForSessionHost(hostId).GET("/api/v1/conversations/{conversationId}/find-window", {
+			const { data } = await apiClient.GET("/api/v1/conversations/{conversationId}/find-window", {
 				params: { path: { conversationId: snapshot.conversationId }, query: { sequence } }, signal: controller.signal,
 			});
 			if (!data || controller.signal.aborted || sourceRef.current.conversationId !== snapshot.conversationId || sourceRef.current.activeBranchId !== snapshot.activeBranchId) return;
@@ -402,7 +400,7 @@ export function useChatFind({ source, root, viewport, hostId, unavailable = fals
 		} catch {
 			// The caller falls back to the turn the match belongs to.
 		}
-	}, [hostId]);
+	}, []);
 	let snapshot = windowPage && windowPage.conversationId === source.conversationId && windowPage.activeBranchId === source.activeBranchId
 		? mergeConversationPages([source, windowPage]) ?? source : source;
 	if (sideChat && snapshot !== source) {

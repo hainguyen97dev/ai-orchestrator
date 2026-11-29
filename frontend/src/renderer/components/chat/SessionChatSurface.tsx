@@ -49,7 +49,6 @@ import { useSessionBrowserLink } from "../../hooks/useSessionBrowserLink";
 import { subscribeSessionSearchReveal, takeSessionSearchReveal, type SessionSearchReveal } from "../../lib/session-search-reveal";
 import { sessionUiKey } from "../../lib/session-keys";
 import { readChatLastModel, rememberChatLastModel } from "../../lib/chat-last-model";
-import { clientForSessionHost } from "../../lib/local-daemon-client";
 import type { ShellTerminal } from "../../hooks/useShellTerminals";
 import { useSessionLinkNavigation } from "../../lib/use-session-link-navigation";
 import type { Theme } from "../../stores/ui-store";
@@ -79,7 +78,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	subagentContainer,
 	onRevealSubagents,
 	session,
-	hostId,
 	assetBaseUrl,
 	reviewerTerminal,
 	onOpenReviewerTerminal,
@@ -135,7 +133,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	onRevealSubagents?: () => void;
 	session: WorkspaceSession;
 	/** Owning daemon for a remote session; omitted for the local daemon. */
-	hostId?: string;
 	assetBaseUrl?: string;
 	reviewerTerminal?: { handleId: string; harness: string };
 	onOpenReviewerTerminal?: (target: { handleId: string; harness: string }) => void;
@@ -195,9 +192,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	onConversationWorkChange?: (state: ConversationWorkState) => void;
 }) {
 	const { t } = useTranslation();
-	const uiSessionId = sessionUiKey(session.id, hostId);
-	// The host is connecting or unreachable: the chat is its last saved copy, to read only.
-	const hostUnreachable = Boolean(hostId) && !daemonReady;
+	const uiSessionId = sessionUiKey(session.id);
 	const {
 		snapshot: queriedSnapshot,
 		savedSnapshot: queriedSavedSnapshot,
@@ -208,16 +203,16 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		hasOlder,
 		isLoadingOlder,
 		loadOlder,
-	} = useConversation(session.id, hostId);
+	} = useConversation(session.id);
 	// Route props can move to the destination before the old query observer drops
 	// its data. Treat that snapshot as unknown everywhere, especially at the work
 	// boundary that decides whether switching to Terminal needs user consent.
 	const snapshot = queriedSnapshot?.sessionId === session.id ? queriedSnapshot : undefined;
 	const savedSnapshot = queriedSavedSnapshot?.sessionId === session.id ? queriedSavedSnapshot : undefined;
-	useTranscriptTiming(session.id, Boolean(snapshot), hostId);
+	useTranscriptTiming(session.id, Boolean(snapshot));
 	const currentTurn = snapshot ? activeTurn(snapshot) : undefined;
-	const commands = useConversationCommands(session.id, hostId, !sessionIsActive(session), Boolean(currentTurn), currentTurn?.id);
-	const importBlock = useImportedAgentBlock(session, hostId ?? session.hostId).block;
+	const commands = useConversationCommands(session.id, !sessionIsActive(session), Boolean(currentTurn), currentTurn?.id);
+	const importBlock = useImportedAgentBlock(session).block;
 	// Set only when this task was started from the new chat page.
 	const queryClient = useQueryClient();
 	// Whether the project has a setup script, so a start lists that step only when it
@@ -225,7 +220,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const plansSetup = Boolean(session.provisionSteps?.some((step) => step.id === "setup"));
 	const projectScripts = useQuery({
 		queryKey: ["project", session.workspaceId],
-		enabled: plansSetup && !hostId && !session.cloud,
+		enabled: plansSetup && !session.cloud,
 		staleTime: 30_000,
 		queryFn: async () => {
 			const { data, error } = await apiClient.GET("/api/v1/projects/{id}", { params: { path: { id: session.workspaceId } } });
@@ -234,11 +229,11 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		},
 	});
 	const projectConfig = projectScripts.data && "config" in projectScripts.data ? projectScripts.data.config : undefined;
-	const showSetupStep = Boolean(hostId || session.cloud) || !projectScripts.isSuccess ||
+	const showSetupStep = Boolean(session.cloud) || !projectScripts.isSuccess ||
 		(projectConfig?.postCreate ?? []).some((command: string) => command.trim() !== "");
-	const launchSettings = launchSettingsFor(queryClient, session.id, hostId);
-	const openingStartedAt = openingStartFor(queryClient, session.id, hostId);
-	const projectPermissions = useRememberProjectPermissions(session.workspaceId, snapshot?.harness, hostId, session.kind);
+	const launchSettings = launchSettingsFor(queryClient, session.id);
+	const openingStartedAt = openingStartFor(queryClient, session.id);
+	const projectPermissions = useRememberProjectPermissions(session.workspaceId, snapshot?.harness, session.kind);
 	const {
 		acknowledgeAcceptedTurn,
 		acknowledgeLocalEcho,
@@ -256,7 +251,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const hasRunningTurn = Boolean(snapshot?.turns.some((turn) => turn.state === "running"));
 	const queuedTurnCount = snapshot?.turns.filter((turn) => turn.state === "queued").length ?? 0;
 	// Choosing another agent only records the choice; the switch runs with the next message.
-	const providerSwitch = useProviderSwitchCommand(session.id, hostId);
+	const providerSwitch = useProviderSwitchCommand(session.id);
 	const [chosenSwitch, setChosenSwitch] = useState<PendingAgentSwitch>();
 	// The chat is the tab in front: not a file, terminal or reviewer tab.
 	const chatInFront = !workspaceFileActive && !workspaceActiveTabKey && !reviewerTarget && !reviewerChatSelected && !shellTarget;
@@ -273,10 +268,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	useEffect(() => {
 		const previous = lastReadiness.current;
 		lastReadiness.current = { id: session.id, readiness: statusReadiness };
-		if (hostId || previous.id !== session.id || statusReadiness !== "ready" ||
+		if (previous.id !== session.id || statusReadiness !== "ready" ||
 			!previous.readiness || previous.readiness === "ready") return;
 		void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) });
-	}, [hostId, queryClient, session.id, statusReadiness]);
+	}, [queryClient, session.id, statusReadiness]);
 	// A switch refused inside a send; the separate switch request keeps its own.
 	const [sendSwitchError, setSendSwitchError] = useState<unknown>();
 	const switchError = providerSwitch.error ?? sendSwitchError;
@@ -287,14 +282,14 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// leaves the outgoing agent's, so they follow the agent the chat reports.
 	useEffect(() => {
 		if (!currentHarness) return;
-		const key = ["conversation-catalog-harness", hostId ?? "", session.id];
+		const key = ["conversation-catalog-harness", "", session.id];
 		const seen = queryClient.getQueryData<string>(key);
 		queryClient.setQueryData(key, currentHarness);
 		if (seen && seen !== currentHarness) {
-			clearConversationProviderCatalogs(queryClient, session.id, hostId);
-			invalidateConversationProviderCatalogs(queryClient, session.id, hostId);
+			clearConversationProviderCatalogs(queryClient, session.id);
+			invalidateConversationProviderCatalogs(queryClient, session.id);
 		}
-	}, [currentHarness, hostId, queryClient, session.id]);
+	}, [currentHarness, queryClient, session.id]);
 	// A pick whose agent the chat now runs is done, however the switch's answer went.
 	useEffect(() => {
 		if (chosenSwitch && chosenSwitch.harness === currentHarness) setChosenSwitch(undefined);
@@ -303,10 +298,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// The daemon's first-start chat check can take a second; run it now so the send does not wait.
 	useEffect(() => {
 		if (!pendingHarness) return;
-		void clientForSessionHost(hostId)
+		void apiClient
 			.POST("/api/v1/agents/{agent}/chat/prewarm", { params: { path: { agent: pendingHarness } } })
 			.catch(() => undefined);
-	}, [hostId, pendingHarness]);
+	}, [pendingHarness]);
 	// Ultracode is asked for in each message, so it is kept here, not on the agent.
 	const [ultracodeOn, setUltracodeOn] = useState(false);
 	const ultracode = useMemo(() => ({ on: ultracodeOn, onChange: setUltracodeOn }), [ultracodeOn]);
@@ -342,15 +337,15 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 			? detail?.chatPermissionMode
 			: undefined;
 	}, [currentHarness, snapshot?.items, snapshot?.settings.approvalMode]);
-	const permissionModes = useChatPermissionModes(hostId, pendingSwitch?.harness);
+	const permissionModes = useChatPermissionModes(pendingSwitch?.harness);
 	const pendingPermissionModes = pendingSwitch ? permissionModes?.get(pendingSwitch.harness) : undefined;
-	const accountSwitch = useSessionAccountSwitch(session, hostId ?? session.hostId);
+	const accountSwitch = useSessionAccountSwitch(session);
 	const account = accountSwitch.choice;
 	const agentSwitch = useMemo(
 		() => currentHarness && !session.cloud && !newWorkDisabled
-			? { projectId: session.workspaceId, hostId, pending: pendingSwitch, pendingPermissionModes, chatPermissionMode, onPendingChange: choosePendingSwitch, disabled: switchBlocked, ultracode, autoCompact, account }
+			? { projectId: session.workspaceId, pending: pendingSwitch, pendingPermissionModes, chatPermissionMode, onPendingChange: choosePendingSwitch, disabled: switchBlocked, ultracode, autoCompact, account }
 			: undefined,
-		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, hostId, newWorkDisabled, pendingPermissionModes, pendingSwitch, session.cloud, session.workspaceId, switchBlocked, ultracode],
+		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, newWorkDisabled, pendingPermissionModes, pendingSwitch, session.cloud, session.workspaceId, switchBlocked, ultracode],
 	);
 	useEffect(() => {
 		if (acceptedLocalTurnObserved && pendingAcceptedTurnId) {
@@ -393,11 +388,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// shows the saved settings too, as a sleeping one does.
 	const archivedAgent = !sessionIsActive(session) && snapshot?.harness === session.provider && snapshot.controller?.state === "stopped";
 	const savedSettingsOnly = waking || archivedAgent;
-	const controllerCatalogsEnabled = !hostUnreachable && targetChatControllerReady && !controllerTransitioning && !newWorkDisabled;
+	const controllerCatalogsEnabled = targetChatControllerReady && !controllerTransitioning && !newWorkDisabled;
 	const configOptions = useConversationConfigOptions(
 		session.id,
 		Boolean(controllerCatalogsEnabled && snapshot && can(snapshot, "config_options")),
-		hostId,
 	);
 	// A provider config catalog may cover only model, only mode, or both.
 	// Suppress native controls only for dimensions the provider catalog replaces;
@@ -409,8 +403,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const templateHarness = snapshot?.harness;
 	useEffect(() => {
 		if (session.kind !== "worker" || !templateHarness || !configOptions.loaded || providerOptions.length === 0) return;
-		rememberChatSettingsTemplate(templateHarness, hostId, { options: providerOptions });
-	}, [configOptions.loaded, hostId, providerOptions, session.kind, templateHarness]);
+		rememberChatSettingsTemplate(templateHarness, { options: providerOptions });
+	}, [configOptions.loaded, providerOptions, session.kind, templateHarness]);
 	const hasProviderMode = hasProviderPermissionMode(providerOptions);
 	const hasProviderModel = providerOptions.some(
 		(option) => option.category === "model" || option.id === "model",
@@ -420,30 +414,28 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const { models: controllerModels, loaded: controllerModelsLoaded } = useConversationModels(
 		session.id,
 		Boolean(controllerCatalogsEnabled && snapshot) && !hasProviderModel,
-		hostId,
 	);
-	const { models, configOptions: offeredConfigOptions } = useChatModelChoices(snapshot?.harness, controllerModels, configOptions.options, snapshot?.settings?.model, hostId, controllerModelsLoaded);
+	const { models, configOptions: offeredConfigOptions } = useChatModelChoices(snapshot?.harness, controllerModels, configOptions.options, snapshot?.settings?.model, controllerModelsLoaded);
 	// A new chat of this agent offers these "/" skills before its own session runs,
 	// and so does this chat while its agent starts, wakes or reattaches.
 	const skillsHarness = snapshot?.harness ?? session.provider;
 	const rememberedSkills = useMemo(
-		() => session.cloud ? [] : readChatSkills(skillsHarness ?? "", hostId, session.workspaceId),
-		[hostId, session.cloud, session.workspaceId, skillsHarness],
+		() => session.cloud ? [] : readChatSkills(skillsHarness ?? "", session.workspaceId),
+		[session.cloud, session.workspaceId, skillsHarness],
 	);
 	const { skills, settled: skillsSettled, loading: skillsLoading } = useConversationSkills(
 		session.id,
 		Boolean(controllerCatalogsEnabled && snapshot),
-		hostId,
 		rememberedSkills,
 	);
 	// Only the agent's believed answer is kept, an empty one included, so a skill
 	// removed from the project stops being offered from memory.
 	useEffect(() => {
 		if (session.kind !== "worker" || !snapshot?.harness || !skillsSettled) return;
-		rememberChatSkills(snapshot.harness, hostId, skills, session.workspaceId);
-	}, [hostId, session.kind, session.workspaceId, skills, skillsSettled, snapshot?.harness]);
-	const { paths, truncated, isLoading: filePathsLoading } = useWorkspaceFilePaths(session.id, Boolean(snapshot) && !session.needsResume, hostId);
-	const stageAttachments = useStageAttachments(session.id, hostId);
+		rememberChatSkills(snapshot.harness, skills, session.workspaceId);
+	}, [session.kind, session.workspaceId, skills, skillsSettled, snapshot?.harness]);
+	const { paths, truncated, isLoading: filePathsLoading } = useWorkspaceFilePaths(session.id, Boolean(snapshot) && !session.needsResume);
+	const stageAttachments = useStageAttachments(session.id);
 	// Applied once: the chat below unmounts while the conversation reloads, and
 	// a request still held would scroll it back to the same message on return.
 	const annotationNavigation = useChatNavigationRequest<{ id: string; text: string; snapshot?: import("../../../shared/chat-excerpt").ChatExcerptSnapshot; messageId?: string; revision?: number; activitySequence?: number }>(uiSessionId);
@@ -476,7 +468,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		revealPending();
 		return subscribeSessionSearchReveal(uiSessionId, revealPending);
 	}, [onSelectChat, uiSessionId]);
-	const sideEnabled = useSideChatsAvailable(session, hostId) && !unavailable;
+	const sideEnabled = useSideChatsAvailable(session) && !unavailable;
 	const sideCreationEnabled = sideEnabled && Boolean(snapshot && can(snapshot, "resume"));
 	// A background task opens in its own temporary side-panel tab.
 	const openBackgroundTask = useCallback((task: BackgroundTask) => {
@@ -576,7 +568,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	};
 
 	const openLinkInBrowser = useSessionBrowserLink(session, onOpenLinkInBrowser, paths, onOpenFile);
-	const openSessionLink = useSessionLinkNavigation(hostId);
+	const openSessionLink = useSessionLinkNavigation();
 	const promptSuggestion = useConversationPromptSuggestion(snapshot, Boolean(
 		controllerCatalogsEnabled && !controllerBusy && !localEchos.length &&
 		!commands.rollbackPending && !commands.editMessagePending && !commands.activateBranchPending && !commands.compacting &&
@@ -584,7 +576,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		!isLoading && !error && !refreshError && !unavailable &&
 		!controllerTransitioning && !agentResuming && !newWorkDisabled && !arriving &&
 		chatInFront,
-	), hostId);
+	));
 	const renderShellFallback = Boolean(shellTarget && session);
 	// A switch from the terminal shows the chat before the daemon has a
 	// conversation to read. The starting snapshot stands in for the whole
@@ -612,7 +604,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// for the message in an empty transcript.
 	const conversationShown = Boolean(snapshot) && renderSnapshot === snapshot;
 	const showingSavedPage = Boolean(savedSnapshot) && renderSnapshot === savedSnapshot;
-	const savedCopy = hostUnreachable || showingSavedPage;
+	const savedCopy = showingSavedPage;
 	const appliedReveal = useRef<SessionSearchReveal | undefined>(undefined);
 	useEffect(() => {
 		if (!heldReveal || !conversationShown) return;
@@ -651,8 +643,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		if (session.kind !== "orchestrator" || session.provisionState === "provisioning") return;
 		if (isLoading && !renderShellFallback) return;
 		if (session.provisionState !== "failed" && !targetChatControllerReady && !renderShellFallback && !error && !unavailable) return;
-		useUiStore.getState().setProjectProvisioning(session.workspaceId, false, hostId);
-	}, [error, hostId, isLoading, renderShellFallback, session.kind, session.provisionState, session.workspaceId, targetChatControllerReady, unavailable]);
+		useUiStore.getState().setProjectProvisioning(session.workspaceId, false);
+	}, [error, isLoading, renderShellFallback, session.kind, session.provisionState, session.workspaceId, targetChatControllerReady, unavailable]);
 
 	// Until the agent's own settings arrive the bar shows the saved ones, disabled. With
 	// none saved yet it waits, so defaults never pass for the chat's own.
@@ -660,14 +652,14 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		(!settingsLoading || Boolean(renderSnapshot?.settings?.model || renderSnapshot?.settings?.approvalMode));
 	// The session's own settings have taken over; a later restart must not bring the launch chips back.
 	useEffect(() => {
-		if (settingsReady && !settingsLoading && launchSettings) forgetLaunchSettings(queryClient, session.id, hostId);
-	}, [hostId, launchSettings, queryClient, session.id, settingsLoading, settingsReady]);
+		if (settingsReady && !settingsLoading && launchSettings) forgetLaunchSettings(queryClient, session.id);
+	}, [launchSettings, queryClient, session.id, settingsLoading, settingsReady]);
 	// Once the opening brief's turn has settled the chat is an ordinary one; a later
 	// Undo of that turn must not bring the start-up state back.
 	const openingSettled = Boolean(snapshot?.turns[0] && snapshot.turns[0].state !== "queued" && snapshot.turns[0].state !== "running");
 	useEffect(() => {
-		if (openingStartedAt && openingSettled) forgetOpeningStart(queryClient, session.id, hostId);
-	}, [hostId, openingSettled, openingStartedAt, queryClient, session.id]);
+		if (openingStartedAt && openingSettled) forgetOpeningStart(queryClient, session.id);
+	}, [openingSettled, openingStartedAt, queryClient, session.id]);
 	// A kept chat shown again must not replay its entrances, CSS or Motion (the
 	// last prompt sent, rows that arrived while watched, open folds, the arrival
 	// fade): they played when it was on screen.
@@ -708,7 +700,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 			<Centered>
 				<AlertTriangle aria-hidden="true" className="size-4 text-destructive" />
 				<p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
-					{hostUnreachable && error ? t("remote.hostOffline") : error ?? "Could not load this conversation."}
+					{error ?? "Could not load this conversation."}
 				</p>
 				{/* The terminal can still carry on from here. */}
 				{interfaceSwitch?.control}
@@ -720,7 +712,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		<>
 		{showingSavedPage ? <span role="status" className="sr-only">Loading conversation…</span> : null}
 		<div ref={surfaceRef} className="relative h-full min-h-0" inert={showingSavedPage ? true : undefined}>
-			{refreshError && !hostUnreachable ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{refreshError}</p> : null}
+			{refreshError ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{refreshError}</p> : null}
 			{sideChatContainer ? createPortal(sideChats.panel, sideChatContainer) : null}
 			{accountSwitch.dialog}
 			<ForkSessionContext.Provider value={session}>
@@ -736,12 +728,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				key={uiSessionId}
 				uiSessionId={uiSessionId}
 				assetBaseUrl={assetBaseUrl}
-				remoteHostId={hostId}
 				snapshot={renderSnapshot}
 				promptSuggestion={promptSuggestion}
 				newWorkDisabled={newWorkDisabled || savedCopy}
-				composerLockedPlaceholder={hostUnreachable && newWorkDisabled ? t("remote.offlineCopy") : showingSavedPage ? "Loading conversation…" : undefined}
-				sendBlockedReason={hostUnreachable && !newWorkDisabled ? t("remote.sendWhenConnected") : undefined}
+				composerLockedPlaceholder={showingSavedPage ? "Loading conversation…" : undefined}
 				savedCopy={savedCopy}
 				importBlock={importBlock}
 				onLinkOpen={openLinkInBrowser}
@@ -842,7 +832,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 					// switch drops the pick; with no clear answer it stays until the chat shows its agent.
 					const switchFailed = (error: unknown) => {
 						if (error instanceof ProviderSwitchFailed) setChosenSwitch(undefined);
-						void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id, hostId) });
+						void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) });
 						return Object.assign(apiErrorException(error), { code: AGENT_SWITCH_FAILED });
 					};
 					const switched = () => {
@@ -863,13 +853,13 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 						}
 						// The switch went through and only the send failed, or no answer came. The chat is
 						// read back; once it runs the picked agent the pick drops, so a retry is an ordinary send.
-						void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id, hostId) });
+						void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) });
 						throw error;
 					}
 				}}
 				commandError={commands.error}
 				agentSwitch={agentSwitch}
-				composerNotice={<>{!hostId ? <SessionBackgroundTasks session={session} onOpenTask={openBackgroundTask} /> : null}{interfaceSwitch?.errorNotice ?? (switchError ? (
+				composerNotice={<>{<SessionBackgroundTasks session={session} onOpenTask={openBackgroundTask} />}{interfaceSwitch?.errorNotice ?? (switchError ? (
 					<ComposerErrorNotice
 						title={t("agentSwitch.couldNotSwitch")}
 						message={apiErrorMessage(switchError)}

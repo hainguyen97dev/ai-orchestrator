@@ -23,7 +23,7 @@ function persist(state: Stored) {
 	} catch {}
 }
 
-export const sessionReadKey = (session: { id: string; hostId?: string }) => `${session.hostId ?? ""}:${session.id}`;
+export const sessionReadKey = (session: { id: string; }) => `:${session.id}`;
 
 type SessionReadState = Stored & {
 	/** The user has the session open: everything up to `at` is read. */
@@ -46,7 +46,7 @@ export const useSessionReadStore = create<SessionReadState>((set, get) => {
 	};
 });
 
-type ReadSession = { id: string; hostId?: string; updatedAt: string };
+type ReadSession = { id: string; updatedAt: string };
 
 /** True when the session changed after the user last had it open. */
 export function isSessionUnread(session: ReadSession, state: Stored): boolean {

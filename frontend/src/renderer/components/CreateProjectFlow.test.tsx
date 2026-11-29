@@ -73,16 +73,6 @@ vi.mock("../lib/api-client", () => ({
 	apiErrorMessage: apiMocks.apiErrorMessage,
 }));
 
-const hostMocks = vi.hoisted(() => ({
-	aGet: vi.fn(), aPost: vi.fn(), bGet: vi.fn(), bPost: vi.fn(),
-}));
-vi.mock("../lib/local-daemon-client", () => {
-	const client = (hostId: string) => hostId === "host-a"
-		? { GET: hostMocks.aGet, POST: hostMocks.aPost }
-		: { GET: hostMocks.bGet, POST: hostMocks.bPost };
-	return { clientForHost: client, clientForSessionHost: client };
-});
-
 const githubDaemonMocks = vi.hoisted(() => ({
 	getGitHubStatus: vi.fn().mockResolvedValue({ connected: false }),
 	listGitHubRepos: vi.fn().mockResolvedValue({ repos: [] }),
@@ -418,8 +408,6 @@ beforeEach(() => {
 	bridgeMocks.connectProviderAuth.mockReset().mockRejectedValue(new Error("No browser auth flow for github in tests"));
 	bridgeMocks.openExternal.mockReset().mockResolvedValue(undefined);
 	apiMocks.POST.mockReset();
-	hostMocks.aGet.mockReset(); hostMocks.aPost.mockReset();
-	hostMocks.bGet.mockReset(); hostMocks.bPost.mockReset();
 	apiMocks.apiErrorMessage.mockClear();
 	cloudMocks.cloudEnabled = false;
 	cloudMocks.gateLoading = false;

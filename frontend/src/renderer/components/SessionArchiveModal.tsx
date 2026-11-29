@@ -32,7 +32,7 @@ import { sessionBranchPresentation } from "../lib/session-branch";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { isMacPlatform } from "../lib/platform";
 import { useRestoreSession } from "../hooks/useRestoreSession";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { RestoreUnavailableDialog } from "./RestoreUnavailableDialog";
 import { CloseButton } from "./ui/close-button";
 import { ArchivedSessionCardAdapter, DeleteArchivedSessionDialog } from "./SessionsBoardAdapters";
@@ -88,8 +88,6 @@ function searchText(session: WorkspaceSession): string {
  * is a combobox pointing at the selected card (aria-activedescendant).
  */
 export function SessionArchiveModal({
-	connected,
-	hostId,
 	initialQuery,
 	onCloseAutoFocus,
 	onOpenChange,
@@ -99,8 +97,6 @@ export function SessionArchiveModal({
 	resetKey,
 	sessions,
 }: {
-	connected: boolean;
-	hostId?: string;
 	/** The search each request starts from. */
 	initialQuery?: string;
 	onCloseAutoFocus?: (event: Event) => void;
@@ -218,7 +214,7 @@ export function SessionArchiveModal({
 	if (heldPosition < 0 && active.id !== undefined && !sessions.some((session) => session.id === active.id)) {
 		setActive(activeSession ? { id: activeSession.id, index: activePosition } : { index: active.index });
 	}
-	const restoreAvailable = connected && restoringSessionId === undefined;
+	const restoreAvailable = restoringSessionId === undefined;
 	const canDelete = (session: WorkspaceSession) =>
 		// The control plane owns a cloud session's record; this daemon cannot delete it.
 		!session.cloud && restoringSessionId !== session.id;
@@ -284,11 +280,11 @@ export function SessionArchiveModal({
 			return next;
 		});
 		try {
-			const result = await restoreSessionById(session.id, hostId);
+			const result = await restoreSessionById(session.id);
 			if (!stillHere()) return;
 			if (result.status === "success") {
 				onOpenChange(false);
-				void navigate(sessionNavigateTarget(session.workspaceId, session.id, hostId));
+				void navigate(sessionNavigateTarget(session.workspaceId, session.id));
 				return;
 			}
 			if (result.status === "not_resumable") {
@@ -552,12 +548,11 @@ export function SessionArchiveModal({
 				<RestoreUnavailableDialog
 					open={true}
 					session={restoreUnavailableSession}
-					hostId={hostId}
 					onOpenChange={(next) => {
 						if (!next) setRestoreUnavailableSession(undefined);
 					}}
 					onRecreated={async () => {
-						await queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) });
+						await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 					}}
 				/>
 			) : null}

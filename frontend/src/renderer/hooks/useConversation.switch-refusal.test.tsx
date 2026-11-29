@@ -4,7 +4,10 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost: () => ({ POST: post }) }));
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ POST: post }))()[key as never] }),
+}));
 import { ProviderSwitchFailed, useConversationCommands, useProviderSwitchCommand } from "./useConversation";
 import { ChatComposer } from "../components/chat/ChatComposer";
 import { AGENT_SWITCH_FAILED } from "../lib/composer-send-failure";

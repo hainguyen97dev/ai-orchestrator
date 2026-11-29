@@ -24,7 +24,7 @@ const { locationMock, navigateMock, onKilledMock, paramsMock, postMock, spawnMoc
 	locationMock: { pathname: "/" },
 	navigateMock: vi.fn(),
 	onKilledMock: vi.fn(),
-	paramsMock: { hostId: undefined as string | undefined, projectId: undefined as string | undefined, sessionId: undefined as string | undefined },
+	paramsMock: { projectId: undefined as string | undefined, sessionId: undefined as string | undefined },
 	postMock: vi.fn(),
 	spawnMock: vi.fn(),
 	useWorkspaceQueryMock: vi.fn(),
@@ -59,8 +59,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		};
 	},
 	workspaceQueryKey: ["workspaces"],
-	remoteWorkspaceQueryKey: (hostId: string) => ["remote-workspaces", hostId],
-	workspaceQueryKeyForHost: (hostId?: string) => hostId ? ["remote-workspaces", hostId] : ["workspaces"],
 }));
 
 vi.mock("../lib/api-client", () => ({
@@ -84,10 +82,6 @@ vi.mock("../lib/api-client", () => ({
 vi.mock("../lib/spawn-orchestrator", async (importOriginal) => ({
 	...await importOriginal<typeof import("../lib/spawn-orchestrator")>(),
 	spawnOrchestrator: spawnMock,
-}));
-vi.mock("../hooks/useLocalHostConnection", async (importOriginal) => ({
-	...await importOriginal<typeof import("../hooks/useLocalHostConnection")>(),
-	useConnectedHosts: () => ["box-a"],
 }));
 vi.mock("../lib/telemetry", () => ({
 	addRendererExceptionStep: vi.fn(),
@@ -251,7 +245,6 @@ beforeEach(() => {
 	onKilledMock.mockReset();
 	paramsMock.projectId = undefined;
 	paramsMock.sessionId = undefined;
-	paramsMock.hostId = undefined;
 	postMock.mockReset();
 	postMock.mockResolvedValue({ data: { ok: true, sessionId: "sess-1" }, error: undefined });
 	useWorkspaceQueryMock.mockReset();

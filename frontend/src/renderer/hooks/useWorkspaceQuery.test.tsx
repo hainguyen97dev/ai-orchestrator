@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { appI18n } from "../i18n";
 import type { WorkspaceSummary } from "../types/workspace";
 
-const { captureRendererEventMock, cloudState, getMock, getSessionMock, hasTrustedApiBaseUrlMock, listProjectsMock, listStandaloneAgentsMock, listSessionArtifactsMock, listSessionsMock, listSharedProjectSessionsMock, listSharedProjectsMock, remoteGetMock } = vi.hoisted(
+const { captureRendererEventMock, cloudState, getMock, getSessionMock, hasTrustedApiBaseUrlMock, listProjectsMock, listStandaloneAgentsMock, listSessionArtifactsMock, listSessionsMock, listSharedProjectSessionsMock, listSharedProjectsMock } = vi.hoisted(
 	() => ({
 		captureRendererEventMock: vi.fn().mockResolvedValue(undefined),
 		cloudState: { ready: false, org: undefined as { id: string } | undefined },
@@ -18,7 +18,6 @@ const { captureRendererEventMock, cloudState, getMock, getSessionMock, hasTruste
 		listSessionsMock: vi.fn(),
 		listSharedProjectSessionsMock: vi.fn(),
 		listSharedProjectsMock: vi.fn(),
-		remoteGetMock: vi.fn(),
 	}),
 );
 
@@ -28,7 +27,6 @@ vi.mock("../lib/api-client", () => ({
 }));
 
 vi.mock("../lib/telemetry", () => ({ captureRendererEvent: captureRendererEventMock }));
-vi.mock("../lib/local-daemon-client", () => ({ clientForHost: () => ({ GET: remoteGetMock }), connectedHosts: () => [], subscribeConnectedHosts: () => () => undefined }));
 
 vi.mock("./useCloudCp", () => ({
 	useCloudCp: () => ({
@@ -53,13 +51,8 @@ vi.mock("./useCloudOrg", () => ({
 }));
 
 import { CloudCpError } from "../lib/cloud-cp";
-import { SHARED_ARTIFACT_RETRY_MS, UNKNOWN_CLOUD_PROJECT_REFETCH_DEBOUNCE_MS, cloudProjectsQueryKey, cloudSessionsQueryKey, refetchCloudProjectsForUnknownSessions, refreshCloudSessionLifecycle, toCloudWorkspace, sharedCloudWorkspacesQueryKey, useCloudSessionQuery, useSharedCloudWorkspacesQuery, useWorkspacePolling, useWorkspaceQuery, useWorkspaceScope, useWorkspaceSession, useWorkspaceTraySessions, workspaceQueryKey, workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { SHARED_ARTIFACT_RETRY_MS, UNKNOWN_CLOUD_PROJECT_REFETCH_DEBOUNCE_MS, cloudProjectsQueryKey, cloudSessionsQueryKey, refetchCloudProjectsForUnknownSessions, refreshCloudSessionLifecycle, toCloudWorkspace, sharedCloudWorkspacesQueryKey, useCloudSessionQuery, useSharedCloudWorkspacesQuery, useWorkspacePolling, useWorkspaceQuery, useWorkspaceScope, useWorkspaceSession, useWorkspaceTraySessions, workspaceQueryKey } from "./useWorkspaceQuery";
 import { forgetSharedSessions, sessionWasSharedWithYou } from "../lib/shared-session-memory";
-
-it("preserves the existing local and remote workspace cache keys", () => {
-	expect(workspaceQueryKeyForHost()).toBe(workspaceQueryKey);
-	expect(workspaceQueryKeyForHost("box-a")).toEqual(["remote-workspaces", "box-a"]);
-});
 
 function wrapper({ children }: { children: ReactNode }) {
 	// The hook pins its own retry policy; retryDelay 0 keeps the error tests fast.
@@ -90,7 +83,6 @@ beforeEach(() => {
 	listSessionArtifactsMock.mockReset();
 	listSharedProjectSessionsMock.mockReset();
 	listSharedProjectsMock.mockReset().mockResolvedValue({ shared: [] });
-	remoteGetMock.mockReset();
 });
 
 describe("cloud sessions shared with this person", () => {
@@ -958,35 +950,6 @@ describe("useWorkspaceQuery", () => {
 });
 
 describe("useWorkspaceScope board presentation", () => {
-	it("reads a hosted session without contacting the laptop or AO Cloud", async () => {
-		cloudState.ready = true;
-		cloudState.org = { id: "org-1" };
-		remoteGetMock.mockImplementation(async (path: string) => path.endsWith("/projects")
-			? { data: { projects: [{ id: "p", name: "Hosted", path: "/host/repo" }] } }
-			: { data: { sessions: [{ id: "s", projectId: "p", kind: "worker", status: "working" }] } });
-		const { result } = renderHook(() => useWorkspaceSession("s", "box-a"), { wrapper });
-		await waitFor(() => expect(result.current.data?.id).toBe("s"));
-		expect(result.current.data?.hostId).toBe("box-a");
-		expect(getMock).not.toHaveBeenCalled();
-		expect(listProjectsMock).not.toHaveBeenCalled();
-		expect(listSessionsMock).not.toHaveBeenCalled();
-	});
-
-	it("reads a hosted project from its selected daemon without querying local or cloud", async () => {
-		cloudState.ready = true;
-		cloudState.org = { id: "org-1" };
-		remoteGetMock.mockImplementation(async (path: string) => path.endsWith("/projects")
-			? { data: { projects: [{ id: "p", name: "Hosted", path: "/host/repo" }] } }
-			: { data: { sessions: [{ id: "s", projectId: "p", kind: "worker", status: "working" }] } });
-		const { result } = renderHook(() => useWorkspaceScope("p", "s", "box-a"), { wrapper });
-		await waitFor(() => expect(result.current.data?.session?.id).toBe("s"));
-		expect(result.current.data?.project?.name).toBe("Hosted");
-		expect(remoteGetMock).toHaveBeenCalledTimes(2);
-		expect(getMock).not.toHaveBeenCalled();
-		expect(listProjectsMock).not.toHaveBeenCalled();
-		expect(listSessionsMock).not.toHaveBeenCalled();
-	});
-
 	it.each([
 		{ kind: "orchestrator", isTerminated: false, expected: false },
 		{ kind: "orchestrator", isTerminated: true, expected: false },

@@ -72,7 +72,6 @@ const REHYPE_PLUGINS: PluggableList = [
 
 export function MarkdownFileView({
 	sessionId,
-	hostId,
 	filePath,
 	content,
 	truncated,
@@ -82,7 +81,6 @@ export function MarkdownFileView({
 	presentation = "document",
 }: {
 	sessionId: string;
-	hostId?: string;
 	filePath: string;
 	content: string;
 	/** The daemon capped the file it sent; what renders below is a prefix of it. */
@@ -101,7 +99,7 @@ export function MarkdownFileView({
 	const body = stripMarkdownFrontmatter(content);
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const renderMath = useUiStore((state) => state.renderMath);
-	const contextValue = useMemo(() => ({ sessionId, hostId, filePath, version, artifactOrigin, snapshotSource }), [sessionId, hostId, filePath, version, artifactOrigin,snapshotSource]);
+	const contextValue = useMemo(() => ({ sessionId, filePath, version, artifactOrigin, snapshotSource }), [sessionId, filePath, version, artifactOrigin,snapshotSource]);
 
 	// Heading slugs are unique per rendered file, not per document, and the Files
 	// tab expands many files at once — two open READMEs both containing

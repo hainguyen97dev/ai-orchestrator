@@ -82,7 +82,7 @@ function openReportAgent() {
 	useUiStore.setState((state) => ({ newChatDraftRevision: state.newChatDraftRevision + 1 }));
 	const ui = useUiStore.getState();
 	ui.closeSettings();
-	ui.requestNewTask(STANDALONE_WORKSPACE_ID, undefined, { report: true });
+	ui.requestNewTask(STANDALONE_WORKSPACE_ID, { report: true });
 }
 
 /**

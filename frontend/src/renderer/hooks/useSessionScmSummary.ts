@@ -3,7 +3,6 @@ import { hashKey, useQuery, useQueryClient, type QueryClient, type QueryKey } fr
 import { useMemo } from "react";
 import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import { LOCAL_HOST } from "../lib/session-keys";
 import { noPRDetails } from "../lib/pr-display";
 import type { CloudCpPullRequestSummary } from "../lib/cloud-cp";
@@ -16,11 +15,11 @@ import { useSettings } from "./useSettings";
 export type SessionPRSummary = components["schemas"]["SessionPRSummary"] & { openedBy?: PROpener };
 export type SessionPRReference = components["schemas"]["SessionPRReference"];
 
-export const sessionScmSummaryQueryKey = (sessionId?: string, hostId?: string) =>
-	sessionId ? (["session-scm-summary", hostId ?? LOCAL_HOST, sessionId] as const) : (["session-scm-summary"] as const);
+export const sessionScmSummaryQueryKey = (sessionId?: string) =>
+	sessionId ? (["session-scm-summary", LOCAL_HOST, sessionId] as const) : (["session-scm-summary"] as const);
 
-export async function fetchSessionScmSummary(sessionId: string, hostId?: string) {
-	const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).GET("/api/v1/sessions/{sessionId}/pr", {
+export async function fetchSessionScmSummary(sessionId: string) {
+	const { data, error } = await (apiClient).GET("/api/v1/sessions/{sessionId}/pr", {
 		params: { path: { sessionId } },
 	});
 	if (error) throw error;
@@ -45,13 +44,12 @@ export function cloudPRSummaryToSessionPRSummary(
 	};
 }
 
-export function sessionScmSummaryQueryOptions(sessionId: string, hostId?: string) {
+export function sessionScmSummaryQueryOptions(sessionId: string) {
 	return {
-		queryKey: sessionScmSummaryQueryKey(sessionId, hostId),
+		queryKey: sessionScmSummaryQueryKey(sessionId),
 		enabled: Boolean(sessionId),
-		queryFn: () => fetchSessionScmSummary(sessionId, hostId),
+		queryFn: () => fetchSessionScmSummary(sessionId),
 		retry: 1,
-		...(hostId ? { refetchInterval: 15_000 } : {}),
 	};
 }
 
@@ -126,9 +124,8 @@ export function useSessionScmSummary(
 	enabled = true,
 	cloudOrgId?: string,
 	cloudAutoInjectCI = false,
-	hostId?: string,
 ) {
-	const { settings } = useSettings(undefined, Boolean(cloudOrgId));
+	const { settings } = useSettings(Boolean(cloudOrgId));
 	const baseUrl = settings?.cloudControlPlaneUrl ?? "";
 	const cloudClient = useMemo(() => createRendererCloudCpClient(baseUrl), [baseUrl]);
 	const cloud = Boolean(cloudOrgId);
@@ -136,8 +133,8 @@ export function useSessionScmSummary(
 	const queryKey = useMemo(
 		() => cloud
 			? ["cloud-session-scm-summary", baseUrl, cloudOrgId, sessionId] as const
-			: sessionScmSummaryQueryKey(sessionId, hostId),
-		[baseUrl, cloud, cloudOrgId, hostId, sessionId],
+			: sessionScmSummaryQueryKey(sessionId),
+		[baseUrl, cloud, cloudOrgId, sessionId],
 	);
 	// The session's shared event stream says when its pull requests change.
 	useCloudSessionEventListener({
@@ -159,7 +156,7 @@ export function useSessionScmSummary(
 		queryKey,
 		enabled: enabled && Boolean(sessionId) && (!cloud || baseUrl !== ""),
 		queryFn: async () => {
-			if (!cloudOrgId) return fetchSessionScmSummary(sessionId!, hostId);
+			if (!cloudOrgId) return fetchSessionScmSummary(sessionId!);
 			const response = await cloudClient.listSessionPullRequests(cloudOrgId, sessionId!);
 			return {
 				prs: response.pullRequests.map((pr) => cloudPRSummaryToSessionPRSummary(pr, cloudAutoInjectCI)),
@@ -169,6 +166,5 @@ export function useSessionScmSummary(
 			};
 		},
 		retry: 1,
-		...(hostId ? { refetchInterval: 15_000 } : {}),
 	});
 }

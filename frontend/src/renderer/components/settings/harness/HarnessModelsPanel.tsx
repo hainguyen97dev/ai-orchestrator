@@ -26,30 +26,29 @@ export const MULTI_PROVIDER_HARNESSES = new Set<string>([
 ]);
 
 /** The harness catalog, browsed by provider. */
-export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onOpenAccount }: {
+export function HarnessModelsPanel({ agentId, installed, needsLogin, onOpenAccount }: {
 	agentId: AgentId;
-	hostId?: string;
 	installed: boolean;
 	needsLogin: boolean;
 	onOpenAccount: () => void;
 }) {
 	const { i18n, t } = useTranslation();
-	const options = agentModelsQueryOptions(agentId, "", hostId, true);
+	const options = agentModelsQueryOptions(agentId, "", true);
 	const loginBlocksCatalog = needsLogin && !MULTI_PROVIDER_HARNESSES.has(agentId);
 	// The saved catalog lists without waiting on readiness; only its refresh
 	// (refreshModelsOnOpen) and the daemon's discovery wait for readiness.
 	const catalog = useQuery(options);
 	const [page, setPage] = useState(0);
 	const [modelSearch, setModelSearch] = useState("");
-	const scope = `${hostId ?? LOCAL_HOST}:${agentId}`;
+	const scope = `${LOCAL_HOST}:${agentId}`;
 	const [providerChoice, setProviderChoice] = useState<{ scope: string; id: string }>();
-	const { settings } = useSettings(hostId);
+	const { settings } = useSettings();
 	const allModels = catalog.data?.models;
 	const providers = useMemo(() => groupModelProviders(allModels ?? [], catalog.data?.configuredProviders), [allModels, catalog.data?.configuredProviders]);
 	const showProviders = providers.some((provider) => provider.id !== "");
 	// Switched-off models leave the project, New Task, and chat pickers; models the
 	// catalog adds later are offered.
-	const { update: updateHarnessDefault, error: disabledModelsError } = useUpdateHarnessDefault(hostId);
+	const { update: updateHarnessDefault, error: disabledModelsError } = useUpdateHarnessDefault();
 	// The list being saved shows at once; the saved settings replace it once no save is left waiting.
 	const [disabledDraft, setDisabledDraft] = useState<{ scope: string; ids: string[] }>();
 	const saveQueue = useRef<Promise<unknown>>(Promise.resolve());

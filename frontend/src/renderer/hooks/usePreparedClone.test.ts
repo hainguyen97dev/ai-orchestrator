@@ -4,13 +4,12 @@ import { usePreparedClone } from "./usePreparedClone";
 
 const api = vi.hoisted(() => ({ POST: vi.fn() }));
 vi.mock("../lib/api-client", () => ({ apiClient: api, apiErrorMessage: () => "Request failed" }));
-vi.mock("../lib/local-daemon-client", () => ({ clientForSessionHost: () => api }));
 
 beforeEach(() => { api.POST.mockReset(); });
 
 it.each([404, 405])("allows cloning on an older daemon without destination preflight (%s)", async (status) => {
 	api.POST.mockResolvedValueOnce({ error: { message: "Route unavailable" }, response: { status } });
-	const { result } = renderHook(() => usePreparedClone("older-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	const input = { remoteUrl: "https://github.com/acme/repo.git", destinationParent: "/projects" };
 	const signal = new AbortController().signal;
 	await expect(result.current.checkDestination(input, signal)).resolves.toEqual({
@@ -26,14 +25,14 @@ it.each([404, 405])("allows cloning on an older daemon without destination prefl
 it.each([400, 401, 403, 500, 503])("preserves destination check failures other than missing routes (%s)", async (status) => {
 	const error = { message: "Could not inspect destination" };
 	api.POST.mockResolvedValueOnce({ error, response: { status } });
-	const { result } = renderHook(() => usePreparedClone("remote-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	await expect(result.current.checkDestination({ remoteUrl: "file:///source", destinationParent: "/projects" }, new AbortController().signal)).rejects.toBe(error);
 });
 
 it.each([404, 405])("preserves a legacy daemon's checkout when leaving (%s)", async (status) => {
 	const prepared = { path: "/projects/source", remoteUrl: "file:///source", preparationId: "legacy-owned" };
 	api.POST.mockResolvedValueOnce({ response: { status } });
-	const { result } = renderHook(() => usePreparedClone("legacy-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	await result.current.checkDestination({ remoteUrl: prepared.remoteUrl, destinationParent: "/projects" }, new AbortController().signal);
 	api.POST.mockResolvedValueOnce({ data: prepared });
 	await result.current.prepare(prepared.remoteUrl, "/projects");
@@ -60,7 +59,7 @@ it("only bypasses an existing destination for the current flow's owned checkout"
 it("releases a checkout on a daemon supporting safe cleanup", async () => {
 	const prepared = { path: "/projects/source", remoteUrl: "file:///source", preparationId: "owned" };
 	api.POST.mockResolvedValueOnce({ data: { ...prepared, exists: false, canUseExisting: false } });
-	const { result } = renderHook(() => usePreparedClone("current-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	await result.current.checkDestination({ remoteUrl: prepared.remoteUrl, destinationParent: "/projects" }, new AbortController().signal);
 	api.POST.mockResolvedValueOnce({ data: prepared });
 	await result.current.prepare(prepared.remoteUrl, "/projects");
@@ -76,7 +75,7 @@ it("only releases files-preserving ownership when a legacy host upgrades during 
 	const prepared = { path: "/projects/source", remoteUrl: "file:///source", preparationId: "legacy-owned" };
 	const input = { remoteUrl: prepared.remoteUrl, destinationParent: "/projects" };
 	api.POST.mockResolvedValueOnce({ response: { status: 404 } });
-	const { result } = renderHook(() => usePreparedClone("upgrading-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	await result.current.checkDestination(input, new AbortController().signal);
 	api.POST.mockResolvedValueOnce({ data: prepared });
 	await result.current.prepare(input.remoteUrl, input.destinationParent);
@@ -109,20 +108,6 @@ it("retains a checkout and its original input spelling for validation retries", 
 	expect(result.current.current()).toEqual(prepared);
 	expect(result.current.matches({ remoteUrl: "file:///source", destinationParent: "~/projects" })).toBe(true);
 	expect(result.current.matches({ remoteUrl: "file:///other", destinationParent: "~/projects" })).toBe(false);
-});
-
-it("aborts a clone when its owning host changes", async () => {
-	let requestSignal: AbortSignal | undefined;
-	api.POST.mockImplementation((_path, { signal }: { signal: AbortSignal }) => {
-		requestSignal = signal;
-		return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError"))));
-	});
-	const { result, rerender } = renderHook(({ hostId }) => usePreparedClone(hostId), { initialProps: { hostId: "a" } });
-	const pending = result.current.prepare("file:///source", "/projects");
-	const rejection = expect(pending).rejects.toMatchObject({ name: "AbortError" });
-	rerender({ hostId: "b" });
-	await rejection;
-	expect(requestSignal?.aborted).toBe(true);
 });
 
 it("reports each streamed git step and resolves with the streamed checkout", async () => {
@@ -158,7 +143,7 @@ it("rejects with the daemon's error envelope from the stream", async () => {
 it.each([404, 405])("clones through the JSON route on a daemon without the stream (%s)", async (status) => {
 	const prepared = { path: "/projects/source", remoteUrl: "file:///source", preparationId: "json" };
 	api.POST.mockResolvedValueOnce({ error: "404 page not found", response: { status } }).mockResolvedValueOnce({ data: prepared });
-	const { result } = renderHook(() => usePreparedClone("older-host"));
+	const { result } = renderHook(() => usePreparedClone());
 	await expect(result.current.prepare(prepared.remoteUrl, "/projects", vi.fn())).resolves.toEqual(prepared);
 	expect(api.POST.mock.calls.map(([path]) => path)).toEqual(["/api/v1/projects/clone/prepare/stream", "/api/v1/projects/clone/prepare"]);
 });

@@ -11,7 +11,7 @@ import { sessionSourceFileQueryOptions, type ReviewTarget, type WorkspaceBranche
 
 import type { TreeNode } from "../hooks/useSessionWorkspaceTree";
 
-const { getMock, postMock, hostAGetMock, hostBGetMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn(), hostAGetMock: vi.fn(), hostBGetMock: vi.fn() }));
+const { getMock, postMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn() }));
 
 vi.mock("../lib/api-client", () => ({
 	apiClient: { GET: getMock, POST: postMock },
@@ -23,24 +23,6 @@ vi.mock("../lib/api-client", () => ({
 		return fallback;
 	},
 	apiErrorCode: () => undefined,
-}));
-
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForHost: (hostId: string) => {
-		if (hostId === "host-a") return { GET: hostAGetMock };
-		if (hostId === "host-b") return { GET: hostBGetMock };
-		throw new Error(`Host ${hostId} is not connected`);
-	},
-	clientForSessionHost: (hostId?: string) => {
-		if (!hostId) return { GET: getMock, POST: postMock };
-		if (hostId === "host-a") return { GET: hostAGetMock };
-		if (hostId === "host-b") return { GET: hostBGetMock };
-		throw new Error(`Host ${hostId} is not connected`);
-	},
-	baseUrlForHost: (hostId: string) => hostId === "host-a" || hostId === "host-b" ? `http://127.0.0.1:4000/${hostId}` : undefined,
-	connectedHost: (hostId: string) => hostId === "host-a" || hostId === "host-b" ? { base: `http://127.0.0.1:4000/${hostId}` } : undefined,
-	isQuickTunnelHost: () => false,
-	subscribeConnectedHosts: () => () => undefined,
 }));
 
 vi.mock("./FileTree", () => ({
@@ -125,8 +107,6 @@ describe("SessionFileExplorer", () => {
 			},
 		});
 		postMock.mockReset();
-		hostAGetMock.mockReset();
-		hostBGetMock.mockReset();
 	});
 
 	it("warms the exact file query on hover so opening it needs no second request", async () => {

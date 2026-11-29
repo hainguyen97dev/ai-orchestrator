@@ -1,11 +1,10 @@
+import { apiClient } from "../lib/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { GitFork } from "@/components/app-icons";
 import { createContext, useCallback, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useHostConnection } from "../hooks/useLocalHostConnection";
 import { apiErrorException } from "../lib/api-error-exception";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { cn } from "../lib/utils";
 import { useUiStore } from "../stores/ui-store";
@@ -29,18 +28,15 @@ export const LatestForkTurnContext = createContext<string | undefined>(undefined
 /** Whether a session can be forked, where it came from, and its forks. */
 export function useSessionForkOptions(session: WorkspaceSession | undefined, enabled = true) {
 	const { t } = useTranslation();
-	// A remote host's connection is in the key too, so options that failed
-	// while it was offline are asked for again once it reconnects.
-	const host = useHostConnection(session?.hostId);
 	return useQuery({
 		enabled: enabled && Boolean(session),
 		// Status and setup state are in the key: a busy or still-setting-up
 		// session becomes forkable when it goes idle or its worktree is ready.
-		queryKey: ["session-fork-options", session?.hostId ?? "", host.isRemote ? host.baseUrl ?? "offline" : "", session?.id ?? "", session?.status, session?.provisionState ?? ""],
+		queryKey: ["session-fork-options", "", "", session?.id ?? "", session?.status, session?.provisionState ?? ""],
 		queryFn: async () => {
 			// Resolved here, not while rendering: a remote host that has
 			// disconnected throws, which becomes this query's error.
-			const client = clientForSessionHost(session?.hostId);
+			const client = apiClient;
 			const { data, error } = await client.GET("/api/v1/sessions/{sessionId}/fork-options", {
 				params: { path: { sessionId: session?.id ?? "" } },
 			});
@@ -62,7 +58,7 @@ function useSessionFork(session: WorkspaceSession, turnId?: string) {
 	const fork = useMutation({
 		mutationFn: async () => {
 			requestId.current ??= crypto.randomUUID();
-			const client = clientForSessionHost(session.hostId);
+			const client = apiClient;
 			const { data, error } = await client.POST("/api/v1/sessions/{sessionId}/fork", {
 				params: { path: { sessionId: session.id } },
 				body: { clientRequestId: requestId.current, ...(turnId ? { turnId } : {}) },
@@ -73,7 +69,7 @@ function useSessionFork(session: WorkspaceSession, turnId?: string) {
 		onSuccess: (data) => {
 			requestId.current = null;
 			void queryClient.invalidateQueries({ queryKey: ["session-fork-options"] });
-			void navigate(sessionNavigateTarget(session.workspaceId, data.sessionId, session.hostId));
+			void navigate(sessionNavigateTarget(session.workspaceId, data.sessionId));
 		},
 	});
 	const refusal = options.data?.refusal?.message;
@@ -138,7 +134,7 @@ export function useForkSessionFromMenu() {
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	return useCallback(
 		(session: WorkspaceSession) => {
-			const client = clientForSessionHost(session.hostId);
+			const client = apiClient;
 			void (async () => {
 				const { data, error } = await client.POST("/api/v1/sessions/{sessionId}/fork", {
 					params: { path: { sessionId: session.id } },
@@ -149,7 +145,7 @@ export function useForkSessionFromMenu() {
 					return;
 				}
 				void queryClient.invalidateQueries({ queryKey: ["session-fork-options"] });
-				void navigate(sessionNavigateTarget(session.workspaceId, data.sessionId, session.hostId));
+				void navigate(sessionNavigateTarget(session.workspaceId, data.sessionId));
 			})();
 		},
 		[navigate, queryClient, showGlobalToast, t],

@@ -84,7 +84,7 @@ export function folderName(path: string): string {
 }
 
 export function importableProject(workspace: WorkspaceSummary): boolean {
-	return !workspace.hostId && !workspace.shared && workspace.kind !== CLOUD_PROJECT_KIND && workspace.id !== STANDALONE_WORKSPACE_ID;
+	return !workspace.shared && workspace.kind !== CLOUD_PROJECT_KIND && workspace.id !== STANDALONE_WORKSPACE_ID;
 }
 
 export function projectChats(candidates: ImportCandidate[] | undefined, projectId: string): ImportCandidate[] {
@@ -101,9 +101,8 @@ export function agentBlock(agent: { installation: { state: string }; authenticat
 
 export function useImportedAgentBlock(
 	session: { needsResume?: boolean; provider: string; cloud?: unknown } | undefined,
-	hostId?: string,
 ): { block?: AgentBlock; checking: boolean } {
-	const watch = Boolean(session?.needsResume && !session.cloud && !hostId);
+	const watch = Boolean(session?.needsResume && !session.cloud);
 	const readiness = useAgentReadinessQuery(watch);
 	if (!watch) return { checking: false };
 	return {

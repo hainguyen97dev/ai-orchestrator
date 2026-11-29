@@ -59,7 +59,6 @@ export function AoDiffFile({
 	onActiveSelectionChange,
 	scope = "combined",
 	sessionId,
-	hostId,
 	split,
 	commitSha,
 	source = { kind: "workspace" },
@@ -74,7 +73,6 @@ export function AoDiffFile({
 	onActiveSelectionChange: (active: boolean) => void;
 	scope?: WorkspaceDiffScope;
 	sessionId: string;
-	hostId?: string;
 	split: boolean;
 	commitSha?: string;
 	source?: FilesSource;
@@ -86,7 +84,7 @@ export function AoDiffFile({
 	const { t } = useTranslation();
 	const resolvedTheme = useUiStore((state) => state.resolvedTheme);
 	const containerRef = useRef<HTMLDivElement>(null);
-	const selectionIdentity = JSON.stringify([sessionId, hostId, incomingDetail.path, source, scope, commitSha, split, annotationRange?.requestKey]);
+	const selectionIdentity = JSON.stringify([sessionId, incomingDetail.path, source, scope, commitSha, split, annotationRange?.requestKey]);
 	const detail = useSelectionSnapshot(containerRef, incomingDetail, selectionIdentity);
 	const gutterHover = usePersistentGutterUtility(containerRef);
 	const metadata = useMemo(() => cachedMetadata(detail), [detail]);
@@ -110,10 +108,9 @@ export function AoDiffFile({
 	const loadDiffFiles = useCallback(
 		async (fileDiff: FileDiffMetadata) => {
 			const loadRevision = (side: "before" | "after") => {
-    if(source.kind === "pull_request") return fetchPRFileRevision(sessionId,source.number,source.url,detail.path,side,commitSha,hostId);
+    if(source.kind === "pull_request") return fetchPRFileRevision(sessionId,source.number,source.url,detail.path,side,commitSha);
     return fetchWorkspaceFileRevision({
-     commitSha,sessionId,path:detail.path,side,hostId,
-     scope:source.kind === "snapshot" ? "committed" : scope,
+     commitSha,sessionId,path:detail.path,side,scope:source.kind === "snapshot" ? "committed" : scope,
      // Detail fingerprints and manifest versions are different fences. For
      // annotation navigation verify fresh rendered rows instead of sending a
      // detail hint to the manifest-fenced revision endpoint.
@@ -133,15 +130,14 @@ export function AoDiffFile({
 				newFile,
 			};
 		},
-		[commitSha, detail.path, detail.previousPath, detail.workspaceVersion, scope, sessionId, hostId, source, t, annotationRange],
+		[commitSha, detail.path, detail.previousPath, detail.workspaceVersion, scope, sessionId, source, t, annotationRange],
 	);
 	// The detail patch is git's --unified=3, which endsAtLastHunk assumes. When it
 	// proves the file ends at the last hunk, load the full contents up front so
 	// Pierre has no dead "More unchanged context may be available" row to draw.
 	const endsAtEndOfFile = metadata != null && detail.size <= END_OF_FILE_PREFETCH_MAX_BYTES && endsAtLastHunk(metadata);
 	const endOfFileContents = useQuery({
-		queryKey: hostId ? ["files-preview-end-of-file", hostId, sessionId, source.kind === "snapshot" ? JSON.stringify(source) : source.kind === "pull_request" ? source.url : "workspace", scope, commitSha ?? "", detail.path, detail.fileFingerprint ?? "", detail.workspaceVersion ?? "", source.kind === "pull_request" ? `${source.number}:${source.snapshot ?? ""}` : "", metadata && (endsAtEndOfFile || annotationRange) ? patchIdentity(metadata) : "", annotationRange?.requestKey ?? ""] as const
-			: ["files-preview-end-of-file", sessionId, source.kind === "snapshot" ? JSON.stringify(source) : source.kind === "pull_request" ? source.url : "workspace", scope, commitSha ?? "", detail.path, detail.fileFingerprint ?? "", detail.workspaceVersion ?? "", source.kind === "pull_request" ? `${source.number}:${source.snapshot ?? ""}` : "", metadata && (endsAtEndOfFile || annotationRange) ? patchIdentity(metadata) : "", annotationRange?.requestKey ?? ""] as const,
+		queryKey: ["files-preview-end-of-file", sessionId, source.kind === "snapshot" ? JSON.stringify(source) : source.kind === "pull_request" ? source.url : "workspace", scope, commitSha ?? "", detail.path, detail.fileFingerprint ?? "", detail.workspaceVersion ?? "", source.kind === "pull_request" ? `${source.number}:${source.snapshot ?? ""}` : "", metadata && (endsAtEndOfFile || annotationRange) ? patchIdentity(metadata) : "", annotationRange?.requestKey ?? ""] as const,
 		queryFn: () => loadDiffFiles(metadata as FileDiffMetadata),
 		enabled: Boolean(metadata) && (endsAtEndOfFile || Boolean(annotationRange)),
 		retry: false,
@@ -176,7 +172,7 @@ export function AoDiffFile({
 
 	// Highlighted code gets an "Ask in chat" button (or Cmd/Ctrl+L) while the
 	// session has a Chat composer.
-	const askInChat = useAskInChat(sessionId, hostId);
+	const askInChat = useAskInChat(sessionId);
 	const captureSource = fileReferenceSource(source, commitSha);
 	const codeSelection = useCodeSelection(containerRef, (selection) => captureSource ? askInChat?.({ ...codeReference(detail.path, selection, true), ...captureSource, scope: source.kind === "snapshot" ? "committed" : scope, previousPath: detail.previousPath, fileFingerprint: detail.fileFingerprint, workspaceVersion: detail.workspaceVersion }) ?? false : false, askInChat !== undefined && captureSource !== undefined);
 

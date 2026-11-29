@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cancelHarnessUpdate, IDLE_WAIT_DETAIL_MS, installJobsQueryKeyForHost, upsertInstallJob, type HarnessInUse, type InstallJob } from "../../../hooks/useHarnessUpdates";
 import { Button } from "../../ui/button";
 import { Pressable } from "../../ui/pressable";
-import { workspaceQueryKeyForHost } from "../../../hooks/useWorkspaceQuery";
+import { workspaceQueryKey } from "../../../hooks/useWorkspaceQuery";
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
 import { useNavigateToSession } from "../../../lib/navigate-to-session";
 import type { WorkspaceSummary } from "../../../types/workspace";
@@ -12,17 +12,16 @@ import { useUiStore } from "../../../stores/ui-store";
 import { ConfirmDialog } from "../../ConfirmDialog";
 
 /** Explains why an update must wait and lists the sessions it waits for, each one link away. */
-export function HarnessSessionsDialog({ agentId, inUse, hostId, onOpenChange }: {
+export function HarnessSessionsDialog({ agentId, inUse, onOpenChange }: {
 	agentId: AgentId | null;
 	inUse?: HarnessInUse;
-	hostId?: string;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const navigateToSession = useNavigateToSession();
 	const closeSettings = useUiStore((state) => state.closeSettings);
-	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
+	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? [];
 	const ids = new Set(inUse?.sessionIds ?? []);
 	const sessions = workspaces.flatMap((workspace) => workspace.sessions
 		.filter((session) => ids.has(session.id))
@@ -31,7 +30,7 @@ export function HarnessSessionsDialog({ agentId, inUse, hostId, onOpenChange }: 
 	const open = (projectId: string, sessionId: string) => {
 		onOpenChange(false);
 		closeSettings();
-		navigateToSession(projectId, sessionId, hostId);
+		navigateToSession(projectId, sessionId);
 	};
 	return <ConfirmDialog
 		open={agentId !== null && inUse !== undefined}
@@ -71,10 +70,9 @@ const WAIT_REASON_KEYS = {
  * at first; once it has waited a while it names the session it waits for, so
  * the user can finish or pause that work, or cancel the update.
  */
-export function IdleUpdateStatus({ agentId, job, hostId, now = Date.now(), onViewSessions }: {
+export function IdleUpdateStatus({ agentId, job, now = Date.now(), onViewSessions }: {
 	agentId: AgentId;
 	job: InstallJob;
-	hostId?: string;
 	now?: number;
 	onViewSessions: (inUse: HarnessInUse) => void;
 }) {
@@ -85,14 +83,14 @@ export function IdleUpdateStatus({ agentId, job, hostId, now = Date.now(), onVie
 	const waitingOn = job.waitingOn ?? [];
 	const waitedLong = Boolean(job.startedAt && now - Date.parse(job.startedAt) >= IDLE_WAIT_DETAIL_MS);
 	const first = waitingOn[0];
-	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
+	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? [];
 	const firstTitle = first ? workspaces.flatMap((workspace) => workspace.sessions).find((session) => session.id === first.sessionId)?.title || first.sessionId : "";
 	const cancel = async () => {
 		setCancelling(true);
 		setError(null);
 		try {
-			const next = await cancelHarnessUpdate(agentId, hostId);
-			queryClient.setQueryData<InstallJob[]>(installJobsQueryKeyForHost(hostId), (current) => upsertInstallJob(current, next));
+			const next = await cancelHarnessUpdate(agentId);
+			queryClient.setQueryData<InstallJob[]>(installJobsQueryKeyForHost(), (current) => upsertInstallJob(current, next));
 		} catch (cancelError) {
 			setError(cancelError instanceof Error ? cancelError.message : t("settings.harness.cancelUpdateFailed"));
 		} finally {

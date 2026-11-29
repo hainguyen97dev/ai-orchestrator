@@ -14,14 +14,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useTabListTabStop } from "../hooks/useTabListTabStop";
 import { useTabScrollEdges } from "../hooks/useTabScrollEdges";
-import { workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
-import { useHostConnection } from "../hooks/useLocalHostConnection";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useSidebarChromeClearanceRef } from "../hooks/useSidebarChromeGeometry";
 import { MAX_SESSION_DISPLAY_NAME_LEN, useSessionRename } from "../hooks/useSessionRename";
 import { useTruncatedText } from "../hooks/useTruncatedText";
 import type { ShellTerminal } from "../hooks/useShellTerminals";
 import { clampTerminalFontSize, initialTerminalFontSize, terminalFontSizeStorageKey } from "../lib/terminal-font-size";
-import { createTerminalMux, muxUrlFromApiBase } from "../lib/terminal-mux";
 import { getAgentActivityView } from "../lib/session-presentation";
 import { agentLabel } from "../lib/agent-options";
 import { isLinuxPlatform, isMacPlatform } from "../lib/platform";
@@ -44,7 +42,6 @@ import { TabContextMenu, TabMenuSpecContext, type TabMenuSpec } from "./TabConte
 
 type CenterPaneProps = {
 	session?: WorkspaceSession;
-	hostId?: string;
 	terminalGeneration?: string;
 	theme: Theme;
 	daemonReady: boolean;
@@ -214,7 +211,6 @@ export function DraggableWorkspaceTab({ children, value }: { children: ReactNode
 
 export function CenterPane({
 	session,
-	hostId,
 	terminalGeneration,
 	theme,
 	daemonReady,
@@ -252,13 +248,8 @@ export function CenterPane({
 	const [tabOrderBySession, setTabOrderBySession] = useState<Record<string, string[]>>({});
 	const queryClient = useQueryClient();
 	const refreshWorkspaces = useCallback(
-		() => queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) }),
-		[hostId, queryClient],
-	);
-	const { baseUrl: remoteBase } = useHostConnection(hostId);
-	const remoteCreateMux = useMemo(
-		() => remoteBase ? () => createTerminalMux(muxUrlFromApiBase(remoteBase)) : undefined,
-		[remoteBase],
+		() => queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
+		[queryClient],
 	);
 	const isSidebarOpen = useUiStore(sidebarOccupiesLayout);
 	const sessionId = session?.id;
@@ -644,10 +635,10 @@ export function CenterPane({
 						data-testid="terminal-interaction-surface"
 						inert={workerInputDisabled ? true : undefined}
 					>
-						{hostId && !remoteBase ? null : <TerminalPane
-							key={hostId ? `${hostId}:${remoteBase}` : undefined}
-							createMux={hostId ? remoteCreateMux : undefined}
-							daemonReady={hostId ? Boolean(remoteBase) : daemonReady}
+						{<TerminalPane
+							key={undefined}
+							createMux={undefined}
+							daemonReady={daemonReady}
 							fontSize={fontSize}
 						// A terminal you can type into should already hold the caret when you
 						// open or switch to the session, the same way the chat composer does.

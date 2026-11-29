@@ -5,8 +5,7 @@ import { StickyNote } from "@/components/app-icons";
 import { useEffect, useMemo } from "react";
 import { useUiStore } from "../stores/ui-store";
 import { useTranslation } from "react-i18next";
-import { useRemoteWorkspaces, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
-import { labelForHost } from "../lib/local-daemon-client";
+import { useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { apiClient } from "../lib/api-client";
 import { TaskComposer } from "./TaskComposer";
 import { CLOUD_PROJECT_KIND, isScratchpadWorkspace, STANDALONE_WORKSPACE_ID } from "../types/workspace";
@@ -33,24 +32,21 @@ function ProjectOwnerAvatar({ avatar, className }: { avatar: { owner: string; ur
 type NewTaskDialogProps = {
 	open: boolean;
 	projectId?: string;
-	hostId?: string;
 	onProjectChange?: (projectId: string) => void;
 	onCreated: (sessionId: string) => void;
 	onOpenChange: (open: boolean) => void;
 };
 
-export function NewTaskDialog({ open, projectId, hostId, onProjectChange, onCreated, onOpenChange }: NewTaskDialogProps) {
+export function NewTaskDialog({ open, projectId, onProjectChange, onCreated, onOpenChange }: NewTaskDialogProps) {
 	const { t } = useTranslation();
 	// Settings opens as a page in the center pane; step aside so it is not hidden behind this modal.
 	const settingsOpen = useUiStore((state) => state.settingsModal?.scope === "global");
-	const localWorkspaces = useWorkspaceQuery({ subscribed: open }).data ?? [];
-	const remoteWorkspaces = useRemoteWorkspaces({ subscribed: open }).data ?? [];
-	const workspaces = hostId ? remoteWorkspaces.filter((workspace) => workspace.hostId === hostId) : localWorkspaces;
+	const workspaces = useWorkspaceQuery({ subscribed: open }).data ?? [];
 	// This dialog serves cloud projects only for now; every other project starts
 	// from the new chat page.
 	// Cloud standalone agents are the Scratchpad's, not projects to start a task in.
 	const projects = useMemo(() => workspaces.filter((workspace) => workspace.kind === CLOUD_PROJECT_KIND && !isScratchpadWorkspace(workspace)), [workspaces]);
-	const localProjects = useMemo(() => hostId ? [] : projects.filter((project) => project.kind !== CLOUD_PROJECT_KIND), [hostId, projects]);
+	const localProjects = useMemo(() => projects.filter((project) => project.kind !== CLOUD_PROJECT_KIND), [projects]);
 	const localProjectDetails = useQueries({
 		queries: localProjects.map((project) => ({
 			queryKey: ["project", project.id],
@@ -151,14 +147,13 @@ export function NewTaskDialog({ open, projectId, hostId, onProjectChange, onCrea
 								);
 							}}
 						/>
-						{hostId ? <span className="text-settings-muted">· {labelForHost(hostId) ?? hostId}</span> : null}
+						
 					</Dialog.Title>
 					<Dialog.Description className="sr-only">
 						{t(selectedProjectId === STANDALONE_WORKSPACE_ID ? "newTask.standaloneDescription" : "newTask.description")}
 					</Dialog.Description>
 					<TaskComposer
 						projectId={selectedProjectId}
-						hostId={hostId}
 						createLabel={t("newTask.create")}
 						autoFocusTitle
 						onCreated={(sessionId) => {

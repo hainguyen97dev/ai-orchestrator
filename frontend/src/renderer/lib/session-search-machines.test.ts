@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { LOCAL_HOST } from "./session-keys";
 import {
 	boundMachineResult,
 	classifyMachineSearchFailure,
@@ -18,8 +17,8 @@ function result(sessionId: string, createdAt: string, namedForQuery = false) {
 	return { sessionId, projectId: "proj", harness: "codex", kind: "user" as const, seq: 1, snippet: sessionId, rank: 0, createdAt, ...(namedForQuery ? { namedForQuery } : {}) };
 }
 
-function answer(hostId: string, label: string, results: ReturnType<typeof result>[], total = results.length): MachineSearchAnswer {
-	return { hostId, label, outcome: "searched", results, total };
+function answer(label: string, results: ReturnType<typeof result>[], total = results.length): MachineSearchAnswer {
+	return { label, outcome: "searched", results, total };
 }
 
 const ids = (rows: readonly MachineSearchResult[]) => rows.map((row) => row.sessionId);
@@ -30,24 +29,13 @@ function results(prefix: string, n: number) {
 }
 
 describe("orderMachineSearchResults", () => {
-	it("takes turns across machines, this machine first, and stamps each remote row", () => {
-		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", [result("a1", "2026-10-01T00:00:00Z"), result("a2", "2026-10-02T00:00:00Z")]),
-			answer("h_air", "MacBook Air", [result("b1", "2026-10-03T00:00:00Z")]),
-			answer("h_box", "Build box", [result("c1", "2026-10-04T00:00:00Z"), result("c2", "2026-10-05T00:00:00Z")]),
-		], false);
-		expect(ids(ordered)).toEqual(["a1", "b1", "c1", "a2", "c2"]);
-		// This machine's rows keep no host, so they open on the local routes.
-		expect(ordered[0]).not.toHaveProperty("hostId");
-		expect(ordered[1]).toMatchObject({ hostId: "h_air", machineLabel: "MacBook Air" });
-	});
 
 	// Plain turn-taking put a passing mention on one machine above the sessions
 	// named for the query on another (the MacBook Pro / Air test, "morning standup").
 	it("puts sessions named for the query first, still taking turns", () => {
 		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", [result("orchestrator", "2026-10-01T00:00:00Z"), result("review", "2026-10-02T00:00:00Z")]),
-			answer("h_air", "MacBook Air", [
+			answer("this mac", [result("orchestrator", "2026-10-01T00:00:00Z"), result("review", "2026-10-02T00:00:00Z")]),
+			answer("MacBook Air", [
 				result("standup-1", "2026-10-03T00:00:00Z", true),
 				result("standup-2", "2026-10-04T00:00:00Z", true),
 				result("notes", "2026-10-05T00:00:00Z"),
@@ -60,9 +48,9 @@ describe("orderMachineSearchResults", () => {
 	// plain turns gave it one row in eight.
 	it("shares the rows after every machine's best by how many sessions matched there", () => {
 		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", results("a", 8), 80),
-			answer("h_b", "B", results("b", 8), 10),
-			answer("h_c", "C", results("c", 8), 10),
+			answer("this mac", results("a", 8), 80),
+			answer("B", results("b", 8), 10),
+			answer("C", results("c", 8), 10),
 		], false);
 		// Every machine's best first, then this machine takes 8 of every 10 turns.
 		expect(ids(ordered).slice(0, 8)).toEqual(["a1", "b1", "c1", "a2", "a3", "a4", "b2", "a5"]);
@@ -70,8 +58,8 @@ describe("orderMachineSearchResults", () => {
 
 	it("merges by time when sorted newest first", () => {
 		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", [result("a-new", "2026-10-09T00:00:00Z"), result("a-old", "2026-10-01T00:00:00Z")]),
-			answer("h_air", "MacBook Air", [result("b-mid", "2026-10-05T00:00:00Z", true)]),
+			answer("this mac", [result("a-new", "2026-10-09T00:00:00Z"), result("a-old", "2026-10-01T00:00:00Z")]),
+			answer("MacBook Air", [result("b-mid", "2026-10-05T00:00:00Z", true)]),
 		], true);
 		expect(ids(ordered)).toEqual(["a-new", "b-mid", "a-old"]);
 	});
@@ -79,8 +67,8 @@ describe("orderMachineSearchResults", () => {
 	// QA: one result without a time made the merge return a1, a2, b1-nodate, b2, b3.
 	it("sorts a row with no readable time last when newest first, keeping the rest in time order", () => {
 		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", [result("a1", "2026-10-09T00:00:00Z"), result("a2", "2026-10-07T00:00:00Z")]),
-			answer("h_b", "B", [
+			answer("this mac", [result("a1", "2026-10-09T00:00:00Z"), result("a2", "2026-10-07T00:00:00Z")]),
+			answer("B", [
 				result("b-nodate", ""),
 				result("b2", "2026-10-08T00:00:00Z"),
 				result("b3", "not a date"),
@@ -91,66 +79,24 @@ describe("orderMachineSearchResults", () => {
 	});
 
 	it("leaves out machines that did not answer without losing the rest", () => {
-		const offline: MachineSearchAnswer = { hostId: "h_off", label: "Laptop", outcome: "offline", results: [], total: 0 };
-		const ordered = orderMachineSearchResults([answer(LOCAL_HOST, "this mac", [result("a1", "2026-10-01T00:00:00Z")]), offline], false);
+		const offline: MachineSearchAnswer = { label: "Laptop", outcome: "offline", results: [], total: 0 };
+		const ordered = orderMachineSearchResults([answer("this mac", [result("a1", "2026-10-01T00:00:00Z")]), offline], false);
 		expect(ids(ordered)).toEqual(["a1"]);
 	});
 });
 
 describe("pickMachineSearchRows", () => {
 	it("keeps to the limit when few machines matched", () => {
-		const ordered = orderMachineSearchResults([answer(LOCAL_HOST, "this mac", results("a", 8)), answer("h_b", "B", results("b", 8))], false);
+		const ordered = orderMachineSearchResults([answer("this mac", results("a", 8)), answer("B", results("b", 8))], false);
 		expect(pickMachineSearchRows(ordered, 8)).toHaveLength(8);
 	});
 
-	// QA: ten machines with matches and eight rows left the last two out entirely.
-	it("gives every machine with a match a row, growing past the limit when it must", () => {
-		const answers = [answer(LOCAL_HOST, "this mac", results("local", 8), 87)];
-		for (let machine = 1; machine <= 9; machine++) answers.push(answer(`h_${machine}`, `Fast ${machine}`, results(`f${machine}-`, 8)));
-		const picked = pickMachineSearchRows(orderMachineSearchResults(answers, false), 8);
-		expect(picked).toHaveLength(10);
-		expect(new Set(picked.map((row) => row.hostId ?? LOCAL_HOST)).size).toBe(10);
-	});
-
-	it("still represents every machine when the named rows of one fill the list", () => {
-		const named = Array.from({ length: 8 }, (_, index) => result(`n${index}`, "2026-10-01T00:00:00Z", true));
-		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", named),
-			answer("h_b", "B", [result("b1", "2026-10-01T00:00:00Z")]),
-		], false);
-		const picked = pickMachineSearchRows(ordered, 8);
-		expect(picked).toHaveLength(8);
-		expect(ids(picked)).toContain("b1");
-	});
-
-	// A machine that answers after the list is on screen adds its rows below:
-	// the row under the cursor never moves.
-	it("keeps rows already shown in place and adds a late machine's rows below them", () => {
-		const first = pickMachineSearchRows(orderMachineSearchResults([answer(LOCAL_HOST, "this mac", results("a", 8))], false), 8);
-		expect(ids(first)).toEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]);
-		const late = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", results("a", 8)),
-			answer("h_slow", "Slow box", [result("named", "2026-10-01T00:00:00Z", true), result("s2", "2026-10-01T00:00:00Z")]),
-		], false);
-		const next = pickMachineSearchRows(late, 8, first);
-		expect(ids(next).slice(0, 8)).toEqual(ids(first));
-		expect(ids(next).slice(8)).toEqual(["named"]);
-	});
-
 	it("drops a shown row the latest answers no longer hold, and shows the rest as they are now", () => {
-		const before = pickMachineSearchRows(orderMachineSearchResults([answer(LOCAL_HOST, "this mac", results("a", 3))], false), 8);
+		const before = pickMachineSearchRows(orderMachineSearchResults([answer("this mac", results("a", 3))], false), 8);
 		const renamed = { ...result("a1", "2026-10-01T00:00:00Z"), sessionName: "renamed" };
-		const after = pickMachineSearchRows(orderMachineSearchResults([answer(LOCAL_HOST, "this mac", [renamed, result("a3", "2026-10-01T00:00:00Z")])], false), 8, before);
+		const after = pickMachineSearchRows(orderMachineSearchResults([answer("this mac", [renamed, result("a3", "2026-10-01T00:00:00Z")])], false), 8, before);
 		expect(ids(after)).toEqual(["a1", "a3"]);
 		expect(after[0]?.sessionName).toBe("renamed");
-	});
-
-	it("tells the same session id on two machines apart", () => {
-		const ordered = orderMachineSearchResults([
-			answer(LOCAL_HOST, "this mac", [result("same", "2026-10-01T00:00:00Z")]),
-			answer("h_b", "B", [result("same", "2026-10-01T00:00:00Z")]),
-		], false);
-		expect(pickMachineSearchRows(ordered, 8)).toHaveLength(2);
 	});
 });
 

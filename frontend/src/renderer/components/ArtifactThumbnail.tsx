@@ -19,7 +19,6 @@ import { TableFileView } from "./TableFileView";
 import { CloudArtifactFrame } from "./CloudArtifactFrame";
 import { cloudCpFetch } from "../lib/cloud-cp/renderer-client";
 import { useDownscaledImage } from "../lib/downscaled-image";
-import { LOCAL_HOST } from "../lib/session-keys";
 
 const PAGE_WIDTH = 1000;
 const PAGE_HEIGHT = 625;
@@ -37,9 +36,7 @@ export function ArtifactThumbnail({ row, previewLive = true, pageHeight = PAGE_H
 	// A Cloud page's frame, by the URL it reported for: a frame for another URL is still loading.
 	const [frame, setFrame] = useState<{ url?: string; state: "loading" | "failed" | "ready" }>({ state: "loading" });
 	const cloud = Boolean(row.cloud);
-	// Another host's page has no inline origin here: it is framed, sandboxed, from its proxy's artifact origin, as a Cloud page is.
-	const remote = !cloud && Boolean(row.hostId && row.hostId !== LOCAL_HOST);
-	const framed = cloud || remote;
+	const framed = cloud;
 	const imagePath = isRasterImagePath(row.path) || isSvgPath(row.path);
 	const plainText = PLAIN_TEXT.test(row.path);
 	const table = isDelimitedTextPath(row.path);

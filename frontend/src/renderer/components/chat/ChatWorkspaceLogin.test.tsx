@@ -273,11 +273,11 @@ describe("ChatWorkspace refused login", () => {
 			await waitFor(() => expect(useUiStore.getState().loginReturn?.accountId).toBe("acct-a"));
 
 			// Another account signing in leaves this session signed out.
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "acct-b"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "acct-b"));
 			expect(useUiStore.getState().settingsModal).not.toBeNull();
 			expect(retry).not.toHaveBeenCalled();
 
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "acct-a"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "acct-a"));
 			expect(useUiStore.getState().settingsModal).toBeNull();
 			expect(retry).toHaveBeenCalledWith("turn-1");
 		} finally {
@@ -326,7 +326,7 @@ describe("ChatWorkspace refused login", () => {
 			expect(useUiStore.getState().loginReturn?.accountPending).toBe(true);
 
 			// A login that takes before the account is known could be another account's.
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "device"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "device"));
 			expect(useUiStore.getState().loginReturn?.loggedInAt).toBeUndefined();
 			expect(useUiStore.getState().settingsModal).not.toBeNull();
 			expect(retry).not.toHaveBeenCalled();
@@ -336,7 +336,7 @@ describe("ChatWorkspace refused login", () => {
 			expect(useUiStore.getState().loginReturn).toMatchObject({ accountPending: false, accountId: "acct-a" });
 			expect(useUiStore.getState().loginReturn?.loggedInAt).toBeUndefined();
 			expect(retry).not.toHaveBeenCalled();
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "acct-a"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "acct-a"));
 			expect(retry).toHaveBeenCalledWith("turn-1");
 		} finally {
 			lookup.get.mockRestore();
@@ -351,7 +351,7 @@ describe("ChatWorkspace refused login", () => {
 			await userEvent.click(within(band()).getByRole("button", { name: "Log in" }));
 
 			// Settings reports the login once, before the account is known.
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "acct-a"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "acct-a"));
 			expect(retry).not.toHaveBeenCalled();
 
 			await act(async () => lookup.answer({ claude: "acct-a" }));
@@ -374,7 +374,7 @@ describe("ChatWorkspace refused login", () => {
 			await waitFor(() => expect(useUiStore.getState().loginReturn?.accountPending).toBe(false));
 			expect(useUiStore.getState().loginReturn?.accountId).toBeUndefined();
 
-			act(() => useUiStore.getState().completeLoginReturn("claude-code", undefined, "device"));
+			act(() => useUiStore.getState().completeLoginReturn("claude-code", "device"));
 			expect(retry).toHaveBeenCalledWith("turn-1");
 		} finally {
 			get.mockRestore();
@@ -553,25 +553,6 @@ describe("ChatWorkspace refused login", () => {
 
 		expect(band()).toHaveTextContent("Claude Code is signed out · send your message again once you’re in");
 		expect(screen.getByLabelText("Message the agent")).not.toHaveAttribute("aria-readonly");
-	});
-
-	it("waits for the login on the session's own host", async () => {
-		const retry = vi.fn();
-		render(<ChatWorkspace snapshot={signedOutSnapshot({ didWork: false })} remoteHostId="host-a" retryControl={{ retry }} />);
-		expect(band()).toHaveTextContent("Claude Code is signed out on host-a");
-
-		await userEvent.click(within(band()).getByRole("button", { name: "Log in" }));
-		expect(useUiStore.getState().settingsModal).toMatchObject({ hostId: "host-a", startLogin: true });
-
-		// A login on this computer, or for another agent, does not fix that host's.
-		act(() => useUiStore.getState().completeLoginReturn("claude-code"));
-		act(() => useUiStore.getState().completeLoginReturn("codex", "host-a"));
-		expect(useUiStore.getState().settingsModal).not.toBeNull();
-		expect(retry).not.toHaveBeenCalled();
-
-		act(() => useUiStore.getState().completeLoginReturn("claude-code", "host-a"));
-		expect(useUiStore.getState().settingsModal).toBeNull();
-		expect(retry).toHaveBeenCalledWith("turn-1");
 	});
 
 	it("offers only the latest refused message, so a message sent while signed out is the one that queues", () => {

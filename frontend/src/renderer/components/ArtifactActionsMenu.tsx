@@ -10,14 +10,14 @@ import type { OpenArtifactsTargetId } from "../../shared/editor-handoff";
 import { isBrowserArtifactPath } from "../../shared/editor-handoff";
 import { useOpenArtifactInBrowser, useOpenSessionArtifacts } from "../hooks/useEditorHandoff";
 import { deleteSessionArtifactFile, sessionArtifactFileQueryOptions } from "../hooks/useSessionWorkspaceFiles";
-import { cloudSessionsQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
 import { cloudArtifactFileUrl, useCloudArtifactAccess } from "../hooks/useCloudArtifacts";
 import { aoBridge } from "../lib/bridge";
 import type { CloudCpClient } from "../lib/cloud-cp";
-import { artifactChangeError, artifactKey, canChangeSessionArtifacts, findHostShareLink } from "../lib/artifacts";
+import { artifactChangeError, artifactKey, canChangeSessionArtifacts } from "../lib/artifacts";
 import { fileMediaKind } from "../lib/file-media";
 import { isMacPlatform, isWindowsPlatform } from "../lib/platform";
 import { captureRendererEvent } from "../lib/telemetry";
@@ -28,7 +28,7 @@ import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import type { SessionArtifact, WorkspaceSession } from "../types/workspace";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Button } from "./ui/button";
-import { ShareArtifactMenuPopover, useHostShareLinks, useShareAccess, useShareAvailable } from "./ShareArtifactPopover";
+import { ShareArtifactMenuPopover, useShareAccess, useShareAvailable } from "./ShareArtifactPopover";
 import { isUnplayableShareVideo, type CloudShareFile } from "../../shared/cloud-share";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -81,7 +81,6 @@ export async function openCloudArtifactsFolder(
 export function ArtifactActionsMenu({
 	artifact,
 	downloadUrl,
-	hostId,
 	session,
 	viewingHistoricalVersion = false,
 	iconOnly = false,
@@ -101,7 +100,6 @@ export function ArtifactActionsMenu({
 }: {
 	artifact: Pick<SessionArtifact, "id" | "name" | "path" | "rawUrl" | "updatedAt" | "shareUrl" | "sha256">;
 	downloadUrl?: string;
-	hostId?: string;
 	session: Pick<WorkspaceSession, "id" | "cloud">;
 	viewingHistoricalVersion?: boolean;
 	iconOnly?: boolean;
@@ -143,7 +141,7 @@ export function ArtifactActionsMenu({
 	const canShare = Boolean(share) && iconOnly && shareAvailable && !isUnplayableShareVideo(artifact.path);
 	const actionClassName = cn(className, (menuOpen || shareOpen) && "opacity-100 [@media(hover:hover)]:opacity-100");
 	// The artifact directory is on this machine only for a local session.
-	const local = !hostId && !session.cloud;
+	const local = !session.cloud;
 	const sidebar = variant === "sidebar";
 	const { client: cloudClient, baseUrl: cloudBaseUrl } = useCloudCp(Boolean(session.cloud));
 	const owner = canChangeSessionArtifacts(session.cloud, useCloudMeUserId(Boolean(session.cloud)));
@@ -153,33 +151,31 @@ export function ArtifactActionsMenu({
 		: undefined;
 	const { baseUrl: shareBaseUrl } = useShareAccess();
 	// A cloud file's link is looked up while its delete is being confirmed.
-	// A remote daemon lists no link: a host's file takes it from this computer's host links.
-	const hostLink = findHostShareLink(useHostShareLinks(), hostId ?? "", session.id, artifact);
-	const deleted = { ...artifact, ...(hostId && !artifact.shareUrl && hostLink ? { shareUrl: hostLink.url } : {}) };
-	const deletesLink = usePublishedLinkCount(shareBaseUrl, publishedCheck({ ...session, hostId }, [deleted]), confirmingDelete) > 0;
+	const deleted = { ...artifact };
+	const deletesLink = usePublishedLinkCount(shareBaseUrl, publishedCheck({ ...session }, [deleted]), confirmingDelete) > 0;
 	// The deleted file leaves the session's artifact list on the next read.
 	// Its link is looked up while the file is there and unpublished once it is
-	// gone; a remote host's file is matched to this computer's host links then.
+	// gone.
 	const remove = useMutation({
 		mutationFn: async () => {
-			const targets = await deleteTargets(shareBaseUrl, { ...session, hostId }, [deleted]);
+			const targets = await deleteTargets(shareBaseUrl, { ...session }, [deleted]);
 			const links = await prepareUnpublish(
 				shareBaseUrl,
 				share ? targets.map(() => share) : targets,
-				{ deleting: [{ hostId, sessionId: session.id, path: artifact.path }] },
+				{ deleting: [{ sessionId: session.id, path: artifact.path }] },
 			);
 			await (session.cloud
 				? cloudClient.deleteSessionArtifact(session.cloud.orgId, session.id, artifact.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
-				: deleteSessionArtifactFile({ path: artifact.path, sessionId: session.id, hostId }));
+				: deleteSessionArtifactFile({ path: artifact.path, sessionId: session.id }));
 			return links.unpublish();
 		},
 		onSuccess: async (linksLive) => {
 			setConfirmingDelete(false);
 			warnLinksStillLive(t, linksLive);
-			useArtifactsViewStore.getState().unpinArtifact(artifactKey({ sessionId: session.id, path: artifact.path, hostId }));
+			useArtifactsViewStore.getState().unpinArtifact(artifactKey({ sessionId: session.id, path: artifact.path }));
 			onDeleted?.();
 			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKeyForHost(hostId) }),
+				queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKey }),
 				...(local ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
 			]);
 		},
@@ -254,7 +250,7 @@ export function ArtifactActionsMenu({
 	const issueActionLabel = t(viewingHistoricalVersion ? "issueArtifact.addLatest" : "issueArtifact.add");
 	const canAddToIssue = !iconOnly && owner && !session.cloud?.shared && Boolean(issueArtifactType(artifact.path));
 	const readIssueContent = async () => {
-		const url = session.cloud ? cloudFileUrl : artifactContentUrl(session.id, artifact.path, artifact.rawUrl, undefined, hostId);
+		const url = session.cloud ? cloudFileUrl : artifactContentUrl(session.id, artifact.path, artifact.rawUrl, undefined);
 		if (!url) throw new Error(t("files.error.loadArtifact"));
 		const response = session.cloud ? await cloudCpFetch(url) : await fetch(url);
 		if (!response.ok) throw new Error(t("files.error.loadArtifact"));

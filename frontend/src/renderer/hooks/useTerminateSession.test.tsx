@@ -7,11 +7,10 @@ import { settingsQueryKey } from "./useSettings";
 import { useUiStore } from "../stores/ui-store";
 import { aoBridge } from "../lib/bridge";
 
-const { createCloudClientMock, deleteSessionMock, postMock, remotePostMock } = vi.hoisted(() => ({
+const { createCloudClientMock, deleteSessionMock, postMock } = vi.hoisted(() => ({
 	createCloudClientMock: vi.fn(),
 	deleteSessionMock: vi.fn(),
 	postMock: vi.fn(),
-	remotePostMock: vi.fn(),
 }));
 
 vi.mock("../lib/api-client", () => ({
@@ -22,14 +21,11 @@ vi.mock("../lib/api-client", () => ({
 vi.mock("./useCloudCp", () => ({
 	createRendererCloudCpClient: createCloudClientMock,
 }));
-vi.mock("../lib/local-daemon-client", () => ({
-	clientForHost: (hostId: string) => ({ POST: (...args: unknown[]) => remotePostMock(hostId, ...args) }),
-}));
 
 vi.mock("../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
 
 import { useProjectTerminateSessionStates, useTerminateSession, useTerminateSessionState } from "./useTerminateSession";
-import { remoteWorkspaceQueryKey, workspaceQueryKey } from "./useWorkspaceQuery";
+import { workspaceQueryKey } from "./useWorkspaceQuery";
 
 const localSession: WorkspaceSession = {
 	id: "session-1",
@@ -81,7 +77,6 @@ beforeEach(() => {
 	deleteSessionMock.mockReset().mockResolvedValue({ session: { id: "session-1", desiredState: "deleted" } });
 	createCloudClientMock.mockReturnValue({ deleteSession: deleteSessionMock });
 	postMock.mockReset().mockResolvedValue({ data: { ok: true }, error: undefined });
-	remotePostMock.mockReset().mockResolvedValue({ data: { ok: true }, error: undefined });
 });
 
 describe("useTerminateSession", () => {
@@ -168,38 +163,6 @@ describe("useTerminateSession", () => {
 			params: { path: { sessionId: "session-1" } },
 		});
 		expect(createCloudClientMock).not.toHaveBeenCalled();
-	});
-
-	it("isolates a pending remote kill from matching local and other-host session IDs", async () => {
-		let finishKill: (() => void) | undefined;
-		remotePostMock.mockImplementation(() => new Promise((resolve) => {
-			finishKill = () => resolve({ data: { ok: true }, error: undefined });
-		}));
-		const queryClient = newQueryClient();
-		for (const hostId of ["box-a", "box-b"]) {
-			queryClient.setQueryData(remoteWorkspaceQueryKey(hostId), [{
-				...workspaces[0], hostId, sessions: [{ ...session, hostId }],
-			}]);
-		}
-		const remoteSession = { ...session, hostId: "box-b" };
-		const { result } = renderHook(() => ({
-			terminate: useTerminateSession(),
-			local: useTerminateSessionState(session.id),
-			boxA: useTerminateSessionState(session.id, "box-a"),
-			boxB: useTerminateSessionState(session.id, "box-b"),
-		}), { wrapper: wrapper(queryClient) });
-		act(() => result.current.terminate.mutate(remoteSession));
-		await waitFor(() => expect(result.current.boxB.isPending).toBe(true));
-		expect(result.current.boxA.isPending).toBe(false);
-		expect(result.current.local.isPending).toBe(false);
-		expect(queryClient.getQueryData<WorkspaceSummary[]>(remoteWorkspaceQueryKey("box-b"))?.[0]?.sessions[0]?.isTerminated).toBe(true);
-		expect(queryClient.getQueryData<WorkspaceSummary[]>(remoteWorkspaceQueryKey("box-a"))?.[0]?.sessions[0]?.isTerminated).toBeUndefined();
-		expect(queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey)?.[0]?.sessions[0]?.isTerminated).toBeUndefined();
-		expect(remotePostMock).toHaveBeenCalledWith("box-b", "/api/v1/sessions/{sessionId}/kill", {
-			params: { path: { sessionId: session.id } },
-		});
-		expect(postMock).not.toHaveBeenCalled();
-		await act(async () => finishKill?.());
 	});
 
 	it("routes cloud sessions to their control-plane organization", async () => {
@@ -468,23 +431,6 @@ describe("durable workspace cleanup feedback", () => {
 		await act(async () => { toasts()[0].action?.run(); });
 
 		await waitFor(() => expect(toasts()[0]).toMatchObject({ title: "Workspace cleanup failed. Retry cleanup in project Scripts settings.", tone: "error" }));
-	});
-
-	it("follows a remote archive through the host's session list and retries on that host", async () => {
-		const queryClient = newQueryClient();
-		const remoteSessions = [...remoteWorkspaceQueryKey("box-a"), "sessions"];
-		const setRemoteCleanup = (workspaceCleanup: WorkspaceSession["workspaceCleanup"]) =>
-			queryClient.setQueryData(remoteSessions, [{ id: session.id, isTerminated: true, workspaceCleanup }]);
-		setRemoteCleanup("pending");
-		const { result } = renderHook(() => useTerminateSession(), { wrapper: wrapper(queryClient) });
-		await act(async () => { await result.current.mutateAsync({ ...session, hostId: "box-a" }); });
-
-		setRemoteCleanup("preserved_dirty");
-
-		await waitFor(() => expect(toasts()).toHaveLength(1));
-		remotePostMock.mockResolvedValueOnce({ data: { ok: true, cleaned: [session.id], alreadyGone: [], skipped: [] }, error: undefined });
-		await act(async () => { toasts()[0].action?.run(); });
-		await waitFor(() => expect(remotePostMock).toHaveBeenLastCalledWith("box-a", "/api/v1/sessions/cleanup", { params: { query: { project: "proj-1" } } }));
 	});
 
 	it("offers no retry for a standalone session, which has no project to sweep", async () => {

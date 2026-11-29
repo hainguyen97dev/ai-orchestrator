@@ -3,7 +3,7 @@ import { useMutation, useMutationState, useQueryClient, type QueryClient } from 
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { CLOUD_PROJECT_KIND, type WorkspaceSession } from "../types/workspace";
-import { cloudSessionsQueryKey, workspaceQueryKeyForHost, type WorkspaceScope } from "./useWorkspaceQuery";
+import { cloudSessionsQueryKey, workspaceQueryKey, type WorkspaceScope } from "./useWorkspaceQuery";
 import { spawnCloudOrchestrator } from "../lib/cloud-orchestrator";
 import {
 	isChatPreflightError,
@@ -15,11 +15,9 @@ import { formatOrchestratorStartupError } from "../lib/orchestrator-startup-erro
 import { addRendererExceptionStep, captureRendererException } from "../lib/telemetry";
 import { useUiStore } from "../stores/ui-store";
 import { useCanResumeAgent } from "./useCanResumeAgent";
-import { openRemoteOrchestrator } from "../lib/local-daemon-client";
 import { apiErrorCode } from "../lib/api-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
-import { useConnectedHosts } from "./useLocalHostConnection";
 import { FREESTYLE_PROVIDER } from "../lib/cloud-offering";
 import type { CloudCpSession } from "../lib/cloud-cp";
 
@@ -34,45 +32,41 @@ export function useProjectOrchestratorAction({
 	orchestrator,
 	source,
 	sessionId,
-	hostId,
 }: {
 	projectId?: string;
 	project?: WorkspaceScope["project"];
 	orchestrator?: WorkspaceSession;
 	source: OrchestratorSpawnSource;
 	sessionId?: string;
-	hostId?: string;
 }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const connectedHosts = useConnectedHosts();
-	const hostConnected = !hostId || connectedHosts.includes(hostId);
-	const mutationKey = hostId ? ["project-orchestrator-open", hostId, projectId] : ["project-orchestrator-open", projectId];
-	const routeKey = `${hostId ?? "local"}/${projectId ?? ""}/${sessionId ?? ""}`;
+	const mutationKey = ["project-orchestrator-open", projectId];
+	const routeKey = `local/${projectId ?? ""}/${sessionId ?? ""}`;
 	const activeRoute = useRef<string | null>(routeKey);
 	activeRoute.current = routeKey;
 	useEffect(() => {
 		activeRoute.current = routeKey;
 		return () => { activeRoute.current = null; };
 	}, [routeKey]);
-	const projectKey = projectId ? sessionUiKey(projectId, hostId) : undefined;
+	const projectKey = projectId ? sessionUiKey(projectId) : undefined;
 	const isProjectRestarting = useUiStore((state) => projectKey ? state.restartingProjectIds.has(projectKey) : false);
 	const isProvisioning = useUiStore((state) => projectKey ? state.provisioningProjectIds.has(projectKey) : false);
-	const canResumeOrchestrator = useCanResumeAgent(orchestrator, hostId);
+	const canResumeOrchestrator = useCanResumeAgent(orchestrator);
 	const startupError = useUiStore((state) => projectKey ? state.orchestratorStartupErrors[projectKey] : undefined);
 	const setStartupError = useUiStore((state) => state.setOrchestratorStartupError);
-	const previousProject = useRef({ projectId, hostId });
+	const previousProject = useRef({ projectId });
 	useEffect(() => {
 		const previous = previousProject.current;
-		if (previous.projectId && (previous.projectId !== projectId || previous.hostId !== hostId)) {
-			setStartupError(previous.projectId, null, previous.hostId);
+		if (previous.projectId && previous.projectId !== projectId) {
+			setStartupError(previous.projectId, null);
 		}
-		previousProject.current = { projectId, hostId };
-	}, [hostId, projectId, setStartupError]);
+		previousProject.current = { projectId };
+	}, [projectId, setStartupError]);
 	useEffect(() => {
-		if (projectId && orchestrator && startupError) setStartupError(projectId, null, hostId);
-	}, [hostId, projectId, orchestrator, startupError, setStartupError]);
+		if (projectId && orchestrator && startupError) setStartupError(projectId, null);
+	}, [projectId, orchestrator, startupError, setStartupError]);
 	const mutations = useMutationState({
 		filters: { mutationKey, exact: true },
 		select: (mutation) => ({ status: mutation.state.status, error: mutation.state.error }),
@@ -91,35 +85,33 @@ export function useProjectOrchestratorAction({
 		mutationKey,
 		mutationFn: async (mode?: "tui") => {
 			if (!projectId) return;
-			setStartupError(projectId, null, hostId);
+			setStartupError(projectId, null);
 			// A known orchestrator opens at once; its composer shows the startup
 			// shimmer while the resume runs, instead of the click waiting for it.
-			const earlyResume = !hostId && resumableOrchestrator ? resumeOrchestrator(resumableOrchestrator.id) : undefined;
+			const earlyResume = resumableOrchestrator ? resumeOrchestrator(resumableOrchestrator.id) : undefined;
 			if (earlyResume && resumableOrchestrator && activeRoute.current === routeKey) {
-				void navigate(sessionNavigateTarget(projectId, resumableOrchestrator.id, hostId));
+				void navigate(sessionNavigateTarget(projectId, resumableOrchestrator.id));
 			}
 			let openedSessionId: string;
 			try {
-				openedSessionId = hostId
-					? await openRemoteOrchestrator(hostId, projectId, orchestrator, mode, false, source)
-					: resumableOrchestrator
+				openedSessionId = resumableOrchestrator
 					? (await earlyResume, resumableOrchestrator.id)
 					: project?.kind === CLOUD_PROJECT_KIND
 						? await spawnCloudOrchestrator(queryClient, projectId)
 						: await spawnOrchestrator(projectId, source, false, mode);
 			} catch (cause) {
 				if (apiErrorCode(cause) !== "AGENT_REQUIRED" || activeRoute.current !== routeKey) throw cause;
-				useUiStore.getState().openProjectSettings(projectId, { hostId, section: "agents" });
+				useUiStore.getState().openProjectSettings(projectId, { section: "agents" });
 				return;
 			}
 			await queryClient.invalidateQueries({
-				queryKey: project?.kind === CLOUD_PROJECT_KIND ? cloudSessionsQueryKey : workspaceQueryKeyForHost(hostId),
+				queryKey: project?.kind === CLOUD_PROJECT_KIND ? cloudSessionsQueryKey : workspaceQueryKey,
 			});
-			setStartupError(projectId, null, hostId);
+			setStartupError(projectId, null);
 			// A completed request belongs to its original route, even if this
 			// component survived a project or session change while it was pending.
 			if (!earlyResume && activeRoute.current === routeKey) {
-				const opening = navigate(sessionNavigateTarget(projectId, openedSessionId, hostId));
+				const opening = navigate(sessionNavigateTarget(projectId, openedSessionId));
 				// A Freestyle orchestrator starts in place: the open stays pending
 				// until its route has rendered, so the board's starting view hands
 				// straight over to the session instead of showing the board between.
@@ -134,7 +126,7 @@ export function useProjectOrchestratorAction({
 		},
 	});
 	const openOrchestrator = (mode?: "tui") => {
-		if (!projectId || !hostConnected || isProjectRestarting || isProvisioning) return;
+		if (!projectId || isProjectRestarting || isProvisioning) return;
 		// Read the cache synchronously as well as disabling both rendered copies.
 		// Two clicks in the same render must still produce just one request.
 		if (queryClient.isMutating({ mutationKey, exact: true })) return;
@@ -145,15 +137,15 @@ export function useProjectOrchestratorAction({
 		if (resumableOrchestrator) {
 			mutation.mutate(mode);
 		} else if (orchestrator) {
-			void navigate(sessionNavigateTarget(projectId, orchestrator.id, hostId));
+			void navigate(sessionNavigateTarget(projectId, orchestrator.id));
 		} else if (project) {
 			mutation.mutate(mode);
 		}
 	};
 	const openNewTask = () => {
-		if (projectId && hostConnected && !isProjectRestarting && !isProvisioning) useUiStore.getState().requestNewTask(projectId, hostId);
+		if (projectId && !isProjectRestarting && !isProvisioning) useUiStore.getState().requestNewTask(projectId);
 	};
-	return { projectId, hostId, orchestrator, isSpawning, isProjectRestarting, isProvisioning, spawnError,
+	return { projectId, orchestrator, isSpawning, isProjectRestarting, isProvisioning, spawnError,
 		canCreateAsTui: isChatPreflightError(error), openOrchestrator, openNewTask };
 }
 

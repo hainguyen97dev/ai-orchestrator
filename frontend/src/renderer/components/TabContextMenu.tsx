@@ -36,7 +36,6 @@ export const TabSplitMenuContext = createContext<((tabKey: string) => TabSplitAc
  */
 export type SessionTabAgentMenu = {
 	session: WorkspaceSession;
-	hostId?: string;
 	/** The agent is working, so it cannot be replaced right now. */
 	blocked: boolean;
 	/** A terminal picks its agent here (a Cloud one where its control plane can switch it); a chat does so from its composer. */
@@ -105,7 +104,7 @@ export function useTabMenuItems(spec: TabMenuSpec): MenuEntry[] {
 				kind: "custom",
 				id: "agent-picker",
 				label: agentLabel(agentMenu.session.provider),
-				render: () => <TerminalAgentPickerRow blocked={agentMenu.blocked} hostId={agentMenu.hostId} session={agentMenu.session} />,
+				render: () => <TerminalAgentPickerRow blocked={agentMenu.blocked} session={agentMenu.session} />,
 			});
 		}
 		const switchAction = agentMenu.switchAction;

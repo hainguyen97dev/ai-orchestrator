@@ -23,9 +23,9 @@ export function refKey(ref: Ref): string {
 	return `${encodeURIComponent(ref.host)}:${encodeURIComponent(ref.id)}`;
 }
 
-/** Keep existing local UI state while isolating equal IDs on different hosts. */
-export function sessionUiKey(id: string, host?: HostId): string {
-	return host && !isLocal(host) ? `remote:${refKey({ host, id })}` : id;
+/** Persisted UI state is keyed by the bare session id. */
+export function sessionUiKey(id: string): string {
+	return id;
 }
 
 export function parseRefKey(key: string): Ref {

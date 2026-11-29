@@ -38,7 +38,6 @@ export function ArtifactFileView({
 	artifactName,
 	feedbackRequestKey,
 	initialEditing = false,
-	hostId,
 	onFeedbackRequestConsumed,
 	path,
 	rawUrl,
@@ -59,7 +58,6 @@ export function ArtifactFileView({
 	artifactName: string;
 	feedbackRequestKey?: number;
 	initialEditing?: boolean;
-	hostId?: string;
 	onFeedbackRequestConsumed?: (key: number) => void;
 	path: string;
 	rawUrl?: string;
@@ -85,7 +83,7 @@ export function ArtifactFileView({
 	/** The host's file menu, which takes the mode and action buttons instead of the header. */
 	menuActions?: ArtifactMenuActions;
 }) {
-	const annotation = useFileAnnotation(sessionId, { hostId, source: artifactName, sendMessage });
+	const annotation = useFileAnnotation(sessionId, { source: artifactName, sendMessage });
 	const source = useMemo(
 		() => ({ kind: "artifact" as const, rawUrl, readOnly, noFeedback, cloud, artifactRoot, onAccessRefused, save }),
 		[rawUrl, readOnly, noFeedback, cloud, artifactRoot, onAccessRefused, save],
@@ -147,7 +145,7 @@ export function ArtifactFileView({
 			{/* The app shell is unselectable; an artifact's text is meant to be selected. */}
 			<div className="board-scrollbar min-h-0 flex-1 select-text overflow-x-hidden overflow-y-auto overscroll-contain" data-artifact-selection-scope="" ref={scrollRef}>
 				<div className="h-full origin-top-left" ref={contentRef}>
-					<FileContentPane active={active} annotation={annotation} initialEditing={initialEditing && !readOnly} initialMode={initialEditing && !readOnly ? "file" : initialModeFor(path)} hostId={hostId} path={path} sessionId={sessionId} source={source} split={false} toolbarHost={toolbarHost} menuActions={menuActions} footerHost={footerHost} onEditingChange={editingChanged} />
+					<FileContentPane active={active} annotation={annotation} initialEditing={initialEditing && !readOnly} initialMode={initialEditing && !readOnly ? "file" : initialModeFor(path)} path={path} sessionId={sessionId} source={source} split={false} toolbarHost={toolbarHost} menuActions={menuActions} footerHost={footerHost} onEditingChange={editingChanged} />
 				</div>
 			</div>
 			<div className="shrink-0" ref={setFooterHost} />

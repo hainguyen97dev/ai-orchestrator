@@ -1,6 +1,6 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import type { WorkspaceSession } from "../types/workspace";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { useCloudCp } from "./useCloudCp";
 
 /**
@@ -8,7 +8,7 @@ import { useCloudCp } from "./useCloudCp";
  * Cloud through the control plane, a chat session as a conversation message,
  * a terminal session as typed input.
  */
-export function useSendToSessionWorker(session: WorkspaceSession, hostId?: string) {
+export function useSendToSessionWorker(session: WorkspaceSession) {
 	const { client: cloudClient } = useCloudCp();
 	return async (message: string, fallbackError: string) => {
 		if (session.cloud) {
@@ -16,14 +16,14 @@ export function useSendToSessionWorker(session: WorkspaceSession, hostId?: strin
 			return;
 		}
 		if (session.mode === "chat") {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/conversation/messages", {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/conversation/messages", {
 				params: { path: { sessionId: session.id } },
 				body: { text: message, clientMessageId: crypto.randomUUID() },
 			});
 			if (error) throw apiErrorException(error, fallbackError);
 			return;
 		}
-		const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/send", {
+		const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 			params: { path: { sessionId: session.id } },
 			body: { message, userAuthored: true },
 		});

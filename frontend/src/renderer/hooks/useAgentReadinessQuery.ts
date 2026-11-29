@@ -5,17 +5,16 @@ import { AgentCheckError } from "../lib/agent-check-error";
 import { defaultProjectAgents, hasInstalledAgent, preferredAgentNeedsChecks, type ProjectAgentDefaults } from "../lib/agent-select-options";
 import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 
 export type AgentReadiness = components["schemas"]["AgentReadinessResponse"];
 export type AgentReadinessSnapshot = components["schemas"]["AgentReadinessSnapshot"];
 export type AgentReadinessPurpose = components["schemas"]["EnsureAgentReadinessRequest"]["purpose"];
 
 export const agentReadinessQueryKey = ["agent-readiness"] as const;
-export const agentReadinessQueryKeyForHost = (hostId?: string) => hostId ? ["agent-readiness", hostId] as const : agentReadinessQueryKey;
+export const agentReadinessQueryKeyForHost = () => agentReadinessQueryKey;
 
-async function fetchAgentReadiness(hostId?: string): Promise<AgentReadiness> {
-	const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).GET("/api/v1/agents/readiness");
+async function fetchAgentReadiness(): Promise<AgentReadiness> {
+	const { data, error } = await (apiClient).GET("/api/v1/agents/readiness");
 	if (error) throw apiErrorException(error);
 	return data as AgentReadiness;
 }
@@ -23,9 +22,8 @@ async function fetchAgentReadiness(hostId?: string): Promise<AgentReadiness> {
 export async function ensureAgentReadiness(
 	agentIds: string[] = [],
 	purpose: AgentReadinessPurpose = "display",
-	hostId?: string,
 ): Promise<AgentReadiness> {
-	const { data, error, response } = await (hostId ? clientForHost(hostId) : apiClient).POST("/api/v1/agents/readiness/ensure", {
+	const { data, error, response } = await (apiClient).POST("/api/v1/agents/readiness/ensure", {
 		body: { agentIds, purpose },
 	});
 	if (error || !data) throw new AgentCheckError("Readiness refresh", error, response?.status);
@@ -42,8 +40,8 @@ export function mergeAgentReadiness(
 	return { agents: [...byID.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }
 
-export function cacheAgentReadiness(queryClient: QueryClient, next: AgentReadiness, hostId?: string): void {
-	queryClient.setQueryData<AgentReadiness>(agentReadinessQueryKeyForHost(hostId), (current) =>
+export function cacheAgentReadiness(queryClient: QueryClient, next: AgentReadiness): void {
+	queryClient.setQueryData<AgentReadiness>(agentReadinessQueryKeyForHost(), (current) =>
 		mergeAgentReadiness(current, next),
 	);
 }
@@ -70,13 +68,13 @@ const PROJECT_AGENT_DEFAULTS_DEADLINE_MS = 5000;
 // cache never expires, so one may have been installed since), it waits for the
 // daemon's checks (joining any already running) first. Null when it could not
 // be loaded.
-async function readProjectAgentSnapshot(queryClient: QueryClient, hostId?: string): Promise<AgentReadinessSnapshot[] | null> {
+async function readProjectAgentSnapshot(queryClient: QueryClient): Promise<AgentReadinessSnapshot[] | null> {
 	let agents: AgentReadinessSnapshot[];
 	try {
 		agents = (await queryClient.ensureQueryData({
 			...agentReadinessQueryOptions,
-			queryKey: agentReadinessQueryKeyForHost(hostId),
-			queryFn: () => fetchAgentReadiness(hostId),
+			queryKey: agentReadinessQueryKeyForHost(),
+			queryFn: () => fetchAgentReadiness(),
 		})).agents;
 	} catch {
 		return null;
@@ -93,15 +91,15 @@ async function readProjectAgentSnapshot(queryClient: QueryClient, hostId?: strin
 					(agent.installation.state === "installed" && agent.authentication.state === "unauthorized"),
 			);
 			if (hasCachedFailure) {
-				const { error } = await (hostId ? clientForHost(hostId) : apiClient).POST("/api/v1/agents/refresh");
+				const { error } = await (apiClient).POST("/api/v1/agents/refresh");
 				if (!error) {
-					const refreshed = await fetchAgentReadiness(hostId);
-					cacheAgentReadiness(queryClient, refreshed, hostId);
+					const refreshed = await fetchAgentReadiness();
+					cacheAgentReadiness(queryClient, refreshed);
 					agents = refreshed.agents;
 				}
 			} else {
-				const checked = await ensureAgentReadiness([], "display", hostId);
-				cacheAgentReadiness(queryClient, checked, hostId);
+				const checked = await ensureAgentReadiness([], "display");
+				cacheAgentReadiness(queryClient, checked);
 				agents = mergeAgentReadiness({ agents }, checked).agents;
 			}
 		} catch {
@@ -123,30 +121,30 @@ function withinMs<T>(work: Promise<T>, ms: number): Promise<T | null> {
 	return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
-async function readProjectAgentSnapshotWithDeadline(queryClient: QueryClient, hostId?: string): Promise<AgentReadinessSnapshot[] | null> {
-	const checked = await withinMs(readProjectAgentSnapshot(queryClient, hostId), PROJECT_AGENT_DEFAULTS_DEADLINE_MS);
+async function readProjectAgentSnapshotWithDeadline(queryClient: QueryClient): Promise<AgentReadinessSnapshot[] | null> {
+	const checked = await withinMs(readProjectAgentSnapshot(queryClient), PROJECT_AGENT_DEFAULTS_DEADLINE_MS);
 	if (checked) return checked;
 	// The checks outlasted the limit, or the first read failed. The daemon keeps
 	// checking and records each agent as it finishes, so rank what it knows now
 	// rather than nothing (which would fall back to Claude Code even on a machine
 	// that only has Codex).
-	const latest = await withinMs(fetchAgentReadiness(hostId).then((readiness) => readiness.agents, () => null), LATEST_AGENT_SNAPSHOT_MS);
-	return latest ?? queryClient.getQueryData<AgentReadiness>(agentReadinessQueryKeyForHost(hostId))?.agents ?? null;
+	const latest = await withinMs(fetchAgentReadiness().then((readiness) => readiness.agents, () => null), LATEST_AGENT_SNAPSHOT_MS);
+	return latest ?? queryClient.getQueryData<AgentReadiness>(agentReadinessQueryKeyForHost())?.agents ?? null;
 }
 
 /**
  * The agents a new project starts on. When readiness can't be loaded in time
  * it ranks nothing, so the project falls back to AO's default agent.
  */
-export async function loadProjectAgentDefaults(queryClient: QueryClient, hostId?: string): Promise<ProjectAgentDefaults> {
-	return defaultProjectAgents((await readProjectAgentSnapshotWithDeadline(queryClient, hostId)) ?? []);
+export async function loadProjectAgentDefaults(queryClient: QueryClient): Promise<ProjectAgentDefaults> {
+	return defaultProjectAgents((await readProjectAgentSnapshotWithDeadline(queryClient)) ?? []);
 }
 
-export function useAgentReadinessQuery(enabled = true, hostId?: string) {
+export function useAgentReadinessQuery(enabled = true) {
 	return useQuery({
 		...agentReadinessQueryOptions,
-		queryKey: agentReadinessQueryKeyForHost(hostId),
-		queryFn: () => fetchAgentReadiness(hostId),
+		queryKey: agentReadinessQueryKeyForHost(),
+		queryFn: () => fetchAgentReadiness(),
 		enabled,
 	});
 }
@@ -155,13 +153,11 @@ export function useEnsureAgentReadiness({
 	agentIds = [],
 	enabled = true,
 	purpose = "display",
-	hostId,
 	retryOnError = false,
 }: {
 	agentIds?: string[];
 	enabled?: boolean;
 	purpose?: AgentReadinessPurpose;
-	hostId?: string;
 	retryOnError?: boolean;
 } = {}): boolean {
 	const queryClient = useQueryClient();
@@ -172,7 +168,7 @@ export function useEnsureAgentReadiness({
 	);
 	// A completion belongs to this exact request, never a previous host or
 	// enabled period. Cached installation data alone cannot open this gate.
-	const request = useMemo(() => ({}), [enabled, hostId, normalizedIDs, purpose, queryClient, retryOnError]);
+	const request = useMemo(() => ({}), [enabled, normalizedIDs, purpose, queryClient, retryOnError]);
 	const [completedRequest, setCompletedRequest] = useState<object | null>(null);
 
 	useEffect(() => {
@@ -180,10 +176,10 @@ export function useEnsureAgentReadiness({
 		let active = true;
 		let retryTimer: ReturnType<typeof setTimeout> | undefined;
 		setCompletedRequest(null);
-		const ensure = () => void ensureAgentReadiness(normalizedIDs, purpose, hostId)
+		const ensure = () => void ensureAgentReadiness(normalizedIDs, purpose)
 			.then((next) => {
 				if (!active) return;
-				cacheAgentReadiness(queryClient, next, hostId);
+				cacheAgentReadiness(queryClient, next);
 				setCompletedRequest(request);
 			})
 			.catch(() => {
@@ -195,7 +191,7 @@ export function useEnsureAgentReadiness({
 			active = false;
 			clearTimeout(retryTimer);
 		};
-	}, [enabled, hostId, normalizedIDs, purpose, queryClient, request, retryOnError]);
+	}, [enabled, normalizedIDs, purpose, queryClient, request, retryOnError]);
 	return enabled && completedRequest === request;
 }
 
@@ -203,9 +199,9 @@ export function useEnsureAgentReadiness({
  * Keeps agent checks fresh while a create-project flow is open and returns the
  * loader for the agents a new project starts on.
  */
-export function useProjectAgentDefaults(enabled: boolean, hostId?: string): () => Promise<ProjectAgentDefaults> {
+export function useProjectAgentDefaults(enabled: boolean): () => Promise<ProjectAgentDefaults> {
 	const queryClient = useQueryClient();
-	useAgentReadinessQuery(enabled, hostId);
-	useEnsureAgentReadiness({ enabled, hostId });
-	return useCallback(() => loadProjectAgentDefaults(queryClient, hostId), [queryClient, hostId]);
+	useAgentReadinessQuery(enabled);
+	useEnsureAgentReadiness({ enabled });
+	return useCallback(() => loadProjectAgentDefaults(queryClient), [queryClient]);
 }

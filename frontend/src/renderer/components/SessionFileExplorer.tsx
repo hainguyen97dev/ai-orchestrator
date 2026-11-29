@@ -66,7 +66,6 @@ function hasReviewableChanges(manifest: WorkspaceFilesResponse): boolean {
 
 type SessionFileExplorerProps = {
 	sessionId: string;
-	hostId?: string;
 	isMaximized?: boolean;
 	onOpenFile?: (path: string, options?: FileOpenOptions) => void;
 	onSplitChange?: (split: boolean) => void;
@@ -80,7 +79,6 @@ type SessionFileExplorerProps = {
 
 export function SessionFileExplorer({
 	sessionId,
-	hostId,
 	isMaximized = false,
 	onOpenFile,
 	onSplitChange,
@@ -104,16 +102,16 @@ export function SessionFileExplorer({
 	const [reviewAllCollapsed, setReviewAllCollapsed] = useState(false);
 	const [collapseRequest, setCollapseRequest] = useState<{ expand: boolean; key: number }>();
 	const [treeOpen, setTreeOpen] = useState(true);
-	const uiKey = sessionUiKey(sessionId, hostId);
+	const uiKey = sessionUiKey(sessionId);
 	const queryClient = useQueryClient();
-	const connectionState = useWorkspaceFileConnectionState(sessionId, hostId);
+	const connectionState = useWorkspaceFileConnectionState(sessionId);
 	useLayoutEffect(() => markFileViewerPerformance("files-shell-painted"), []);
 
 	const changedOnly = useUiStore((state) => state.inspectorSessions[uiKey]?.filesChangedOnly ?? true);
 	const setFilesChangedOnly = useUiStore((state) => state.setFilesChangedOnly);
 
 	const filesQuery = useQuery({
-		...sessionWorkspaceFilesQueryOptions(sessionId, t("files.error.loadWorkspace"), hostId),
+		...sessionWorkspaceFilesQueryOptions(sessionId, t("files.error.loadWorkspace")),
 		refetchInterval: (query) => isMissingWorkspaceError(query.state.error)
 			? false : workspaceFilesRefetchInterval(connectionState, Boolean(query.state.data?.degraded)),
 	});
@@ -123,7 +121,6 @@ export function SessionFileExplorer({
 	const filesData = filesQuery.data;
 	const review = useFilesReviewSelection({
 		sessionId,
-		hostId,
 		manifest: filesData,
 		projectKind,
 		checkedOutBranch,
@@ -138,7 +135,7 @@ export function SessionFileExplorer({
  useEffect(()=>setFilter(filtersBySource.current.get(filterKey) ?? ""),[filterKey]);
 	// Browsing and file opening preserve this review source.
 	const onOtherBranch = branch.kind !== "checked_out";
-	const annotation = useFileAnnotation(sessionId, { hostId, source: annotationSource(branch) });
+	const annotation = useFileAnnotation(sessionId, { source: annotationSource(branch) });
 	const changedOnlyData = useMemo(
 		() => (filesData ? buildChangedOnlyTree(filesData.files) : []),
 		[filesData],
@@ -155,7 +152,7 @@ export function SessionFileExplorer({
 		setFilter("");
 	}, [uiKey]);
 
-	useEffect(() => subscribeWorkspaceFileChanges(sessionId, queryClient, hostId), [queryClient, sessionId, hostId]);
+	useEffect(() => subscribeWorkspaceFileChanges(sessionId, queryClient), [queryClient, sessionId]);
 	useEffect(() => {
 		window.localStorage.setItem("ao.files.diffStyle", split ? "split" : "unified");
 	}, [split]);
@@ -174,11 +171,11 @@ export function SessionFileExplorer({
 			if (prefetchBusy.current) return;
 			prefetchBusy.current = true;
 			const request = node.type === "dir"
-				? queryClient.prefetchQuery({ ...sessionWorkspaceTreeQueryOptions(sessionId, node.path, undefined, hostId,source), staleTime: 5_000 })
-				: queryClient.prefetchQuery({ ...sessionSourceFileQueryOptions(sessionId,source,node.path,undefined,"combined",undefined,"",hostId), staleTime: 5_000 });
+				? queryClient.prefetchQuery({ ...sessionWorkspaceTreeQueryOptions(sessionId, node.path, undefined, source), staleTime: 5_000 })
+				: queryClient.prefetchQuery({ ...sessionSourceFileQueryOptions(sessionId,source,node.path,undefined,"combined",undefined,""), staleTime: 5_000 });
 			void request.finally(() => { prefetchBusy.current = false; });
 		}, 100);
-	}, [queryClient, sessionId, hostId,source]);
+	}, [queryClient, sessionId, source]);
 
 	const handleSelectPath = (node: TreeNode) => {
 		setPreviewRequest(null);
@@ -344,7 +341,6 @@ export function SessionFileExplorer({
 			annotation={annotation}
 			target={review.target}
 			onRetry={review.retryTarget}
-			hostId={hostId}
 			filter={filter}
 			onBrowseAll={() => handleViewChange(false)}
 			// Maximized, the overlay already fills the window, so the review opens
@@ -478,7 +474,7 @@ export function SessionFileExplorer({
 					<PanelMessage>{t("files.loading")}</PanelMessage>
 				) : filesQuery.isError ? (
 					<PanelMessage action={<RetryButton onClick={() => {
-						clearMissingWorkspace(sessionId, hostId);
+						clearMissingWorkspace(sessionId);
 						void filesQuery.refetch();
 					}} />}>
 						{isMissingWorkspaceError(filesQuery.error)
@@ -522,7 +518,7 @@ export function SessionFileExplorer({
 				<ResizablePanelGroup className={cn("min-h-0 flex-1", headerInFrame && "border-t border-border")}>
 					<ResizablePanel defaultSize="74%" minSize="40%">
 						<ContentScrollArea>
-							<FileContentPane onOpenInCenter={onOpenFile && selectedPath ? openPreviewInCenter : undefined} annotation={annotation} commitSha={previewRequest?.commitSha} hostId={hostId} initialEditing={previewRequest?.editing ?? false} initialMode={previewRequest?.mode} initialRequestKey={previewRequest?.key ?? 0} path={selectedPath} previousPath={selectedPreviousPath} scope={previewRequest?.scope} sessionId={sessionId} source={previewRequest?.source ?? source} split={split} toolbar="compact" />
+							<FileContentPane onOpenInCenter={onOpenFile && selectedPath ? openPreviewInCenter : undefined} annotation={annotation} commitSha={previewRequest?.commitSha} initialEditing={previewRequest?.editing ?? false} initialMode={previewRequest?.mode} initialRequestKey={previewRequest?.key ?? 0} path={selectedPath} previousPath={selectedPreviousPath} scope={previewRequest?.scope} sessionId={sessionId} source={previewRequest?.source ?? source} split={split} toolbar="compact" />
 						</ContentScrollArea>
 					</ResizablePanel>
 					{treeShown ? (
@@ -531,7 +527,6 @@ export function SessionFileExplorer({
 							<ResizablePanel defaultSize="26%" minSize="18%" maxSize="50%">
 								<FileTree
  source={source}
-									hostId={hostId}
 									changedOnly={false}
 									changedOnlyData={changedOnlyData}
 									filterText={filter}
@@ -549,7 +544,6 @@ export function SessionFileExplorer({
 				// in center tabs so expanding folders and scrolling the tree survive.
 				<FileTree
  source={source}
-					hostId={hostId}
 					changedOnly={false}
 					changedOnlyData={changedOnlyData}
 					filterText={filter}

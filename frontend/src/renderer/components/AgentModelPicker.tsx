@@ -16,7 +16,6 @@ type AgentModelPickerProps = {
 	agentId: string;
 	agentLabel: string;
 	projectId: string;
-	hostId?: string;
 	value: string;
 	mode: string;
 	disabled?: boolean;
@@ -29,7 +28,6 @@ export function AgentModelPicker({
 	agentId,
 	agentLabel,
 	projectId,
-	hostId,
 	value,
 	mode,
 	disabled = false,
@@ -39,23 +37,21 @@ export function AgentModelPicker({
 }: AgentModelPickerProps) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const query = useQuery(agentModelsQueryOptions(agentId, projectId, hostId));
+	const query = useQuery(agentModelsQueryOptions(agentId, projectId));
 	const catalog: AgentModelCatalog | undefined = query.data;
-	const { models: offeredModels } = useOfferedModels(agentId, catalog?.models, { hostId, keep: [value, mode] });
+	const { models: offeredModels } = useOfferedModels(agentId, catalog?.models, { keep: [value, mode] });
 	const revalidationQuery = useQuery({
-		queryKey: hostId
-			? ["agent-model-revalidation", hostId, agentId, projectId, catalog?.validatedAt ?? ""]
-			: ["agent-model-revalidation", agentId, projectId, catalog?.validatedAt ?? ""],
-		queryFn: () => revalidateAgentModels(agentId, projectId, hostId),
+		queryKey: ["agent-model-revalidation", agentId, projectId, catalog?.validatedAt ?? ""],
+		queryFn: () => revalidateAgentModels(agentId, projectId),
 		enabled: agentId !== "" && catalog?.refreshRecommended === true,
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
 	});
 	useEffect(() => {
 		if (revalidationQuery.data) {
-			queryClient.setQueryData(agentModelsQueryKey(agentId, projectId, hostId), revalidationQuery.data);
+			queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), revalidationQuery.data);
 		}
-	}, [agentId, hostId, projectId, queryClient, revalidationQuery.data]);
+	}, [agentId, projectId, queryClient, revalidationQuery.data]);
 	const warning =
 		(revalidationQuery.isError
 			? revalidationQuery.error instanceof Error
@@ -70,8 +66,8 @@ export function AgentModelPicker({
 	useEffect(() => () => onWarningChange(undefined), [onWarningChange]);
 
 	const refreshCatalog = async () => {
-		const refreshed = await refreshAgentModels(agentId, projectId, hostId);
-		queryClient.setQueryData(agentModelsQueryKey(agentId, projectId, hostId), refreshed);
+		const refreshed = await refreshAgentModels(agentId, projectId);
+		queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), refreshed);
 	};
 
 	if (catalog?.selectionMode === "mode") {
@@ -99,8 +95,7 @@ export function AgentModelPicker({
 
 	return (
 		<AgentModelCombobox
-			hostId={hostId}
-			key={hostId ? `${hostId}:${agentId}` : agentId}
+			key={agentId}
 			aria-label={t("newTask.model")}
 			value={value}
 			models={displayModels}
@@ -116,7 +111,7 @@ export function AgentModelPicker({
 			onChange={selectCatalogModel}
 			onCustom={selectCustomModel}
 			compact
-			recentScope={hostId ? `${hostId}:${agentId}` : agentId}
+			recentScope={agentId}
 			triggerClassName="composer-chip composer-toolbar-option w-full justify-between"
 			menuAlign="start"
 			renderTrigger={(label) => <span className="min-w-0 truncate text-control text-foreground" title={label}>{label}</span>}

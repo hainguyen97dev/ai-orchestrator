@@ -841,7 +841,6 @@ vi.mock("../lib/shell-context", async (importOriginal) => ({
 	useShell: () => ({ daemonStatus: { state: "ready" } }),
 }));
 vi.mock("../hooks/useWorkspaceQuery", () => ({
-	workspaceQueryKeyForHost: (hostId?: string) => hostId ? ["remote-workspaces", hostId] : ["workspaces"],
 	toCloudWorkspaceSession: vi.fn(),
 	refetchCloudProjectsForUnknownSessions: vi.fn(),
 	refreshCloudSessionLifecycle: refreshCloudSessionLifecycleMock,
@@ -851,14 +850,13 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		return cloudSessionQueryState;
 	},
 	cloudSessionsQueryKey: ["cloud-sessions"],
-	useRemoteSessionProjectKind: () => undefined,
 	workspaceQueryKey: ["workspaces"],
 	useWorkspaceQuery: () => ({
 		data: workspaceQueryState.data,
 		isLoading: workspaceQueryState.isLoading,
 	}),
-	useWorkspaceSession: (sessionId: string, hostId?: string, localLookupEnabled?: boolean) => {
-		workspaceSessionLookup(sessionId, hostId, localLookupEnabled);
+	useWorkspaceSession: (sessionId: string, localLookupEnabled?: boolean) => {
+		workspaceSessionLookup(sessionId, localLookupEnabled);
 		return ({
 		data: workspaceQueryState.data
 			?.flatMap((workspace) => workspace.sessions)
@@ -1430,7 +1428,7 @@ describe("SessionView", () => {
 
 		expect(screen.queryByText("session not found")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Switch to chat UI" })).not.toBeInTheDocument();
-		expect(workspaceSessionLookup).toHaveBeenCalledWith("cloud-session", undefined, false);
+		expect(workspaceSessionLookup).toHaveBeenCalledWith("cloud-session", false);
 		expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
 	});
 
@@ -1507,7 +1505,7 @@ describe("SessionView", () => {
 		const cloudView = render(<SessionView cloudOrgId="cloud-org" projectId="cloud-project" sessionId="sess-1" />);
 		expect(screen.getByTestId("cloud-chat-surface")).toBeInTheDocument();
 		expect(screen.queryByTestId("terminal-center")).not.toBeInTheDocument();
-		expect(workspaceSessionLookup).toHaveBeenCalledWith("sess-1", undefined, false);
+		expect(workspaceSessionLookup).toHaveBeenCalledWith("sess-1", false);
 		// Its Browser panel shows the sandbox's agent browser, from the control plane.
 		expect(browserViewOptions.current).toMatchObject({ cloudAgentBrowser: { baseUrl: "https://cloud.example.test", orgId: "cloud-org", sessionId: "sess-1" } });
 		cloudView.unmount();
@@ -6086,39 +6084,15 @@ describe("SessionView", () => {
 		}
 	});
 
-	it("does not reveal a remote host's artifact that only its refetch after entry lists", () => {
+	it("reveals the next registration at once when the artifact list is settled on entry", () => {
 		const worker = workerSession("sess-1");
-		const uiKey = sessionUiKey("sess-1", "box-a");
-		worker.artifactFiles = [];
-		// The sidebar's kept list from an earlier visit is stale and predates the artifact.
-		workspaceQueryState.isStale = true;
-		try {
-			const view = render(<SessionView hostId="box-a" sessionId="sess-1" />);
-			worker.artifactFiles = [{ id: "a1", kind: "markdown", name: "old.md", path: "old.md", size: 10, updatedAt: "2026-06-10T00:00:00Z", registered: true }];
-			workspaceQueryState.isStale = false;
-			view.rerender(<SessionView hostId="box-a" sessionId="sess-1" />);
-			expect(useUiStore.getState().inspectorSessions[uiKey]?.view).not.toBe("artifacts");
-
-			worker.artifactFiles = [
-				...worker.artifactFiles,
-				{ id: "a2", kind: "file", name: "new.csv", path: "new.csv", size: 10, updatedAt: "2026-06-11T00:00:00Z", registered: true },
-			];
-			view.rerender(<SessionView hostId="box-a" sessionId="sess-1" />);
-			expect(useUiStore.getState().inspectorSessions[uiKey]?.view).toBe("artifacts");
-		} finally {
-			delete worker.artifactFiles;
-		}
-	});
-
-	it("reveals the next registration at once when a remote host's data is fresh on entry", () => {
-		const worker = workerSession("sess-1");
-		const uiKey = sessionUiKey("sess-1", "box-a");
+		const uiKey = sessionUiKey("sess-1");
 		worker.artifactFiles = [];
 		workspaceQueryState.isStale = false;
 		try {
-			const view = render(<SessionView hostId="box-a" sessionId="sess-1" />);
+			const view = render(<SessionView sessionId="sess-1" />);
 			worker.artifactFiles = [{ id: "a1", kind: "file", name: "new.csv", path: "new.csv", size: 10, updatedAt: "2026-06-11T00:00:00Z", registered: true }];
-			view.rerender(<SessionView hostId="box-a" sessionId="sess-1" />);
+			view.rerender(<SessionView sessionId="sess-1" />);
 			expect(useUiStore.getState().inspectorSessions[uiKey]?.view).toBe("artifacts");
 		} finally {
 			delete worker.artifactFiles;
@@ -6572,7 +6546,7 @@ describe("SessionView", () => {
 		const worker = workspaces[0].sessions[0];
 		worker.artifactFiles = [{ kind: "markdown", name: "report.md", path: "out/report.md", size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
 		try {
-			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-1", "out/report.md", undefined, "artifact"));
+			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-1", "out/report.md", "artifact"));
 
 			render(<SessionView sessionId="sess-1" />);
 
@@ -6590,7 +6564,7 @@ describe("SessionView", () => {
 		const previewUrl = "http://ao-preview-artifact.abc.localhost:3001/report.html";
 		worker.artifactFiles = [{ kind: "html", name: "report.html", path: "report.html", previewUrl, size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
 		try {
-			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-1", "report.html", undefined, "artifact"));
+			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-1", "report.html", "artifact"));
 
 			render(<SessionView sessionId="sess-1" />);
 
@@ -6611,7 +6585,7 @@ describe("SessionView", () => {
 		const orchestrator = workerSession("sess-orch");
 		orchestrator.artifactFiles = [{ kind: "html", name: path.split("/").at(-1)!, path, size: 10, updatedAt: "2026-06-10T00:00:00Z" }];
 		try {
-			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-orch", path, undefined, "artifact"));
+			act(() => useUiStore.getState().requestWorkspaceFileOpen("sess-orch", path, "artifact"));
 
 			render(<SessionView sessionId="sess-orch" />);
 

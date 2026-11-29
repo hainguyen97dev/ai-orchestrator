@@ -7,7 +7,10 @@ import { FileAnnotationContext } from "./FileAnnotationPreview";
 import { ChatAnnotationSummary } from "./ChatAnnotationSummary";
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/local-daemon-client", () => ({ clientForSessionHost: () => ({ POST: request }) }));
+vi.mock("../../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ POST: request }))()[key as never] }),
+}));
 vi.mock("../../lib/workspace-file-events", () => ({ subscribeWorkspaceFileChanges: () => () => {} }));
 
 const ref = captureFileReference(
@@ -19,7 +22,7 @@ function setup(onOpen?: () => void, generation = { current: 0 }, reference = ref
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
 		<QueryClientProvider client={client}>
-			<FileAnnotationContext.Provider value={{ sessionId: "session", hostId: "remote-one", onOpen, generation }}>
+			<FileAnnotationContext.Provider value={{ sessionId: "session", onOpen, generation }}>
 				<ChatAnnotationSummary annotations={[{ id: reference.id, text: reference.path, fileReference: reference }]} />
 			</FileAnnotationContext.Provider>
 		</QueryClientProvider>,
@@ -36,7 +39,7 @@ describe("captured file source state", () => {
 		expect(screen.getByText("captured();")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /src\/a.ts/ })).not.toBeInTheDocument();
 		request.mockResolvedValue({ data: { state: "unavailable" } });
-		await client.invalidateQueries({ queryKey: ["file-annotation-source", "remote-one", "session"] });
+		await client.invalidateQueries({ queryKey: ["file-annotation-source", "session"] });
 		await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Source unavailable"));
 		expect(ref.lines[0].text).toBe("captured();");
 	});

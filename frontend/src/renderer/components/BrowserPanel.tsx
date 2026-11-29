@@ -67,8 +67,7 @@ import {
 	UserRound,
 	X,
 } from "@/components/app-icons";
-import { apiErrorMessage } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorMessage, apiClient } from "../lib/api-client";
 import { useBrowserView, type BrowserViewModel } from "../hooks/useBrowserView";
 import { useBrowserRuntimeState } from "../hooks/useBrowserRuntimeState";
 import { useTabScrollEdges } from "../hooks/useTabScrollEdges";
@@ -188,12 +187,10 @@ export type BrowserAnnotationQueueModel = {
 
 export function useBrowserAnnotationQueue({
 	sessionId,
-	hostId,
 	sourcePreviewUrl,
 	navUrl,
 }: {
 	sessionId?: string;
-	hostId?: string;
 	sourcePreviewUrl?: string;
 	navUrl?: string;
 }): BrowserAnnotationQueueModel {
@@ -206,7 +203,6 @@ export function useBrowserAnnotationQueue({
 	const stagedScreenshotPathsRef = useRef(new Map<BrowserAnnotationSubmitPayload, string[]>());
 	const annotationSendingRef = useRef(false);
 	const sessionIdRef = useRef(sessionId ?? "");
-	const hostIdRef = useRef(hostId);
 	const sourcePreviewUrlRef = useRef(sourcePreviewUrl);
 	const generationRef = useRef(0);
 	const sentTimerRef = useRef<number | null>(null);
@@ -233,7 +229,7 @@ export function useBrowserAnnotationQueue({
 		annotationSendingRef.current = true;
 		const sendGeneration = generationRef.current;
 		const sendSessionId = sessionIdRef.current;
-		const client = clientForSessionHost(hostIdRef.current);
+		const client = apiClient;
 		setState({ status: "sending", error: "", queuedCount: annotationQueueRef.current.length });
 
 		void (async () => {
@@ -314,10 +310,9 @@ export function useBrowserAnnotationQueue({
 
 	useEffect(() => {
 		sessionIdRef.current = sessionId ?? "";
-		hostIdRef.current = hostId;
 		sourcePreviewUrlRef.current = sourcePreviewUrl;
 		resetQueue();
-	}, [hostId, resetQueue, sessionId, sourcePreviewUrl]);
+	}, [resetQueue, sessionId, sourcePreviewUrl]);
 
 	useEffect(() => {
 		if (navUrl) return;

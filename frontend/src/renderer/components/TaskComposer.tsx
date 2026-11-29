@@ -15,9 +15,7 @@ import { AGENT_OPTIONS, agentLabel } from "../lib/agent-options";
 import { CHAT_SWITCH_TARGETS } from "../lib/agent-switch-targets";
 import type { components } from "../../api/schema";
 import { apiClient, apiErrorCode, apiErrorMessage } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import { agentAccountProviderFor, type AgentAccountProvider } from "../hooks/useAgentAccounts";
-import { useConnectedHosts } from "../hooks/useLocalHostConnection";
 import { useResetStaleProjectTuning } from "../hooks/useResetStaleProjectTuning";
 import { captureRendererEvent } from "../lib/telemetry";
 import { CloudCpError, type CloudCpSession } from "../lib/cloud-cp";
@@ -52,7 +50,6 @@ import { fallbackEffort } from "../lib/effort";
 import {
 	buildRankedAgentOptions,
 	DEFAULT_AGENT_PRIORITY_RANK,
-	isLaunchableAgent,
 	isReadyAgent,
 	unknownAgentReadiness,
 	type AgentInfo,
@@ -117,10 +114,10 @@ function isChatOnlyAgent(agent: string | null | undefined): boolean {
 
 const READINESS_RECONCILE_CODES = new Set(["AGENT_BINARY_NOT_FOUND", "AGENT_AUTH_REQUIRED", "CHAT_AUTH_REQUIRED"]);
 
-function cancelTaskPreparation(token: string, hostId?: string): void {
+function cancelTaskPreparation(token: string): void {
 	if (!token) return;
 	try {
-		void (hostId ? clientForHost(hostId) : apiClient).DELETE("/api/v1/task-preparations/{token}", {
+		void (apiClient).DELETE("/api/v1/task-preparations/{token}", {
 			params: { path: { token } },
 		}).catch(() => { /* The host reclaims abandoned preparations after their TTL. */ });
 	} catch {
@@ -142,31 +139,31 @@ type KeptPreparation = { token: string; aliveAt: number };
 // to that project starts from a worktree that already exists.
 const keptPreparations = new Map<string, KeptPreparation>();
 
-function keptPreparationKey(projectId: string, hostId?: string): string {
-	return `${hostId ?? ""}\u0000${projectId}`;
+function keptPreparationKey(projectId: string): string {
+	return `\u0000${projectId}`;
 }
 
-function keepPreparation(key: string, preparation: KeptPreparation, hostId?: string): void {
+function keepPreparation(key: string, preparation: KeptPreparation): void {
 	const previous = keptPreparations.get(key);
 	if (previous && previous.token !== preparation.token) {
 		// A late answer to an older request must not replace a newer kept one,
 		// which has longer left before the host deletes it.
 		if (previous.aliveAt > preparation.aliveAt) {
-			cancelTaskPreparation(preparation.token, hostId);
+			cancelTaskPreparation(preparation.token);
 			return;
 		}
-		cancelTaskPreparation(previous.token, hostId);
+		cancelTaskPreparation(previous.token);
 	}
 	keptPreparations.set(key, preparation);
 }
 
 /** Hands a page the kept preparation for its project, unless it is too old to offer. */
-function takeKeptPreparation(key: string, hostId?: string): KeptPreparation | undefined {
+function takeKeptPreparation(key: string): KeptPreparation | undefined {
 	const kept = keptPreparations.get(key);
 	if (!kept) return undefined;
 	keptPreparations.delete(key);
 	if (Date.now() - kept.aliveAt < KEPT_PREPARATION_REUSE_MS) return kept;
-	cancelTaskPreparation(kept.token, hostId);
+	cancelTaskPreparation(kept.token);
 	return undefined;
 }
 
@@ -198,7 +195,6 @@ function hasErrorDetail(details: components["schemas"]["APIError"]["details"] | 
 
 export type TaskComposerProps = {
 	projectId?: string;
-	hostId?: string;
 	onCreated: (sessionId: string) => void;
 	onDirtyChange?: (dirty: boolean) => void;
 	onSubmittingChange?: (submitting: boolean) => void;
@@ -238,14 +234,12 @@ function base64Bytes(data: string): number {
 	return Math.floor((data.length * 3) / 4) - padding;
 }
 
-export function useTaskLaunch({ projectId, hostId }: {
+export function useTaskLaunch({ projectId }: {
 	projectId?: string;
-	hostId?: string;
 }) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
-	const remoteConnections = useConnectedHosts();
-	const hostConnected = !hostId || remoteConnections.includes(hostId);
+	const hostConnected = true;
 	const [model, setModel] = useState("");
 	const [mode, setMode] = useState("");
 	const [effort, setEffort] = useState("");
@@ -261,14 +255,14 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const [errorAction, setErrorAction] = useState<"install-agent" | "choose-branch" | undefined>();
 	const [branchOverride, setBranchOverride] = useState("");
 	const [accountPicks, setAccountPicks] = useState<Partial<Record<AgentAccountProvider, string>>>({});
-	useEffect(() => setAccountPicks({}), [hostId]);
+	useEffect(() => setAccountPicks({}), []);
 	const [branchDraft, setBranchDraft] = useState("");
 	useEffect(() => {
 		setBranchOverride("");
 		setBranchDraft("");
 		setErrorAction(undefined);
 		setStatus(undefined);
-	}, [projectId, hostId]);
+	}, [projectId]);
 	const [fallbackAction, setFallbackAction] = useState<FallbackAction>();
 	const taskPreparationRef = useRef("");
 	// When the host last restarted the held preparation's expiry, so a kept one
@@ -304,12 +298,12 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const cloudProject = (cloudProjects.data ?? []).find((project) => project.id === projectId);
 	// A Cloud standalone agent starts as a Cloud task with no project's
 	// settings: the control plane gives it a project of its own.
-	const isCloudStandalone = !hostId && projectId === CLOUD_STANDALONE_WORKSPACE_ID;
-	const isCloudProject = !hostId && (Boolean(cloudProject) || isCloudStandalone);
+	const isCloudStandalone = projectId === CLOUD_STANDALONE_WORKSPACE_ID;
+	const isCloudProject = (Boolean(cloudProject) || isCloudStandalone);
 	// Coder projects keep their own New Task dialog and start-up untouched.
 	const isCoderCloudProject = isCloudProject && !isCloudStandalone && projectSandboxProvider(cloudProject?.config, cloudOffering) === CODER_PROVIDER;
 	const isStandalone = projectId === STANDALONE_WORKSPACE_ID;
-	const preferenceContext = hostId ? `${hostId}:${projectId ?? ""}` : projectId ?? "";
+	const preferenceContext = projectId ?? "";
 	const persistedPreferences = useMemo(
 		() => readTaskComposerPreferences(preferenceContext),
 		[preferenceContext],
@@ -434,8 +428,8 @@ export function useTaskLaunch({ projectId, hostId }: {
 		async (input: CreateTaskInput): Promise<string> => {
 			try {
 				// A file too large to inline is streamed from disk to the daemon first.
-				const wireAttachments = input.attachments?.length ? await toWireAttachments(input.attachments, hostId) : undefined;
-				const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).POST("/api/v1/orchestrators/delegate", {
+				const wireAttachments = input.attachments?.length ? await toWireAttachments(input.attachments) : undefined;
+				const { data, error } = await (apiClient).POST("/api/v1/orchestrators/delegate", {
 					headers: input.attachments?.length ? { "X-AO-Attachment-Upload": "1" } : undefined,
 					body: {
 						clientRequestId: input.clientRequestId,
@@ -471,7 +465,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 					input.agent
 				) {
 					try {
-						cacheAgentReadiness(queryClient, await ensureAgentReadiness([input.agent], "launch", hostId), hostId);
+						cacheAgentReadiness(queryClient, await ensureAgentReadiness([input.agent], "launch"));
 					} catch {
 						// Preserve the launch error when opportunistic reconciliation fails.
 					}
@@ -479,7 +473,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 				throw err instanceof Error ? err : new Error(t("newTask.unableToStart"));
 			}
 		},
-		[hostId, queryClient, t],
+		[queryClient, t],
 	);
 
 	const createStandaloneTask = useCallback(
@@ -487,8 +481,8 @@ export function useTaskLaunch({ projectId, hostId }: {
 			try {
 			const displayName = sessionNameFromBrief(input.brief) || input.agent || "Standalone agent";
 			// A file too large to inline is streamed from disk to the daemon first.
-			const wireAttachments = input.attachments?.length ? await toWireAttachments(input.attachments, hostId) : undefined;
-			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).POST("/api/v1/sessions", {
+			const wireAttachments = input.attachments?.length ? await toWireAttachments(input.attachments) : undefined;
+			const { data, error } = await (apiClient).POST("/api/v1/sessions", {
 				headers: input.attachments?.length ? { "X-AO-Attachment-Upload": "1" } : undefined,
 				body: {
 					clientRequestId: input.clientRequestId,
@@ -515,7 +509,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 				throw err instanceof Error ? err : new Error(t("newTask.unableToStart"));
 			}
 		},
-		[hostId, t],
+		[t],
 	);
 
 	const createTask = useCallback(
@@ -527,10 +521,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const projectQuery = useQuery({
 		// A cloud project lives in the control plane, not the local daemon, so this
 		// local lookup would 404 (PROJECT_NOT_FOUND); skip it for cloud projects.
-		queryKey: hostId ? ["project", hostId, projectId] : ["project", projectId],
+		queryKey: ["project", projectId],
 		enabled: Boolean(projectId) && !isCloudProject && !isStandalone,
 		queryFn: async () => {
-			const { data, error: apiError } = await (hostId ? clientForHost(hostId) : apiClient).GET("/api/v1/projects/{id}", {
+			const { data, error: apiError } = await (apiClient).GET("/api/v1/projects/{id}", {
 				params: { path: { id: projectId ?? "" } },
 			});
 			if (apiError) throw apiErrorException(apiError);
@@ -542,7 +536,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// without waiting for the project read above: that read can wait on GitHub
 	// for the repo's canonical name, and the preparation's git work is the long
 	// part. Any other project still waits for the read.
-	const projectListed = useCachedProjectListed(projectId, hostId);
+	const projectListed = useCachedProjectListed(projectId);
 	const prepareProjectId = isCloudProject || isStandalone
 		? undefined
 		: projectListed ? projectId : projectQuery.data?.id;
@@ -551,18 +545,18 @@ export function useTaskLaunch({ projectId, hostId }: {
 		if (!id) return;
 		let client;
 		try {
-			client = hostId ? clientForHost(hostId) : apiClient;
+			client = apiClient;
 		} catch {
 			return;
 		}
 		let disposed = false;
-		const key = keptPreparationKey(id, hostId);
+		const key = keptPreparationKey(id);
 		const hold = (token: string, aliveAt: number) => {
 			taskPreparationRef.current = token;
 			taskPreparationAliveAtRef.current = aliveAt;
 			setPreparedSessionId(token);
 		};
-		const kept = takeKeptPreparation(key, hostId);
+		const kept = takeKeptPreparation(key);
 		if (kept) {
 			hold(kept.token, kept.aliveAt);
 		} else {
@@ -577,7 +571,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 					if (!token) return;
 					// A page that has gone keeps it for the next visit to this project.
 					if (disposed) {
-						keepPreparation(key, { token, aliveAt: requestedAt }, hostId);
+						keepPreparation(key, { token, aliveAt: requestedAt });
 						return;
 					}
 					hold(token, requestedAt);
@@ -593,12 +587,12 @@ export function useTaskLaunch({ projectId, hostId }: {
 			// A send in flight claims its preparation; any other is kept for the
 			// next visit to this project rather than thrown away.
 			if (token && token !== launchingPreparationRef.current) {
-				keepPreparation(key, { token, aliveAt: taskPreparationAliveAtRef.current }, hostId);
+				keepPreparation(key, { token, aliveAt: taskPreparationAliveAtRef.current });
 			}
 		};
-	}, [hostId, prepareProjectId]);
-	const agentsQuery = useAgentReadinessQuery(true, hostId);
-	const { settings, error: settingsError } = useSettings(hostId);
+	}, [prepareProjectId]);
+	const agentsQuery = useAgentReadinessQuery(true);
+	const { settings } = useSettings();
 	// The composer preselects the agent and model a spawn would actually use
 	// instead of parking the controls on a "default" label the user has to
 	// remember. Both resolved values remain directly editable.
@@ -638,7 +632,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const rememberedAgent = persistedPreferences?.lastAgent ?? "";
 	const availableAgents = isCloudProject ? cloudAgents : agentCatalog?.agents;
 	const rememberedAgentIsAvailable = Boolean(
-		availableAgents?.some((candidate) => candidate.id === rememberedAgent && (hostId ? isLaunchableAgent(candidate) : isReadyAgent(candidate))),
+		availableAgents?.some((candidate) => candidate.id === rememberedAgent && (isReadyAgent(candidate))),
 	);
 	const defaultWorkerAgent = rememberedAgentIsAvailable ? rememberedAgent : configuredDefaultAgent;
 	const selectedAgent = agent || defaultWorkerAgent;
@@ -708,7 +702,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const localCatalogInUse = !isCloudProject || localCatalogForCloud;
 	// Shares the picker's query key, so this is the same fetch, not a second one.
 	const localModelCatalogQuery = useQuery({
-		...agentModelsQueryOptions(selectedAgent, modelScope, hostId),
+		...agentModelsQueryOptions(selectedAgent, modelScope),
 		enabled: selectedAgent !== "" && localCatalogInUse,
 	});
 	// A read that is off still holds this computer's saved catalog, which a cloud task does not run.
@@ -796,12 +790,12 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const revalidationQuery = useQuery({
 		queryKey: [
 			"agent-model-revalidation",
-			hostId ?? "",
+			"",
 			selectedAgent,
 			modelScope,
 			localCatalog?.validatedAt ?? "",
 		],
-		queryFn: () => revalidateAgentModels(selectedAgent, modelScope, hostId),
+		queryFn: () => revalidateAgentModels(selectedAgent, modelScope),
 		enabled: selectedAgent !== "" && localCatalog?.refreshRecommended === true,
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
@@ -809,11 +803,11 @@ export function useTaskLaunch({ projectId, hostId }: {
 	useEffect(() => {
 		if (revalidationQuery.data) {
 			queryClient.setQueryData(
-				agentModelsQueryKey(selectedAgent, modelScope, hostId),
+				agentModelsQueryKey(selectedAgent, modelScope),
 				revalidationQuery.data,
 			);
 		}
-	}, [hostId, modelScope, queryClient, revalidationQuery.data, selectedAgent]);
+	}, [modelScope, queryClient, revalidationQuery.data, selectedAgent]);
 	const revalidationWarning = revalidationQuery.isError
 		? revalidationQuery.error instanceof Error
 			? revalidationQuery.error.message
@@ -831,11 +825,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// with the fix in place. A cloud task never runs on this computer's login,
 	// so its composer never asks for it.
 	const modelAuthIssue = !isCloudProject && revalidationWarning === undefined ? modelCatalogAuthIssue(localCatalog) : undefined;
-	useModelCatalogAuthRecovery(selectedAgent, hostId, modelAuthIssue);
+	useModelCatalogAuthRecovery(selectedAgent, modelAuthIssue);
 	// Settings → Harness → Models picks the models a picker offers, for Cloud
 	// tasks too: a switched-off model is left out of the Cloud catalog as well.
 	const { models: localOfferedModels } = useOfferedModels(selectedAgent, localCatalog?.models, {
-		hostId,
 		keep: [model, mode, projectModelForSelectedAgent, projectModeForSelectedAgent],
 	});
 	// Named as the Cloud chat names them, from the catalog alone: Claude's "haiku" is
@@ -1018,7 +1011,6 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const selectedAgentLabel = availableAgents?.find((item) => item.id === selectedAgent)?.label || selectedAgent;
 	useResetStaleProjectTuning({
 		projectId: isCloudProject || isStandalone ? undefined : projectQuery.data?.id,
-		hostId,
 		agent: selectedAgent,
 		agentLabel: selectedAgentLabel,
 		projectAgent: configuredProjectAgent,
@@ -1033,7 +1025,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		settings?.defaultSessionMode === "chat" &&
 		!(chatHarnesses ?? []).includes(selectedAgent);
 	const usesChatPermissions = !isCloudProject && !requiresTuiFallback && settings?.defaultSessionMode === "chat";
-	const permissionDiscovery = useChatPermissionModesQuery(hostId, usesChatPermissions ? selectedAgent : undefined);
+	const permissionDiscovery = useChatPermissionModesQuery(usesChatPermissions ? selectedAgent : undefined);
 	const chatPermissionModes = permissionDiscovery.data?.get(selectedAgent);
 	const projectPermissions = projectConfig?.worker?.agentConfig?.permissions ?? projectConfig?.agentConfig?.permissions;
 	const wantedApproval = approvalMode ?? (isCloudProject ? "bypass-permissions" : APPROVAL_MODES.includes(projectPermissions as ApprovalMode) ? projectPermissions as ApprovalMode : "auto");
@@ -1123,9 +1115,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		(!usesChatPermissions || !permissionDiscovery.isPending) &&
 		(!isStandalone || selectedAgent !== "") &&
 		selectedAgent !== "" &&
-		(!hostId || Boolean(agentCatalog?.agents.some((candidate) => candidate.id === selectedAgent && isLaunchableAgent(candidate)))) &&
 		(isCloudProject || isStandalone || projectQuery.data !== undefined) &&
-		(!hostId || (agentsQuery.isSuccess && settings !== undefined)) &&
 		// Cloud refuses a model the account's own list lacks (MODEL_UNAVAILABLE),
 		// so the picker's warning asks for another before a send.
 		!cloudModelUnavailable(selectedModelOrMode);
@@ -1140,9 +1130,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// Scratchpad never reads a project, but its disabled query still sees an entry
 	// another view cached under the same key, so that entry's error is not its own.
 	const projectError = isCloudProject || isStandalone ? undefined : projectQuery.error;
-	const remoteLoadError = !hostId ? (projectError instanceof Error ? projectError.message : standaloneAgentError) : !hostConnected ? t("remote.hostOffline") :
-		[projectError, agentsQuery.error].find((cause): cause is Error => cause instanceof Error)?.message ?? settingsError ??
-			(agentsQuery.isSuccess && !agentCatalog?.agents.some(isLaunchableAgent) ? t("remote.noReadyAgent") : standaloneAgentError);
+	const remoteLoadError = (projectError instanceof Error ? projectError.message : standaloneAgentError);
 	const refreshSelectedModels = useCallback(async () => {
 		if (isCloudProject) {
 			// A cloud task's catalog is the control plane's: ask it again, and this
@@ -1151,25 +1139,23 @@ export function useTaskLaunch({ projectId, hostId }: {
 			const result = await cloudModelCatalogQuery.refetch();
 			if (result.data || !listsLocalModelsForCloud(cloudModelCatalogGap(result.error), selectedAgent, modelScope)) return;
 		}
-		const refreshed = await refreshAgentModels(selectedAgent, modelScope, hostId);
-		queryClient.setQueryData(agentModelsQueryKey(selectedAgent, modelScope, hostId), refreshed);
-	}, [cloudCatalogAgent, cloudModelCatalogQuery.refetch, cloudOrg?.id, hostId, isCloudProject, modelScope, queryClient, selectedAgent]);
+		const refreshed = await refreshAgentModels(selectedAgent, modelScope);
+		queryClient.setQueryData(agentModelsQueryKey(selectedAgent, modelScope), refreshed);
+	}, [cloudCatalogAgent, cloudModelCatalogQuery.refetch, cloudOrg?.id, isCloudProject, modelScope, queryClient, selectedAgent]);
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
 	const startAgentLogin = useCallback(() => {
 		openGlobalSettings("harness", {
 			focusAgentId: selectedAgent,
-			...(hostId ? { hostId } : {}),
-			// A cloud task runs on the cloud connection, so that is the login to fix.
 			harnessView: isCloudProject ? "cloud" : "local",
 			startLogin: true,
 			preserveProject: true,
 		});
-	}, [hostId, isCloudProject, openGlobalSettings, selectedAgent]);
+	}, [isCloudProject, openGlobalSettings, selectedAgent]);
 	// An expired login whose refresh token is still in date needs nothing from
 	// the user on this computer: its daemon lets the task start and the agent
 	// renews the token as it launches. A remote host may run an older daemon
 	// that still rejects the spawn for a stale catalog, so keep the notice there.
-	const loginRenewsItself = modelAuthIssue === "expired" && !hostId;
+	const loginRenewsItself = modelAuthIssue === "expired";
 	const showModelNotice = Boolean(modelAuthIssue) && !loginRenewsItself;
 	// Reading the list again can clear a failed or stale read, not a model the
 	// account's own list lacks: that one is changed in the picker or settings.
@@ -1255,8 +1241,8 @@ export function useTaskLaunch({ projectId, hostId }: {
 				// It refreshes the readiness snapshot in the background rather than
 				// holding the launch for a CLI probe that can take seconds.
 				void Promise.resolve()
-					.then(() => ensureAgentReadiness([selectedAgent], "launch", hostId))
-					.then((readiness) => cacheAgentReadiness(queryClient, readiness, hostId))
+					.then(() => ensureAgentReadiness([selectedAgent], "launch"))
+					.then((readiness) => cacheAgentReadiness(queryClient, readiness))
 					.catch(() => {});
 			}
 			const attachmentPayloads = files ?? await toSettledPayload();
@@ -1322,8 +1308,8 @@ export function useTaskLaunch({ projectId, hostId }: {
 			// DELETE is intentionally idempotent after a successful claim. It also
 			// reclaims a preparation that resolved after this submission captured its
 			// token, instead of leaving that unused worktree until TTL expiry.
-			cancelTaskPreparation(submittedPreparation, hostId);
-			cancelTaskPreparation(preparationAfterSubmit, hostId);
+			cancelTaskPreparation(submittedPreparation);
+			cancelTaskPreparation(preparationAfterSubmit);
 			if (selectedAgent) {
 				const preference = rememberedPreference("launch");
 				agentDrafts[selectedAgent] = preference;
@@ -1346,7 +1332,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 						: undefined,
 			);
 			// A page that has since left this preparation no longer offers it for a retry.
-			if (submittedPreparation && taskPreparationRef.current !== submittedPreparation) cancelTaskPreparation(submittedPreparation, hostId);
+			if (submittedPreparation && taskPreparationRef.current !== submittedPreparation) cancelTaskPreparation(submittedPreparation);
 			let message = err instanceof Error ? err.message : t("newTask.unableToStart");
 			if (err instanceof TaskCreateError) {
 				if (err.code === "UNSUPPORTED_MODEL") {
@@ -1422,7 +1408,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 			fallbackAgents: AGENT_OPTIONS.map((agent) => unknownAgentReadiness(agent, agentLabel(agent))),
 		});
 		if (!agents) return ranked.map(({ id, label }) => ({ id, label }));
-		const runs = hostId ? isLaunchableAgent : startsLocally;
+		const runs = startsLocally;
 		const offeredForSetup = (agent: AgentInfo) => !isCloudProject
 			&& ((CHAT_SWITCH_TARGETS as readonly string[]).includes(agent.id) || agent.authentication.state === "unauthorized");
 		return ranked.flatMap((agent) => {
@@ -1433,7 +1419,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 				: t("agentSelector.needsSetup");
 			return [{ id: agent.id, label: agent.label, unavailable }];
 		});
-	}, [agentCatalog?.agents, cloudAgents, hostId, isCloudProject, t]);
+	}, [agentCatalog?.agents, cloudAgents, isCloudProject, t]);
 	const catalogProjectId = isCloudProject || isStandalone ? "" : projectId ?? "";
 	// A pick from the picker's other agents: that agent, with the model and effort chosen
 	// alongside it, if any. Its catalog is cached, since the picker lists its models.
@@ -1441,7 +1427,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		if (harness !== selectedAgent) changeAgent(harness);
 		if (pick.model) {
 			// Cloud's lists name models only; this computer's may name launch modes.
-			const catalog = isCloudProject ? undefined : queryClient.getQueryData(agentModelsQueryOptions(harness, catalogProjectId, hostId).queryKey);
+			const catalog = isCloudProject ? undefined : queryClient.getQueryData(agentModelsQueryOptions(harness, catalogProjectId).queryKey);
 			if (catalog?.selectionMode === "mode") {
 				setMode(pick.model);
 				setModel("");
@@ -1530,7 +1516,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		status,
 		errorAction: errorAction === "install-agent" ? {
 			label: t("newTask.openHarnessSettings", { defaultValue: "Open Agents settings" }),
-			onClick: () => openGlobalSettings("harness", { focusAgentId: selectedAgent, ...(hostId ? { hostId } : {}), harnessView: "local", preserveProject: true }),
+			onClick: () => openGlobalSettings("harness", { focusAgentId: selectedAgent, harnessView: "local", preserveProject: true }),
 		} : errorAction === "choose-branch" ? {
 			label: t("newTask.chooseNewBranch", { defaultValue: "Choose new branch" }),
 			input: {
@@ -1548,7 +1534,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		} : undefined,
 		remoteLoadError,
 		// "Set one up in Settings" gets the way there. A remote host's agents are set up on that host.
-		remoteLoadErrorAction: !hostId && remoteLoadError === t("newTask.noReadyAgent") ? {
+		remoteLoadErrorAction: remoteLoadError === t("newTask.noReadyAgent") ? {
 			label: t("newTask.openHarnessSettings", { defaultValue: "Open Agents settings" }),
 			onClick: () => openGlobalSettings("harness", { harnessView: isCloudProject ? "cloud" : "local", preserveProject: true }),
 		} : undefined,
@@ -1639,11 +1625,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 		// A Cloud task's organization: the agent switch lists Cloud's models for the account.
 		catalogCloudOrgId: isCloudProject ? cloudOrg?.id : undefined,
 		switchAgent,
-		renderAgentControl: (control: TaskComposerAgentControl) => <DesktopAgentControl {...control} hostId={hostId} manageView={isCloudProject ? "cloud" : "local"} />,
+		renderAgentControl: (control: TaskComposerAgentControl) => <DesktopAgentControl {...control} manageView={isCloudProject ? "cloud" : "local"} />,
 		renderEffortControl: (control: TaskComposerEffortControl) => <TaskEffortPicker {...control} value={control.value || cloudDefaultEffort} defaultEffort={cursorChoice ? undefined : inheritedEffort || effortModel?.defaultEffort} availability={cursorChoice ? "supported" : effortAvailability}
 			footer={cursorChoice?.family.hasThinkingChoice ? <ToggleRow label={t("agentSwitch.thinking")} checked={cursorChoice.variant.thinking} onChange={(thinking) => pickCursorVariant({ thinking })} /> : undefined} />,
 		renderModelControl: (control: TaskComposerModelControl) => <TaskModelPicker {...control}
-			hostId={hostId}
 			onRefresh={isCloudProject && !cloudCatalogAgent ? undefined : refreshSelectedModels}
 			allowNativeSelection={isCloudProject}
 			footer={cloudModelSource}
@@ -1674,7 +1659,6 @@ type ParkedComposerPicks = {
 // chat page; this view keeps the launch logic exercised in isolation.
 export function TaskComposer({
 	projectId,
-	hostId,
 	onCreated,
 	onDirtyChange,
 	onSubmittingChange,
@@ -1688,7 +1672,7 @@ export function TaskComposer({
 			? (placeholders[Math.floor(Math.random() * placeholders.length)] ?? "")
 			: "";
 	}, [t]);
-	const task = useTaskLaunch({ projectId, hostId });
+	const task = useTaskLaunch({ projectId });
 	const [isPromptDirty, setIsPromptDirty] = useState(false);
 	const isDirty = isPromptDirty || task.isDirty;
 	const handlePromptChange = useCallback((value: string) => {
@@ -1787,12 +1771,11 @@ function rememberCloudChatSettings(
 
 // Both local and cloud list only harnesses that can run, plus a way to manage
 // them: local logins, or cloud connections for cloud projects.
-function DesktopAgentControl({ hostId, manageView, ...control }: TaskComposerAgentControl & { hostId?: string; manageView: "local" | "cloud" }) {
+function DesktopAgentControl({ manageView, ...control }: TaskComposerAgentControl & { manageView: "local" | "cloud" }) {
 	const { t } = useTranslation();
 	return (
 		<RequiredAgentField
 			{...control}
-			hostId={hostId}
 			manageView={manageView}
 			managementLabel={(manageView === "cloud" ? t("agentSelector.manageCloud") : t("agentSelector.manage")).replace(/[.…]+$/u, "")}
 			variant="chip"

@@ -2,31 +2,30 @@ import { apiErrorException } from "../lib/api-error-exception";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 
 type PreparedClone = components["schemas"]["ClonePreparationResult"];
 export type CloneProgress = components["schemas"]["CloneProgress"];
 type ClonePrepareStreamEvent = components["schemas"]["ClonePrepareStreamEvent"];
-type DaemonClient = ReturnType<typeof clientForSessionHost>;
+type DaemonClient = typeof apiClient;
 
-export function usePreparedClone(hostId?: string) {
+export function usePreparedClone() {
 	const currentRef = useRef<PreparedClone | null>(null);
 	const inputRef = useRef<{ remoteUrl: string; destinationParent: string } | null>(null);
 	const [isCleaning, setIsCleaning] = useState(false);
 	const activeRequest = useRef<AbortController | null>(null);
-	const supportsCheckoutRelease = useRef(!hostId);
+	const supportsCheckoutRelease = useRef(true);
 
 	useEffect(() => {
-		supportsCheckoutRelease.current = !hostId;
+		supportsCheckoutRelease.current = true;
 		return () => {
 			activeRequest.current?.abort();
 			currentRef.current = null;
 			inputRef.current = null;
 		};
-	}, [hostId]);
+	}, []);
 
 	const checkDestination = useCallback(async (input: { remoteUrl: string; destinationParent: string }, signal: AbortSignal) => {
-		const { data, error, response } = await clientForSessionHost(hostId).POST("/api/v1/projects/clone/check", { body: input, signal });
+		const { data, error, response } = await apiClient.POST("/api/v1/projects/clone/check", { body: input, signal });
 		if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
 		if (response?.status === 404 || response?.status === 405) {
 			supportsCheckoutRelease.current = false;
@@ -42,13 +41,13 @@ export function usePreparedClone(hostId?: string) {
 			return { ...data, exists: false, canUseExisting: false };
 		}
 		return data;
-	}, [hostId]);
+	}, []);
 
 	const prepare = useCallback(async (remoteUrl: string, destinationParent: string, onProgress?: (progress: CloneProgress) => void) => {
 		const controller = new AbortController();
 		activeRequest.current = controller;
 		try {
-			const client = hostId ? clientForSessionHost(hostId) : apiClient;
+			const client = apiClient;
 			const body = { remoteUrl, destinationParent };
 			const data = (onProgress ? await prepareCloneStream(client, body, controller.signal, onProgress) : null)
 				?? await prepareCloneOnce(client, body, controller.signal);
@@ -59,7 +58,7 @@ export function usePreparedClone(hostId?: string) {
 		} finally {
 			if (activeRequest.current === controller) activeRequest.current = null;
 		}
-	}, [hostId]);
+	}, []);
 
 	const matches = useCallback((input: { remoteUrl: string; destinationParent: string }) =>
 		inputRef.current?.remoteUrl === input.remoteUrl && inputRef.current.destinationParent === input.destinationParent, []);
@@ -78,7 +77,7 @@ export function usePreparedClone(hostId?: string) {
 		}
 		setIsCleaning(true);
 		try {
-			const { error } = await (hostId ? clientForSessionHost(hostId) : apiClient).POST("/api/v1/projects/clone/cleanup", {
+			const { error } = await (apiClient).POST("/api/v1/projects/clone/cleanup", {
 				body: { path: current.path, preparationId: current.preparationId, keepCheckout: true },
 			});
 			if (error) throw apiErrorException(error, "Could not keep the cloned checkout");
@@ -87,7 +86,7 @@ export function usePreparedClone(hostId?: string) {
 		} finally {
 			setIsCleaning(false);
 		}
-	}, [hostId]);
+	}, []);
 
 	const complete = useCallback(() => {
 		currentRef.current = null;

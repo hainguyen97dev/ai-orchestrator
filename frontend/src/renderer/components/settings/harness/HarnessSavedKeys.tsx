@@ -11,9 +11,8 @@ import { HarnessDetailGroup, HarnessDetailRow } from "./harness-ui";
 	* installed. Its sign-in panel can't open without the harness, so this is
 	* where those keys, and AO's shared copy in the user environment, are
 	* removed. Keys are only entered through the sign-in panel. */
-export function HarnessSavedKeys({ agentId, hostId, providerKeys, onProviderKeysChanged }: {
+export function HarnessSavedKeys({ agentId, providerKeys, onProviderKeysChanged }: {
 	agentId: AgentId;
-	hostId?: string;
 	providerKeys?: ProviderKey[];
 	onProviderKeysChanged?: () => void;
 }) {
@@ -25,7 +24,7 @@ export function HarnessSavedKeys({ agentId, hostId, providerKeys, onProviderKeys
 		&& (key.agents.includes(agentId) || (agentId === "gemini" && key.name === "GEMINI_API_KEY"))) ?? [];
 	if (!keys.length && !notice) return null;
 	return <HarnessDetailGroup title={t("settings.harness.loginUi.groupKeys")}>
-		{keys.map((key) => <SavedKeyRow key={key.name} providerKey={key} hostId={hostId} onRemoved={(result) => {
+		{keys.map((key) => <SavedKeyRow key={key.name} providerKey={key} onRemoved={(result) => {
 			setNotice(result.withdrawFailed
 				? { warn: true, text: t("settings.apiKeys.removedWithdrawFailed") }
 				: { warn: false, text: t("settings.apiKeys.removed") });
@@ -37,7 +36,7 @@ export function HarnessSavedKeys({ agentId, hostId, providerKeys, onProviderKeys
 	</HarnessDetailGroup>;
 }
 
-function SavedKeyRow({ providerKey, hostId, onRemoved }: { providerKey: ProviderKey; hostId?: string; onRemoved: (result: ProviderKey) => void }) {
+function SavedKeyRow({ providerKey, onRemoved }: { providerKey: ProviderKey; onRemoved: (result: ProviderKey) => void }) {
 	const { t } = useTranslation();
 	const [confirm, setConfirm] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -61,7 +60,7 @@ function SavedKeyRow({ providerKey, hostId, onRemoved }: { providerKey: Provider
 		setBusy(true);
 		setError("");
 		try {
-			const result = await removeProviderKey(providerKey.name, hostId);
+			const result = await removeProviderKey(providerKey.name);
 			if (mounted.current) onRemoved(result);
 		} catch (err) {
 			if (mounted.current) setError(err instanceof Error ? err.message : t("settings.apiKeys.removeFailed"));

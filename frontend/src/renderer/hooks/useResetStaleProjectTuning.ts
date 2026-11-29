@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
-import { clientForHost } from "../lib/local-daemon-client";
 import { staleSavedTuning } from "../lib/stale-agent-tuning";
 import { useUiStore } from "../stores/ui-store";
 
@@ -27,7 +26,6 @@ function effectiveSavedTuning(config?: TuningConfig) {
 /** Offers an explicit reset for stale saved worker tuning; opening the composer never writes settings. */
 export function useResetStaleProjectTuning(args: {
 	projectId?: string;
-	hostId?: string;
 	agent: string;
 	agentLabel: string;
 	projectAgent: string;
@@ -39,17 +37,17 @@ export function useResetStaleProjectTuning(args: {
 	const attempted = useRef(new Set<string>());
 	const latest = useRef(args);
 	useLayoutEffect(() => { latest.current = args; }, [args]);
-	const { projectId, hostId, agent, agentLabel, projectAgent, config, catalog } = args;
+	const { projectId, agent, agentLabel, projectAgent, config, catalog } = args;
 	const { model, effort, modelSlot, effortSlot } = effectiveSavedTuning(config);
 	const stale = agent !== "" && agent === projectAgent ? staleSavedTuning(catalog, model, effort, agent) : undefined;
 	useEffect(() => {
 		if (!projectId || !stale) return;
-		const key = `${hostId ?? ""}|${projectId}|${modelSlot}|${model}|${effortSlot}|${effort}`;
+		const key = `${projectId}|${modelSlot}|${model}|${effortSlot}|${effort}`;
 		if (attempted.current.has(key)) return;
 		attempted.current.add(key);
 		const stillCurrent = () => {
 			const current = latest.current;
-			if (current.projectId !== projectId || current.hostId !== hostId || current.agent !== agent || current.projectAgent !== projectAgent) return false;
+			if (current.projectId !== projectId || current.agent !== agent || current.projectAgent !== projectAgent) return false;
 			const tuning = effectiveSavedTuning(current.config);
 			const invalid = staleSavedTuning(current.catalog, tuning.model, tuning.effort, current.agent);
 			return tuning.model === model && tuning.effort === effort
@@ -58,7 +56,7 @@ export function useResetStaleProjectTuning(args: {
 		};
 		const reset = async () => {
 			if (!stillCurrent()) return;
-			const client = hostId ? clientForHost(hostId) : apiClient;
+			const client = apiClient;
 			// Re-read before the whole-config PUT so no other change is erased.
 			const current = await client.GET("/api/v1/projects/{id}", { params: { path: { id: projectId } } });
 			if (current.error) throw current.error;
@@ -78,7 +76,7 @@ export function useResetStaleProjectTuning(args: {
 				body: { displayName: project.name, config: next },
 			});
 			if (error) throw error;
-			void queryClient.invalidateQueries({ queryKey: hostId ? ["project", hostId, projectId] : ["project", projectId] });
+			void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
 			useUiStore.getState().showGlobalToast(
 				t("newTask.staleTuningReset.title", { defaultValue: "Project model settings reset" }),
 				undefined, { tone: "success" },
@@ -115,5 +113,5 @@ export function useResetStaleProjectTuning(args: {
 				},
 			},
 		);
-	}, [agent, agentLabel, effort, effortSlot, hostId, model, modelSlot, projectAgent, projectId, queryClient, stale, t]);
+	}, [agent, agentLabel, effort, effortSlot, model, modelSlot, projectAgent, projectId, queryClient, stale, t]);
 }

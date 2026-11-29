@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { FileCodeReference } from "../../shared/file-annotations";
 import { sendReferenceToChat, subscribeChatComposerReferences, subscribeChatReveal, useAskInChat } from "./chat-context-bus";
 import { captureFileReference } from "../../shared/chat-file-reference";
-import { sessionUiKey } from "./session-keys";
 
 const range: FileCodeReference = {
 	path: "src/retry.ts",
@@ -63,18 +62,5 @@ describe("useAskInChat", () => {
 		act(() => unsubscribe());
 		unreveal();
 		expect(result.current).toBeUndefined();
-	});
-
-	it("finds a remote session's Chat composer under its host-scoped key", () => {
-		const { result } = renderHook(() => useAskInChat("sess-remote", "box-2"));
-		const received = vi.fn();
-		let unsubscribe = () => {};
-		act(() => {
-			unsubscribe = subscribeChatComposerReferences(sessionUiKey("sess-remote", "box-2"), received);
-		});
-		expect(result.current).toBeDefined();
-		act(() => result.current?.(range));
-		expect(received).toHaveBeenCalledWith(expect.objectContaining({ path: "src/retry.ts", sessionId: "sess-remote", hostId: "box-2" }));
-		act(() => unsubscribe());
 	});
 });

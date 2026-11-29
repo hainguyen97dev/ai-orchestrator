@@ -18,7 +18,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		path: "",
 		sessions: sessions.filter((session) => session.projectId === project.id),
 	}),
-	remoteWorkspaceQueryKey: (hostId: string) => ["remote-workspaces", hostId],
 }));
 vi.mock("../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ ready: true, org: { id: "org-1" } }) }));
 
@@ -52,23 +51,11 @@ describe("useSessionLinkNavigation", () => {
 		expect(useUiStore.getState().globalToasts).toEqual([]);
 	});
 
-	it("resolves a remote chat link on its source host without querying local or Cloud", () => {
-		mocks.workspace.mockReturnValue({ isSuccess: true, data: [{ id: "project", sessions: [{ id: "session", isTerminated: true }] }] });
-		queryClient.setQueryData(["remote-workspaces", "box-a"], [{ id: "project", sessions: [{ id: "session", isTerminated: false }] }]);
-		queryClient.setQueryData(["remote-workspaces", "box-b"], [{ id: "project", sessions: [{ id: "session", isTerminated: true }] }]);
-		const { result } = renderHook(() => useSessionLinkNavigation("box-a"), { wrapper });
-		act(() => expect(result.current("ao://sessions/project/session")).toBe(true));
-		expect(mocks.navigate).toHaveBeenCalledWith("project", "session", "box-a");
-		expect(mocks.workspace).not.toHaveBeenCalled();
-		expect(mocks.cloudProjects).not.toHaveBeenCalled();
-		expect(mocks.cloudSessions).not.toHaveBeenCalled();
-	});
-
-	it("resolves a Cloud chat link without querying local or remote workspaces", () => {
+	it("resolves a Cloud chat link without querying local workspaces", () => {
 			mocks.workspace.mockReturnValue({ isSuccess: false, data: undefined });
 			mocks.cloudProjects.mockReturnValue({ isSuccess: true, data: [{ id: "project" }] });
 			mocks.cloudSessions.mockReturnValue({ isSuccess: true, data: [{ id: "session", projectId: "project", isTerminated: false }] });
-			const { result } = renderHook(() => useSessionLinkNavigation(undefined, "cloud"), { wrapper });
+			const { result } = renderHook(() => useSessionLinkNavigation("cloud"), { wrapper });
 			act(() => expect(result.current("ao://sessions/project/session")).toBe(true));
 			expect(mocks.navigate).toHaveBeenCalledWith("project", "session");
 			expect(useUiStore.getState().globalToasts).toEqual([]);
@@ -85,7 +72,7 @@ describe("useSessionLinkNavigation", () => {
 		expect(mocks.navigate).toHaveBeenCalledWith("project", "terminated");
 		await act(async () => {});
 		expect(mocks.restore).toHaveBeenCalledTimes(1);
-		expect(mocks.restore).toHaveBeenCalledWith("terminated", undefined);
+		expect(mocks.restore).toHaveBeenCalledWith("terminated");
 		expect(queryClient.isMutating({ mutationKey: ["resume-agent", "local", "terminated"] })).toBe(1);
 		await act(async () => finish({ status: "success" }));
 		expect(queryClient.isMutating()).toBe(0);

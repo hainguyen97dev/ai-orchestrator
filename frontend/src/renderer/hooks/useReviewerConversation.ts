@@ -1,12 +1,11 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { components } from "../../api/schema";
-import { apiErrorMessage } from "../lib/api-client";
-import { clientForSessionHost } from "../lib/local-daemon-client";
+import { apiErrorMessage, apiClient } from "../lib/api-client";
 import { mergeConversationPages, toSnapshot, type ConversationSendInput } from "./useConversation";
 
 import { sessionReviewsQueryKey } from "../lib/session-reviews";
-import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { workspaceQueryKey } from "./useWorkspaceQuery";
 
 import type { ChatModel, TurnSettings } from "../types/conversation";
 
@@ -14,17 +13,17 @@ type WireSnapshot = components["schemas"]["ConversationSnapshotResponse"];
 const PAGE_SIZE = 200;
 export const reviewerConversationQueryRoot = ["reviewer-conversation"] as const;
 
-export function reviewerConversationQueryKey(reviewId: string, hostId?: string) {
-	return hostId ? [...reviewerConversationQueryRoot, hostId, reviewId] as const : [...reviewerConversationQueryRoot, reviewId] as const;
+export function reviewerConversationQueryKey(reviewId: string) {
+	return [...reviewerConversationQueryRoot, reviewId] as const;
 }
 
-export function useReviewerConversation(reviewId: string | undefined, hostId?: string) {
+export function useReviewerConversation(reviewId: string | undefined) {
 	const query = useInfiniteQuery({
-		queryKey: reviewerConversationQueryKey(reviewId ?? "", hostId),
+		queryKey: reviewerConversationQueryKey(reviewId ?? ""),
 		enabled: Boolean(reviewId),
 		initialPageParam: undefined as number | undefined,
 		queryFn: async ({ pageParam }) => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/reviews/{reviewId}/conversation", {
+			const { data, error } = await apiClient.GET("/api/v1/reviews/{reviewId}/conversation", {
 				params: {
 					path: { reviewId: reviewId as string },
 					query: { beforeSequence: pageParam, limit: PAGE_SIZE },
@@ -47,14 +46,14 @@ export function useReviewerConversation(reviewId: string | undefined, hostId?: s
 	};
 }
 
-export function useReviewerConversationModels(reviewId: string, enabled: boolean, hostId?: string) {
+export function useReviewerConversationModels(reviewId: string, enabled: boolean) {
 	const query = useQuery({
-		queryKey: [...reviewerConversationQueryKey(reviewId, hostId), "models"],
+		queryKey: [...reviewerConversationQueryKey(reviewId), "models"],
 		enabled,
 		staleTime: 5 * 60 * 1000,
 		retry: false,
 		queryFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).GET("/api/v1/reviews/{reviewId}/conversation/models", { params: { path: { reviewId } } });
+			const { data, error } = await apiClient.GET("/api/v1/reviews/{reviewId}/conversation/models", { params: { path: { reviewId } } });
 			if (error) throw error;
 			return (data?.models ?? []) as ChatModel[];
 		},
@@ -62,44 +61,44 @@ export function useReviewerConversationModels(reviewId: string, enabled: boolean
 	return { models: query.data ?? [], error: query.error ? apiErrorMessage(query.error) : undefined };
 }
 
-export function useReviewerConversationCommands(reviewId: string | undefined, hostId?: string) {
+export function useReviewerConversationCommands(reviewId: string | undefined) {
 	const queryClient = useQueryClient();
 	const invalidate = useCallback(async () => {
 		if (reviewId)
 			await queryClient.invalidateQueries({
-				queryKey: reviewerConversationQueryKey(reviewId, hostId),
+				queryKey: reviewerConversationQueryKey(reviewId),
 			});
-	}, [hostId, queryClient, reviewId]);
+	}, [queryClient, reviewId]);
 	const resume = useMutation({
-		mutationFn: async ({ workerSessionId, targetHostId }: { workerSessionId: string; targetReviewId: string; targetHostId?: string }) => {
-			const { error } = await clientForSessionHost(targetHostId).POST("/api/v1/sessions/{sessionId}/reviews/restore", {
+		mutationFn: async ({ workerSessionId }: { workerSessionId: string; targetReviewId: string }) => {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/reviews/restore", {
 				params: { path: { sessionId: workerSessionId } },
 			});
 			if (error) throw error;
 		},
-		onSettled: async (_data, _error, { workerSessionId, targetReviewId, targetHostId }) => {
+		onSettled: async (_data, _error, { workerSessionId, targetReviewId }) => {
 			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: reviewerConversationQueryKey(targetReviewId, targetHostId) }),
-				queryClient.invalidateQueries({ queryKey: sessionReviewsQueryKey(workerSessionId, targetHostId) }),
-				queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(targetHostId) }),
+				queryClient.invalidateQueries({ queryKey: reviewerConversationQueryKey(targetReviewId) }),
+				queryClient.invalidateQueries({ queryKey: sessionReviewsQueryKey(workerSessionId) }),
+				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 			]);
 		},
 	});
 	const chooseSettings = useMutation({
-		mutationFn: async ({ settings, targetReviewId, targetHostId }: { settings: TurnSettings; targetReviewId: string; targetHostId?: string }) => {
-			const { data, error } = await clientForSessionHost(targetHostId).PATCH("/api/v1/reviews/{reviewId}/conversation/settings", {
+		mutationFn: async ({ settings, targetReviewId }: { settings: TurnSettings; targetReviewId: string }) => {
+			const { data, error } = await apiClient.PATCH("/api/v1/reviews/{reviewId}/conversation/settings", {
 				params: { path: { reviewId: targetReviewId } }, body: settings,
 			});
 			if (error) throw error;
 			return data;
 		},
-		onSuccess: async (_data, { targetReviewId, targetHostId }) => {
-			await queryClient.invalidateQueries({ queryKey: reviewerConversationQueryKey(targetReviewId, targetHostId) });
+		onSuccess: async (_data, { targetReviewId }) => {
+			await queryClient.invalidateQueries({ queryKey: reviewerConversationQueryKey(targetReviewId) });
 		},
 	});
 	const send = useMutation({
 		mutationFn: async (input: ConversationSendInput) => {
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/reviews/{reviewId}/conversation/messages", {
+			const { data, error } = await apiClient.POST("/api/v1/reviews/{reviewId}/conversation/messages", {
 				params: { path: { reviewId: reviewId as string } },
 				headers: input.attachments?.length ? { "X-AO-Attachment-Upload": "1" } : undefined,
 				body: { ...input, clientMessageId: input.clientMessageId ?? crypto.randomUUID() },
@@ -111,7 +110,7 @@ export function useReviewerConversationCommands(reviewId: string | undefined, ho
 	});
 	const resolve = useMutation({
 		mutationFn: async ({ requestId, decisionId }: { requestId: string; decisionId: string }) => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/reviews/{reviewId}/conversation/approvals/{requestId}/resolve", {
+			const { error } = await apiClient.POST("/api/v1/reviews/{reviewId}/conversation/approvals/{requestId}/resolve", {
 				params: { path: { reviewId: reviewId as string, requestId } },
 				body: { decisionId },
 			});
@@ -129,7 +128,7 @@ export function useReviewerConversationCommands(reviewId: string | undefined, ho
 			action: "accept" | "decline" | "cancel";
 			content?: Record<string, unknown>;
 		}) => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/reviews/{reviewId}/conversation/inputs/{requestId}/resolve", {
+			const { error } = await apiClient.POST("/api/v1/reviews/{reviewId}/conversation/inputs/{requestId}/resolve", {
 				params: { path: { reviewId: reviewId as string, requestId } },
 				body: { action, content },
 			});
@@ -139,7 +138,7 @@ export function useReviewerConversationCommands(reviewId: string | undefined, ho
 	});
 	const interrupt = useMutation({
 		mutationFn: async () => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/reviews/{reviewId}/conversation/interrupt", {
+			const { error } = await apiClient.POST("/api/v1/reviews/{reviewId}/conversation/interrupt", {
 				params: { path: { reviewId: reviewId as string } },
 			});
 			if (error) throw error;
@@ -149,12 +148,12 @@ export function useReviewerConversationCommands(reviewId: string | undefined, ho
 	const error = [send.error, resolve.error, resolveInput.error, interrupt.error, chooseSettings.error].find(Boolean);
 	return {
 		resumeAgent: (workerSessionId: string) => {
-			if (reviewId) resume.mutate({ workerSessionId, targetReviewId: reviewId, targetHostId: hostId });
+			if (reviewId) resume.mutate({ workerSessionId, targetReviewId: reviewId });
 		},
-		resumingAgent: resume.isPending && resume.variables?.targetReviewId === reviewId && resume.variables?.targetHostId === hostId,
-		resumeError: resume.variables?.targetReviewId === reviewId && resume.variables?.targetHostId === hostId && resume.error ? apiErrorMessage(resume.error) : undefined,
+		resumingAgent: resume.isPending && resume.variables?.targetReviewId === reviewId,
+		resumeError: resume.variables?.targetReviewId === reviewId && resume.error ? apiErrorMessage(resume.error) : undefined,
 		chooseSettings: (settings: TurnSettings) => {
-			if (reviewId) chooseSettings.mutate({ settings, targetReviewId: reviewId, targetHostId: hostId });
+			if (reviewId) chooseSettings.mutate({ settings, targetReviewId: reviewId });
 		},
 		send: (input: ConversationSendInput) => send.mutateAsync(input),
 		resolve: (requestId: string, decisionId: string) => resolve.mutate({ requestId, decisionId }),

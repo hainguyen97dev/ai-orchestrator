@@ -46,7 +46,7 @@ describe("useChatModelChoices", () => {
 	it("shows the saved catalog until the live list answers, then the live list", async () => {
 		const { result, rerender } = renderHook(
 			({ models, loaded }: { models: ChatModel[]; loaded: boolean }) =>
-				useChatModelChoices("codex", models, undefined, undefined, undefined, loaded),
+				useChatModelChoices("codex", models, undefined, undefined, loaded),
 			{ wrapper, initialProps: { models: [] as ChatModel[], loaded: false } },
 		);
 		await waitFor(() => expect(result.current.models.map((model) => model.id)).toEqual(["saved-model"]));
@@ -56,7 +56,7 @@ describe("useChatModelChoices", () => {
 	});
 
 	it("keeps an answered empty live list empty, so an agent without model choice hides its picker", async () => {
-		const { result } = renderHook(() => useChatModelChoices("codex", [], undefined, undefined, undefined, true), { wrapper });
+		const { result } = renderHook(() => useChatModelChoices("codex", [], undefined, undefined, true), { wrapper });
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(result.current.models).toEqual([]);
 	});
@@ -66,7 +66,7 @@ describe("useChatModelChoices", () => {
 			id: "model", name: "Model", category: "model", type: "select", currentValue: "acp-model",
 			choices: [{ value: "acp-model", name: "ACP Model" }],
 		}];
-		const { result } = renderHook(() => useChatModelChoices("opencode", [], options, undefined, undefined, false), { wrapper });
+		const { result } = renderHook(() => useChatModelChoices("opencode", [], options, undefined, false), { wrapper });
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(result.current.models).toEqual([]);
 	});
@@ -94,7 +94,7 @@ describe("useChatModelChoices", () => {
 			"claude-sonnet-5-5": undefined,
 		});
 
-		const cloud = renderHook(() => useChatModelChoices("claude-code", [], options, undefined, undefined, true, false), { wrapper });
+		const cloud = renderHook(() => useChatModelChoices("claude-code", [], options, undefined, true, false), { wrapper });
 		await waitFor(() => expect(cloud.result.current.models.map((model) => model.id)).toContain("claude-opus-5-5"));
 		expect(cloud.result.current.models.every((model) => !model.unavailableReason)).toBe(true);
 		expect(Object.values(reasons(cloud.result.current.configOptions)).every((reason) => !reason)).toBe(true);
@@ -113,7 +113,7 @@ describe("useChatModelChoices", () => {
 	const choiceIDs = (configOptions: ChatConfigOption[] | undefined) => configOptions?.[0]?.choices.map((choice) => choice.value);
 
 	it("offers a cloud chat's own Claude list, not this computer's catalog, once it has one", async () => {
-		const { result } = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "sonnet", undefined, true, false), { wrapper });
+		const { result } = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "sonnet", true, false), { wrapper });
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(result.current.models.map((model) => model.id)).toEqual(["sonnet", "claude-opus-5-5", "haiku"]);
 		expect(choiceIDs(result.current.configOptions)).toEqual(["sonnet", "claude-opus-5-5", "haiku"]);
@@ -122,13 +122,13 @@ describe("useChatModelChoices", () => {
 	it("filters a cloud chat's Claude choices by their own ids, as New Task does", async () => {
 		// This computer's Sonnet 5.5 is switched off; Cloud's "sonnet" alias is another model.
 		settings.disabled = ["claude-sonnet-5-5"];
-		const kept = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "haiku", undefined, true, false), { wrapper });
+		const kept = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "haiku", true, false), { wrapper });
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(choiceIDs(kept.result.current.configOptions)).toEqual(["sonnet", "claude-opus-5-5", "haiku"]);
 		expect(kept.result.current.models.map((model) => model.id)).toContain("sonnet");
 		// An id both lists share is the same model, and is left out of both.
 		settings.disabled = ["claude-opus-5-5"];
-		const hidden = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "haiku", undefined, true, false), { wrapper });
+		const hidden = renderHook(() => useChatModelChoices("claude-code", cloudList, cloudOptions, "haiku", true, false), { wrapper });
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(choiceIDs(hidden.result.current.configOptions)).toEqual(["sonnet", "haiku"]);
 		expect(hidden.result.current.models.map((model) => model.id)).toEqual(["sonnet", "haiku"]);

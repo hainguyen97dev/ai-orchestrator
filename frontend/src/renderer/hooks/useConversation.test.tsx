@@ -1304,7 +1304,7 @@ describe("conversation branching commands", () => {
 			defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 		});
 		return renderHook(
-			({ turnActive }) => useConversationCommands("ao-1", undefined, false, turnActive),
+			({ turnActive }) => useConversationCommands("ao-1", false, turnActive),
 			{
 				wrapper: ({ children }: { children: ReactNode }) => (
 					<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -1610,7 +1610,7 @@ describe("controller recovery", () => {
 	it("restores a terminated session, which the daemon refuses to resume", async () => {
 		postMock.mockResolvedValue({ data: {}, error: undefined, response: { status: 200 } });
 
-		const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), { wrapper });
+		const { result } = renderHook(() => useConversationCommands("ao-1", true), { wrapper });
 		await act(async () => {
 			await result.current.resumeAgent();
 		});
@@ -1628,7 +1628,7 @@ describe("controller recovery", () => {
 			if (filters?.queryKey?.[0] === "conversation") await refetched.promise;
 		});
 
-		const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), { wrapper });
+		const { result } = renderHook(() => useConversationCommands("ao-1", true), { wrapper });
 		let settled = false;
 		let restoring: Promise<unknown> = Promise.resolve();
 		act(() => {
@@ -1657,7 +1657,7 @@ describe("controller recovery", () => {
 		);
 		postMock.mockResolvedValue({ data: undefined, error: { message: "Workspace restore failed" }, response: { status: 500 } });
 
-		const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), { wrapper });
+		const { result } = renderHook(() => useConversationCommands("ao-1", true), { wrapper });
 		await act(async () => {
 			await expect(result.current.resumeAgent()).rejects.toThrow();
 		});
@@ -1688,7 +1688,7 @@ describe("controller recovery", () => {
 				? restored.promise
 				: Promise.resolve({ data: { turnId: "turn-1", state: "running" }, error: undefined }));
 			const queryClient = archivedClient();
-			const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), {
+			const { result } = renderHook(() => useConversationCommands("ao-1", true), {
 				wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
 			});
 
@@ -1717,7 +1717,7 @@ describe("controller recovery", () => {
 			apiErrorMessageMock.mockImplementation((error: { message?: string }, fallback: string) => error?.message ?? fallback);
 			postMock.mockResolvedValue({ data: undefined, error: { code: "WORKSPACE_RESTORE_FAILED", message: "Workspace restore failed" }, response: { status: 500 } });
 			const queryClient = archivedClient();
-			const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), {
+			const { result } = renderHook(() => useConversationCommands("ao-1", true), {
 				wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
 			});
 
@@ -1741,7 +1741,7 @@ describe("controller recovery", () => {
 			postMock.mockImplementation((path: string) => Promise.resolve(path === RESTORE
 				? { data: undefined, error: { code: "SESSION_NOT_RESTORABLE", message: "Session is not restorable" }, response: { status: 409 } }
 				: { data: { turnId: "turn-1", state: "running" }, error: undefined }));
-			const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), { wrapper });
+			const { result } = renderHook(() => useConversationCommands("ao-1", true), { wrapper });
 
 			await act(async () => {
 				await result.current.send({ text: "already back", clientMessageId: "m1" });
@@ -1765,7 +1765,7 @@ describe("controller recovery", () => {
 				// The first send's answer is lost; the daemon answers the retry as a duplicate.
 				return sends === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ data: { duplicate: true }, error: undefined });
 			});
-			const { result } = renderHook(() => useConversationCommands("ao-1", undefined, true), { wrapper });
+			const { result } = renderHook(() => useConversationCommands("ao-1", true), { wrapper });
 
 			await act(async () => {
 				await expect(result.current.send({ text: "once", clientMessageId: "m1" })).rejects.toBeInstanceOf(TypeError);
@@ -1967,7 +1967,7 @@ describe("useConversationSkills polling", () => {
 		});
 		const remembered = [{ name: "old-skill", displayName: "old-skill", source: "agent" }];
 
-		const { result } = renderHook(() => useConversationSkills("ao-skills-remembered", true, undefined, remembered), {
+		const { result } = renderHook(() => useConversationSkills("ao-skills-remembered", true, remembered), {
 			wrapper: skillsWrapper(queryClient),
 		});
 
@@ -1992,7 +1992,7 @@ describe("useConversationSkills polling", () => {
 		});
 		const remembered = [{ name: "old-skill", displayName: "old-skill", source: "agent" }];
 
-		const { result } = renderHook(() => useConversationSkills("ao-skills-early-empty", true, undefined, remembered), {
+		const { result } = renderHook(() => useConversationSkills("ao-skills-early-empty", true, remembered), {
 			wrapper: skillsWrapper(queryClient),
 		});
 
@@ -2006,7 +2006,7 @@ describe("useConversationSkills polling", () => {
 		});
 		const remembered = [{ name: "old-skill", displayName: "old-skill", source: "agent" }];
 
-		const { result } = renderHook(() => useConversationSkills("ao-skills-asleep", false, undefined, remembered), {
+		const { result } = renderHook(() => useConversationSkills("ao-skills-asleep", false, remembered), {
 			wrapper: skillsWrapper(queryClient),
 		});
 
@@ -2380,7 +2380,7 @@ describe("opening a local chat it has cached", () => {
 describe("Stop", () => {
 	type StopProps = { turnId?: string };
 	const renderStop = (initialProps: StopProps = { turnId: "turn-1" }) => renderHook(
-		({ turnId }: StopProps) => useConversationCommands("ao-1", undefined, false, Boolean(turnId), turnId),
+		({ turnId }: StopProps) => useConversationCommands("ao-1", false, Boolean(turnId), turnId),
 		{ initialProps, wrapper },
 	);
 

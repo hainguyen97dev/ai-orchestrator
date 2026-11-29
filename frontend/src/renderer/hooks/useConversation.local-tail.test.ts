@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationItem, ConversationSnapshot, ConversationTurn } from "../types/conversation";
 
 const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
-vi.mock("../lib/local-daemon-client", () => ({ baseUrlForHost: () => undefined, clientForSessionHost: () => ({ GET: getMock }) }));
+vi.mock("../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../lib/api-client")>()),
+	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: getMock }))()[key as never] }),
+}));
 
 import { conversationQueryKey, refreshLocalConversationTail } from "./useConversation";
 

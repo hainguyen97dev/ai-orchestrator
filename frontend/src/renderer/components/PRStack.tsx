@@ -1,3 +1,4 @@
+import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CornerDownRight, GitMerge, Plus } from "lucide-react";
@@ -5,7 +6,6 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { prStackQueryKey } from "../hooks/usePRStack";
 import type { SessionPRSummary } from "../hooks/useSessionScmSummary";
-import { clientForSessionHost } from "../lib/local-daemon-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { useNavigateToSession } from "../lib/navigate-to-session";
 import { canStackOn, stackLayerToRebase, stackRebaseMessage, type PRStack, type PRStackInfo, type PRStackLayer } from "../lib/pr-stack";
@@ -56,7 +56,7 @@ function LayerName({ layer }: { layer: PRStackLayer }) {
  * One layer of the stack. This PR is plain text, a layer with an AO session opens
  * as a tab in that session, and the rest open on GitHub.
  */
-function LayerRow({ current, hostId, layer, session }: { current: boolean; hostId?: string; layer: PRStackLayer; session: WorkspaceSession }) {
+function LayerRow({ current, layer, session }: { current: boolean; layer: PRStackLayer; session: WorkspaceSession }) {
 	const { t } = useTranslation();
 	const navigateToSession = useNavigateToSession();
 	const state = prStateIcon[layer.state];
@@ -64,8 +64,8 @@ function LayerRow({ current, hostId, layer, session }: { current: boolean; hostI
 	const open = () => {
 		const owner = layer.sessionId;
 		if (!owner) return;
-		openPRTab(sessionUiKey(owner, hostId), layer.url);
-		if (owner !== session.id) navigateToSession(session.workspaceId, owner, hostId);
+		openPRTab(sessionUiKey(owner), layer.url);
+		if (owner !== session.id) navigateToSession(session.workspaceId, owner);
 	};
 	return (
 		<li aria-current={current ? "true" : undefined} className={rowClass} title={title}>
@@ -101,7 +101,7 @@ function rebaseRequestKey(layer: PRStackLayer, below: PRStackLayer): string {
  * the session's own "Update from base" does; a layer AO doesn't track, or a
  * whole stack at once, rebases from GitHub's merge box instead.
  */
-function StackRebaseRow({ hostId, stack }: { hostId?: string; stack: PRStack }) {
+function StackRebaseRow({ stack }: { stack: PRStack }) {
 	const { t } = useTranslation();
 	const next = stackLayerToRebase(stack);
 	// Asked once per layer, head, and parent head: the rebase push moves the
@@ -109,7 +109,7 @@ function StackRebaseRow({ hostId, stack }: { hostId?: string; stack: PRStack }) 
 	const [asked, setAsked] = useState<string>();
 	const ask = useMutation({
 		mutationFn: async ({ layer, below }: { layer: PRStackLayer; below: PRStackLayer }) => {
-			const { error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/send", {
+			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 				params: { path: { sessionId: layer.sessionId ?? "" } },
 				body: { message: stackRebaseMessage(layer, below) },
 			});
@@ -144,8 +144,7 @@ function StackRebaseRow({ hostId, stack }: { hostId?: string; stack: PRStack }) 
 }
 
 /** Describes the task to stack on this PR. Its worker starts from this PR's branch. */
-function StackTaskDialog({ hostId, onOpenChange, open, pr, session }: {
-	hostId?: string;
+function StackTaskDialog({ onOpenChange, open, pr, session }: {
 	onOpenChange: (open: boolean) => void;
 	open: boolean;
 	pr: SessionPRSummary;
@@ -159,7 +158,7 @@ function StackTaskDialog({ hostId, onOpenChange, open, pr, session }: {
 	const requestId = useRef(crypto.randomUUID());
 	const start = useMutation({
 		mutationFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/orchestrators/delegate", {
+			const { data, error } = await apiClient.POST("/api/v1/orchestrators/delegate", {
 				body: {
 					agent: session.provider === "fake" ? undefined : session.provider,
 					baseBranch: pr.sourceBranch,
@@ -175,7 +174,7 @@ function StackTaskDialog({ hostId, onOpenChange, open, pr, session }: {
 			setBrief("");
 			requestId.current = crypto.randomUUID();
 			onOpenChange(false);
-			navigateToSession(session.workspaceId, workerId, hostId);
+			navigateToSession(session.workspaceId, workerId);
 		},
 	});
 	const ready = brief.trim().length > 0;
@@ -213,8 +212,7 @@ function StackTaskDialog({ hostId, onOpenChange, open, pr, session }: {
  * marked. A PR based on another open PR but not stacked on it can join; the top
  * of a stack, or a PR with none, can take a new task.
  */
-export function PRStackSection({ hostId, pr, section, session }: {
-	hostId?: string;
+export function PRStackSection({ pr, section, session }: {
 	pr: SessionPRSummary;
 	section: PRStackSectionData;
 	session: WorkspaceSession;
@@ -226,21 +224,21 @@ export function PRStackSection({ hostId, pr, section, session }: {
 	const stack = info.stack;
 	const add = useMutation({
 		mutationFn: async () => {
-			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/prs/{id}/stack", {
+			const { data, error } = await apiClient.POST("/api/v1/prs/{id}/stack", {
 				params: { path: { id: String(pr.number) } },
 				body: { prUrl: pr.url },
 			});
 			if (error) throw apiErrorException(error, t("pr.stack.addFailed"));
 			return data;
 		},
-		onSuccess: (data) => queryClient.setQueryData(prStackQueryKey(pr.url, hostId), data),
+		onSuccess: (data) => queryClient.setQueryData(prStackQueryKey(pr.url), data),
 	});
 	return (
 		<div className="flex min-w-0 flex-1 flex-col gap-1 @3xl:w-full">
 			{stack ? (
 				<ol aria-label={section.label} className="m-0 flex min-w-0 list-none flex-col p-0">
 					{[...stack.layers].reverse().map((layer) => (
-						<LayerRow current={layer.number === pr.number} hostId={hostId} key={layer.number} layer={layer} session={session} />
+						<LayerRow current={layer.number === pr.number} key={layer.number} layer={layer} session={session} />
 					))}
 					<li className={cn(rowClass, "text-passive")}>
 						<CornerDownRight aria-hidden="true" className={markClass} />
@@ -248,7 +246,7 @@ export function PRStackSection({ hostId, pr, section, session }: {
 					</li>
 				</ol>
 			) : null}
-			{stack ? <StackRebaseRow hostId={hostId} key={stack.number} stack={stack} /> : null}
+			{stack ? <StackRebaseRow key={stack.number} stack={stack} /> : null}
 			{info.parent ? (
 				<div className={cn(rowClass, "justify-between")}>
 					<ProductExternalLink className="min-w-0 truncate text-muted-foreground underline-offset-2 hover:underline" href={info.parent.url}>
@@ -266,7 +264,7 @@ export function PRStackSection({ hostId, pr, section, session }: {
 						<Plus aria-hidden="true" className={markClass} />
 						{t("pr.stack.newTask")}
 					</button>
-					<StackTaskDialog hostId={hostId} onOpenChange={setComposing} open={composing} pr={pr} session={session} />
+					<StackTaskDialog onOpenChange={setComposing} open={composing} pr={pr} session={session} />
 				</>
 			) : null}
 		</div>

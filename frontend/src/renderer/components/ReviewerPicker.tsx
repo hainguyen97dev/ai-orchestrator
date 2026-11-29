@@ -7,7 +7,7 @@ import { useAgentManagementMenu } from "../hooks/useAgentManagementMenu";
 import { useOfferedModels } from "../hooks/useOfferedModels";
 import { agentModelDisplayLabel, isConcreteModelID, modelChoiceLabel } from "../lib/agent-model-choices";
 import { agentLabel } from "../lib/agent-options";
-import { buildRankedAgentOptions, isLaunchableAgent, isReadyAgent, unknownAgentReadiness, type AgentInfo } from "../lib/agent-select-options";
+import { buildRankedAgentOptions, isReadyAgent, unknownAgentReadiness, type AgentInfo } from "../lib/agent-select-options";
 import { KNOWN_REVIEWER_HARNESS_IDS } from "../lib/reviewer-harnesses";
 import { cn } from "../lib/utils";
 import { CHAT_PICKER_DIVIDER, CHAT_PICKER_SUB_CLASS, CHAT_PICKER_TRIGGER_CLASS } from "./chat/AgentSwitchPicker";
@@ -43,7 +43,6 @@ export function ReviewerPicker({
 	effort,
 	inherited = {},
 	projectId,
-	hostId,
 	disabled = false,
 	ariaLabel,
 	onAgentChange,
@@ -61,7 +60,6 @@ export function ReviewerPicker({
 	/** What an empty session field inherits from the project's reviewer for this agent. */
 	inherited?: ReviewerModelConfig;
 	projectId: string;
-	hostId?: string;
 	disabled?: boolean;
 	ariaLabel: string;
 	/** Saves a new reviewer agent, with its model and effort reset. */
@@ -81,14 +79,14 @@ export function ReviewerPicker({
 		priorityRank: REVIEWER_AGENT_PRIORITY_RANK,
 		fallbackAgents,
 	});
-	const selectable = hostId ? isLaunchableAgent : isReadyAgent;
+	const selectable = isReadyAgent;
 	const otherAgents = ranked.filter((agent) => agent.id !== defaultHarness && (agents === undefined || selectable(agent)));
 	const needsSetup = agents !== undefined && !ranked.some((agent) => agent.id === harness && selectable(agent));
-	const management = useAgentManagementMenu(needsSetup ? harness : undefined, hostId);
+	const management = useAgentManagementMenu(needsSetup ? harness : undefined);
 
-	const catalogQuery = useQuery(agentModelsQueryOptions(harness, projectId, hostId));
+	const catalogQuery = useQuery(agentModelsQueryOptions(harness, projectId));
 	const catalog = catalogQuery.data;
-	const { models: offered } = useOfferedModels(harness, catalog?.models, { hostId, keep: [model, mode] });
+	const { models: offered } = useOfferedModels(harness, catalog?.models, { keep: [model, mode] });
 	const isMode = catalog?.selectionMode === "mode";
 	const rows = offered
 		.filter((item) => isConcreteModelID(item.id))

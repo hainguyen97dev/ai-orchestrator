@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useCloudOffering } from "../hooks/useCloudOffering";
 import { useCreateArtifactSession } from "../hooks/useCreateArtifactSession";
 import { deleteSessionArtifactFile } from "../hooks/useSessionWorkspaceFiles";
-import { cloudSessionsQueryKey, useRemoteWorkspaces, useWorkspaceQuery, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
+import { cloudSessionsQueryKey, useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey, useKeptArtifacts } from "../hooks/useKeptArtifacts";
 import { useStartSessionFromArtifact } from "../hooks/useStartSessionFromArtifact";
 import { useSharedArtifacts } from "../hooks/useSharedArtifacts";
@@ -30,10 +30,8 @@ import {
 	canChangeSessionArtifacts,
 	filterArtifactGroups,
 	groupArtifactsByProject,
-	hostArtifactLocation,
 	sharedArtifactGroup,
 	sharedArtifactRow,
-	withHostShareLinks,
 	withKeptArtifacts,
 	withShareAccess,
 	type ArtifactGroup,
@@ -44,15 +42,13 @@ import {
 	type ArtifactType,
 } from "../lib/artifacts";
 import { formatTimeCompact } from "../lib/format-time";
-import { LOCAL_HOST } from "../lib/session-keys";
-import { useShellMaybe } from "../lib/shell-context";
 import { useNavigateToSession } from "../lib/navigate-to-session";
 import { cn } from "../lib/utils";
 import { useArtifactsViewStore, type ArtifactSort, type ArtifactViewMode } from "../stores/artifacts-view-store";
 import { useUiStore } from "../stores/ui-store";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
 import { DeferredArtifactActionsMenu } from "./ArtifactActionsMenu";
-import { useArtifactShareFile, useHostShareLinks, useReconciledShareLinks, useShareAccess } from "./ShareArtifactPopover";
+import { useArtifactShareFile, useReconciledShareLinks, useShareAccess } from "./ShareArtifactPopover";
 import { combinePublishedChecks, deleteTargets, prepareUnpublish, publishedCheck, warnLinksStillLive } from "../lib/unpublish-artifacts";
 import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
 import { ArtifactGalleryCard, type ArtifactCardSelection } from "./ArtifactGalleryCard";
@@ -115,17 +111,10 @@ export function ArtifactsView() {
 	const cloudArtifacts = useCloudOffering().artifacts;
 	const workspaceQuery = useWorkspaceQuery({ includeCloud: cloudArtifacts });
 	const workspaces = workspaceQuery.data;
-	// Every saved remote host, so an offline host's last list still shows.
-	const remoteHosts = useShellMaybe()?.remoteHosts;
-	const remoteHostIds = useMemo(() => remoteHosts?.map((host) => host.hostId), [remoteHosts]);
-	const remote = useRemoteWorkspaces({ cachedHostIds: remoteHostIds });
-	const remoteWorkspaces = remote.data;
-	const hostLabels = useMemo(() => new Map((remoteHosts ?? []).map((host) => [host.hostId, host.label])), [remoteHosts]);
 	const orchestratorTitle = t("shell.orchestrator");
 	// Published marks and the Sharing filter read each file's shareUrl; bring
 	// the publish records behind it up to date first.
 	const shareAccess = useReconciledShareLinks();
-	const hostShareLinks = useHostShareLinks();
 	// Artifacts kept after their session was deleted or their project removed.
 	const kept = useKeptArtifacts().data;
 	const noProjectName = t("artifacts.noProject");
@@ -134,10 +123,10 @@ export function ArtifactsView() {
 	const sharedWithMe = sharedQuery.data;
 	const sharedGroupName = t("artifacts.owner.shared");
 	const groups = useMemo(() => {
-		const own = withShareAccess(withHostShareLinks(withKeptArtifacts(groupArtifactsByProject([...(workspaces ?? []), ...remoteWorkspaces], orchestratorTitle), kept, workspaces ?? [], noProjectName), hostShareLinks), shareAccess);
+		const own = withShareAccess(withKeptArtifacts(groupArtifactsByProject(workspaces ?? [], orchestratorTitle), kept, workspaces ?? [], noProjectName), shareAccess);
 		const shared = sharedArtifactGroup(sharedWithMe, sharedGroupName);
 		return shared ? [...own, shared] : own;
-	}, [workspaces, remoteWorkspaces, orchestratorTitle, kept, noProjectName, hostShareLinks, shareAccess, sharedWithMe, sharedGroupName]);
+	}, [workspaces, orchestratorTitle, kept, noProjectName, shareAccess, sharedWithMe, sharedGroupName]);
 	const [query, setQuery] = useState("");
 	// Each filter keeps several values at once; an empty list shows every artifact.
 	const [projectIds, setProjectIds] = useState<readonly string[]>([]);
@@ -188,10 +177,8 @@ export function ArtifactsView() {
 				const place = artifactLocation(row, group);
 				return {
 					row,
-					projectName: withHostLabel(group.isScratchpad ? t("standalone.workspaceName") : group.name, group.hostId && hostLabels.get(group.hostId)),
-					placeName: place === "cloud" ? t("artifacts.locationCloud")
-						: place === "local" ? t("artifacts.locationLocal")
-						: (row.hostId && hostLabels.get(row.hostId)) || t("artifacts.locationRemote"),
+					projectName: group.isScratchpad ? t("standalone.workspaceName") : group.name,
+					placeName: place === "cloud" ? t("artifacts.locationCloud") : t("artifacts.locationLocal"),
 					owner: artifactOwner(row, cloudUserId),
 					pinned: pinned.has(artifactKey(row)),
 				};
@@ -200,7 +187,7 @@ export function ArtifactsView() {
 				|| (sort === "name"
 					? left.row.name.localeCompare(right.row.name)
 					: (Date.parse(right.row.updatedAt) || 0) - (Date.parse(left.row.updatedAt) || 0)));
-	}, [visibleGroups, pinnedArtifactIds, hostLabels, cloudUserId, sort, t]);
+	}, [visibleGroups, pinnedArtifactIds, cloudUserId, sort, t]);
 	// Only the cards on screen and near it are built; a long list would otherwise build every card at once.
 	const grid = useVirtualGridRows(cards.length, scrollElement);
 	// Only the first few pages and PDFs render live; the rest show their thumbnail.
@@ -208,8 +195,7 @@ export function ArtifactsView() {
 		const live = new Set<string>();
 		for (const { row } of cards) {
 			if (live.size >= MAX_LIVE_PREVIEWS) break;
-			const remote = row.hostId && row.hostId !== LOCAL_HOST;
-			const page = row.kind === "html" && (row.cloud || (row.rawUrl && (row.inlineUrl || remote)));
+			const page = row.kind === "html" && (row.cloud || (row.rawUrl && row.inlineUrl));
 			const pdf = /\.pdf$/i.test(row.path) && (row.cloud || row.rawUrl);
 			if (page || pdf) live.add(artifactKey(row));
 		}
@@ -228,16 +214,10 @@ export function ArtifactsView() {
 	const locationOptions: { value: ArtifactLocation | undefined; label: string }[] = [
 		{ value: undefined, label: t("artifacts.locationAll") },
 		{ value: "local", label: t("artifacts.locationLocal") },
-		// One per saved remote host, under the name the host is listed by.
-		...(remoteHosts ?? []).map((host) => ({ value: hostArtifactLocation(host.hostId), label: host.label })),
 		// Cloud artifacts show only where the control plane keeps them, or where links are shared with this person.
 		...(cloudArtifacts || groups.some((group) => group.id === SHARED_WITH_ME_GROUP_ID) ? [{ value: "cloud" as const, label: t("artifacts.locationCloud") }] : []),
 	];
-	// Machines whose list did not load, among those shown: said so, with a retry, instead of
-	// leaving their artifacts silently missing.
-	const failedHosts = (remoteHosts ?? []).filter((host) => remote.failedHostIds.includes(host.hostId)
-		&& (location === undefined || location === hostArtifactLocation(host.hostId)));
-	const projectName = (group: ArtifactGroup) => withHostLabel(group.isScratchpad ? scratchpadName : group.name, group.hostId && hostLabels.get(group.hostId));
+	const projectName = (group: ArtifactGroup) => group.isScratchpad ? scratchpadName : group.name;
 	const selectedProjects = groups.filter((group) => projectIds.includes(group.id));
 	const filtering = projectIds.length > 0 || types.length > 0 || sharings.length > 0 || owner !== undefined || pinnedOnly;
 	// A submenu row's current value: "Any" for none, the values when few, else their count.
@@ -302,11 +282,11 @@ export function ArtifactsView() {
 	const bulkDelete = useMutation({
 		mutationFn: async (rows: readonly ArtifactRow[]) => {
 			const links = await Promise.all(rows.map(async (row) => prepareUnpublish(shareBaseUrl, await deleteTargets(shareBaseUrl, rowSession(row), [row]), {
-				deleting: [{ hostId: row.hostId, sessionId: row.sessionId, path: row.path }],
+				deleting: [{ sessionId: row.sessionId, path: row.path }],
 			})));
 			const results = await Promise.allSettled(rows.map((row) => row.cloud
 				? cloudClient.deleteSessionArtifact(row.cloud.orgId, row.sessionId, row.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
-				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId, hostId: row.hostId })));
+				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId })));
 			const linksLive = await Promise.all(links.map((link, index) => results[index]?.status === "fulfilled" ? link.unpublish() : 0));
 			warnLinksStillLive(t, linksLive.reduce((sum, count) => sum + count, 0));
 			const deleted = rows.filter((_, index) => results[index]?.status === "fulfilled").map(artifactKey);
@@ -314,11 +294,9 @@ export function ArtifactsView() {
 			const { unpinArtifact } = useArtifactsViewStore.getState();
 			for (const id of deleted) unpinArtifact(id);
 			setSelectedIds((current) => new Set([...current].filter((id) => !deleted.includes(id))));
-			const hostIds = new Set(rows.flatMap((row) => row.hostId && !row.cloud ? [row.hostId] : []));
 			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost() }),
+				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 				...(rows.some((row) => row.kept) ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
-				...[...hostIds].map((hostId) => queryClient.invalidateQueries({ queryKey: workspaceQueryKeyForHost(hostId) })),
 				...(rows.some((row) => row.cloud) ? [queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey })] : []),
 			]);
 			if (failures.length > 0) {
@@ -522,12 +500,6 @@ export function ArtifactsView() {
 						)}
 					</div>
 				</div>
-				{failedHosts.map((host) => (
-					<div key={host.hostId} role="alert" className="mt-2 flex items-center gap-2 text-xs text-destructive">
-						<span className="min-w-0 truncate">{t("artifacts.hostLoadFailed", { host: host.label })}</span>
-						<Button type="button" size="sm" variant="quiet" onClick={() => void remote.refetch()}>{t("artifacts.hostLoadRetry")}</Button>
-					</div>
-				))}
 				{/* A failed shared list is said so, with a retry; the rest still shows. */}
 				{sharedQuery.isError && (location === undefined || location === "cloud") ? (
 					<div role="alert" className="mt-2 flex items-center gap-2 text-xs text-destructive">
@@ -574,7 +546,7 @@ export function ArtifactsView() {
 								<p role="alert" className="px-3 py-8 text-center text-sm text-destructive">{workspaceQuery.error.message}</p>
 							) : !hasArtifacts ? (
 								<EmptyArtifacts workspaces={workspaces ?? []} />
-							) : visibleGroups.length === 0 && location !== undefined && failedHosts.length > 0 ? null : visibleGroups.length === 0 ? (
+							) : visibleGroups.length === 0 ? (
 								<div className="flex flex-col items-center gap-1 py-16 text-center">
 									<p className="text-control font-medium text-foreground">{t("artifacts.noMatches")}</p>
 									<Button variant="quiet" size="sm" onClick={clearFilters}>
@@ -620,11 +592,6 @@ export function ArtifactsView() {
 			</ConfirmDialog>
 		</div>
 	);
-}
-
-/** A remote host's project name with the host's, so equal names on two machines tell apart. */
-function withHostLabel(name: string, hostLabel: string | false | undefined): string {
-	return hostLabel ? `${name} · ${hostLabel}` : name;
 }
 
 /** A filter-menu row that opens its options to the side, showing the current value. */
@@ -681,8 +648,8 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 			void startSession(row);
 			return;
 		}
-		requestWorkspaceFileOpen(row.sessionId, row.path, row.hostId, "artifact");
-		navigateToSession(row.projectId, row.sessionId, row.hostId ?? LOCAL_HOST);
+		requestWorkspaceFileOpen(row.sessionId, row.path, "artifact");
+		navigateToSession(row.projectId, row.sessionId);
 	};
 
 	if (view === "list") {
@@ -750,7 +717,6 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 					{selection ? null : <div className="relative z-[2] flex shrink-0 items-center gap-1 @max-lg:[&>button]:hidden">
 						{row.bundle || row.shared ? null : <DeferredArtifactActionsMenu
 							artifact={row}
-							hostId={row.hostId}
 							session={{ id: row.sessionId, cloud: row.cloud }}
 							iconOnly
 							share={share}
@@ -776,7 +742,6 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 			actions={selection || row.bundle || row.shared ? null : (
 				<DeferredArtifactActionsMenu
 					artifact={row}
-					hostId={row.hostId}
 					session={{ id: row.sessionId, cloud: row.cloud }}
 					iconOnly
 					share={share}
@@ -853,7 +818,6 @@ function CreateArtifactMenu({
 	const projects = workspaces.filter(
 		(workspace) =>
 			workspace.id !== STANDALONE_WORKSPACE_ID &&
-			!workspace.hostId &&
 			(workspace.kind !== CLOUD_PROJECT_KIND || Boolean(workspace.cloudOrgId)),
 	);
 	const localBlocked = Boolean(localDisabledReason);
@@ -931,5 +895,5 @@ function CreateArtifactMenu({
 
 /** The session of a row, as unpublishing names it. */
 function rowSession(row: ArtifactRow) {
-	return { id: row.sessionId, cloud: row.cloud, hostId: row.hostId, workspaceId: row.projectId };
+	return { id: row.sessionId, cloud: row.cloud, workspaceId: row.projectId };
 }

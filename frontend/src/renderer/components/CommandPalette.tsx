@@ -68,7 +68,6 @@ import { useCopyToClipboard, useSessionMenuEntries } from "./SessionContextMenuI
 import type { MenuEntry } from "./menu-model";
 import { useSplitPanesEnabled } from "../lib/split-panes";
 import { isDialogOrMenuOpen } from "../lib/dom-selectors";
-import { LOCAL_HOST } from "../lib/session-keys";
 import { isMacPlatform } from "../lib/platform";
 import { revealSessionSearchMatch } from "../lib/session-search-reveal";
 import { PALETTE_SESSION_SEARCH_LIMIT, usePaletteSessionSearch, useSessionSearchIndexStatus } from "../hooks/usePaletteSessionSearch";
@@ -164,7 +163,7 @@ export const CommandPalette = memo(function CommandPalette() {
 	const cloud = useCloudCp();
 	const cloudReady = cloud.ready;
 	const restoreSessionById = useRestoreSession();
-	const params = useParams({ strict: false }) as { hostId?: string; projectId?: string; sessionId?: string };
+	const params = useParams({ strict: false }) as { projectId?: string; sessionId?: string };
 	const { cloneProject, createProject, daemonStatus, initializeProjectRepository, removeProject } = useShell();
 	const toggleThemePreference = useUiStore((s) => s.toggleThemePreference);
 	const isOpen = useUiStore((s) => s.isCommandPaletteOpen);
@@ -223,17 +222,16 @@ export const CommandPalette = memo(function CommandPalette() {
 	const currentSessionContext = useMemo(() => {
 		if (!params.sessionId) return undefined;
 		for (const workspace of workspaces) {
-			if ((workspace.hostId ?? "") !== (params.hostId ?? "")) continue;
 			const session = workspace.sessions.find((candidate) => candidate.id === params.sessionId);
 			if (session) return { workspace, session };
 		}
 		return undefined;
-	}, [params.hostId, params.sessionId, workspaces]);
+	}, [params.sessionId, workspaces]);
 	const currentSession = currentSessionContext?.session;
 	const currentProjectId = currentSession?.workspaceId ?? params.projectId;
 	// The Actions heading is the project they act on, drawn as the sidebar draws it.
 	const currentProject = currentProjectId
-		? workspaces.find((workspace) => workspace.id === currentProjectId && (workspace.hostId ?? "") === (params.hostId ?? ""))
+		? workspaces.find((workspace) => workspace.id === currentProjectId)
 		: undefined;
 	const avatarProjects = useMemo(() => (currentProject ? [currentProject] : []), [currentProject]);
 	const headingAvatars = useProjectAvatars(avatarProjects);
@@ -256,8 +254,8 @@ export const CommandPalette = memo(function CommandPalette() {
 	) : undefined;
 	const currentWorkspace = useMemo(
 		() => currentSessionContext?.workspace ?? workspaces.find((workspace) =>
-			workspace.id === currentProjectId && (workspace.hostId ?? "") === (params.hostId ?? "")),
-		[currentProjectId, currentSessionContext, params.hostId, workspaces],
+			workspace.id === currentProjectId),
+		[currentProjectId, currentSessionContext, workspaces],
 	);
 	const currentFileTarget = currentWorkspace && currentSession && sessionSupportsFileSearch(currentSession)
 		? workspaceFileSearchTarget(currentWorkspace, currentSession)
@@ -347,8 +345,8 @@ export const CommandPalette = memo(function CommandPalette() {
 		&& view.mode === "root"
 		&& (normalizedSessionQuery.length === 0
 			|| normalizedSessionQuery.length >= PALETTE_SESSION_SEARCH_MIN_CHARS);
-	const sessionSearchQuery = usePaletteSessionSearch(normalizedSessionQuery, LOCAL_HOST, sessionSearchEnabled);
-	const sessionSearchIndexStatus = useSessionSearchIndexStatus(LOCAL_HOST, isOpen && sessionSearchEnabled);
+	const sessionSearchQuery = usePaletteSessionSearch(normalizedSessionQuery, sessionSearchEnabled);
+	const sessionSearchIndexStatus = useSessionSearchIndexStatus(isOpen && sessionSearchEnabled);
 	const localSessionSearchFailed = sessionSearchQuery.isError && !sessionSearchQuery.isFetching;
 	const sessionSearchRows = useMachineSearchRows({
 		query: normalizedSessionQuery,
@@ -481,7 +479,6 @@ export const CommandPalette = memo(function CommandPalette() {
 				workspaces,
 				currentProjectId,
 				currentSessionId: params.sessionId,
-				currentHostId: params.hostId,
 				restartingProjectIds,
 				reviewStatesBySessionId: reviewStatesForCommands,
 				cloudReady,
@@ -491,7 +488,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				// A routed session is on screen even when it lives on a remote host
 				// this list does not hold; only a local one has a worktree here.
 				...(params.sessionId
-					? { session: currentSession && !currentSession.cloud && !currentSession.hostId && !params.hostId ? "local" as const : "elsewhere" as const }
+					? { session: currentSession && !currentSession.cloud ? "local" as const : "elsewhere" as const }
 					: {}),
 			}),
 			...buildSettingsCommands(t, { developerMode, diagnostics, mac: isMac, prefs }),
@@ -501,7 +498,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				? [{ id: "global-stay-awake", group: "global" as const, title: t("awake.title"), icon: <Coffee aria-hidden="true" />, keywords: ["awake", "sleep", "caffeinate", "lid closed", "keep awake"], searchOnly: true, toggled: stayAwake.on, keepOpen: true, action: { kind: "run" as const, run: () => stayToggleRef.current() } }]
 				: []),
 		],
-		[workspaces, currentProjectId, currentSession, params.hostId, params.sessionId, restartingProjectIds, reviewStatesForCommands, cloudReady, developerMode, diagnostics, splitPanes, prefs, stayAwake.on, stayAwake.supported, t, i18n.resolvedLanguage],
+		[workspaces, currentProjectId, currentSession, params.sessionId, restartingProjectIds, reviewStatesForCommands, cloudReady, developerMode, diagnostics, splitPanes, prefs, stayAwake.on, stayAwake.supported, t, i18n.resolvedLanguage],
 	);
 	const scoped = useMemo(
 		() => (view.mode === "session-actions" ? findSession(workspaces, view.sessionId) : undefined),
@@ -540,7 +537,7 @@ export const CommandPalette = memo(function CommandPalette() {
 		return [...own, ...switchItemFor(scoped.session.id), ...paletteMenuRows(sessionMenuEntries, scoped.session.id).filter((item) => !skip.has(item.id))];
 	}, [scoped, sessionMenuEntries, switchItemFor, t]);
 	const projectActionsFor = useCallback((workspace: WorkspaceSummary): CommandItemModel[] => {
-		const canPin = workspace.id !== STANDALONE_WORKSPACE_ID && !workspace.hostId;
+		const canPin = workspace.id !== STANDALONE_WORKSPACE_ID;
 		return buildProjectActions(workspace, {
 			canPin,
 			isPinned: canPin && pinnedProjectIds.includes(workspace.id),
@@ -549,7 +546,7 @@ export const CommandPalette = memo(function CommandPalette() {
 			setPinned: (pinned) => useSidebarOrderStore.getState().setProjectPinned(workspace.id, pinned),
 			copyPath: () => copyToClipboard(workspace.path),
 			// Remote projects remove through their host, which the sidebar handles.
-			...(removeProject && !workspace.hostId ? { remove: () => setRemoveTarget(workspace) } : {}),
+			...(removeProject ? { remove: () => setRemoveTarget(workspace) } : {}),
 		}, t);
 	}, [workspaces, pinnedProjectIds, restartingProjectIds, copyToClipboard, removeProject, t]);
 	const menuViewItems = useMemo((): CommandItemModel[] => {
@@ -601,7 +598,7 @@ export const CommandPalette = memo(function CommandPalette() {
 		return [...sessionRows, ...(currentSession ? projectRows.map((item) => ({ ...item, searchOnly: true })) : projectRows)];
 	}, [view.mode, currentSession, currentProject, sessionMenuEntries, switchItemFor, projectActionsFor]);
 	const filePickerWorkspace = view.mode === "file-session-picker"
-		? workspaces.find((workspace) => workspace.id === view.projectId && (workspace.hostId ?? "") === (params.hostId ?? ""))
+		? workspaces.find((workspace) => workspace.id === view.projectId)
 		: undefined;
 	const fileSessionItems = useMemo(
 		() => filePickerWorkspace ? buildFileSessionCommands(filePickerWorkspace) : [],
@@ -621,8 +618,8 @@ export const CommandPalette = memo(function CommandPalette() {
 	);
 	const findLocalChatWorkspace = useCallback(
 		(sessionId: string | undefined) => workspaces.find((workspace) =>
-			!workspace.hostId && workspace.kind !== "cloud"
-			&& workspace.sessions.some((session) => session.id === sessionId && !session.hostId && !session.cloud)),
+			workspace.kind !== "cloud"
+			&& workspace.sessions.some((session) => session.id === sessionId && !session.cloud)),
 		[workspaces],
 	);
 	const findCloudChatWorkspace = useCallback(
@@ -897,11 +894,10 @@ export const CommandPalette = memo(function CommandPalette() {
 		[],
 	);
 
-	const hostSessionRoute = useCallback((_hostId: string | undefined, projectId: string, sessionId: string): NavigateTarget => sessionRoute(projectId, sessionId), [sessionRoute]);
 
 	const fileSessionRoute = useCallback(
-		(target: WorkspaceFileSearchTarget): NavigateTarget => hostSessionRoute(target.hostId, target.projectId, target.sessionId),
-		[hostSessionRoute],
+		(target: WorkspaceFileSearchTarget): NavigateTarget => sessionRoute(target.projectId, target.sessionId),
+		[sessionRoute],
 	);
 
 	const blockedByRestart = useCallback((projectId: string) => {
@@ -977,7 +973,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				// task blocked by a restart keeps the palette open, so it has none.
 				const blockedTask = action.kind === "open-new-task" && (
 					useUiStore.getState().restartingProjectIds.has(action.projectId)
-					|| useUiStore.getState().provisioningProjectIds.has(sessionUiKey(action.projectId, params.hostId))
+					|| useUiStore.getState().provisioningProjectIds.has(sessionUiKey(action.projectId))
 				);
 				// New task opens a modal only for a cloud project; others get a page.
 				const taskOpensModal = action.kind === "open-new-task"
@@ -1056,12 +1052,10 @@ export const CommandPalette = memo(function CommandPalette() {
 					useUiStore.getState().requestWorkspaceFileOpen(
 						action.target.sessionId,
 						action.path,
-						action.target.hostId,
 						undefined,
 						action.line,
 					);
-					const alreadyOpen = params.sessionId === action.target.sessionId
-						&& (params.hostId ?? "") === (action.target.hostId ?? "");
+					const alreadyOpen = params.sessionId === action.target.sessionId;
 					if (!alreadyOpen) navigateToTarget(fileSessionRoute(action.target));
 					closePalette();
 					break;
@@ -1111,7 +1105,7 @@ export const CommandPalette = memo(function CommandPalette() {
 						// when it renders rather than from route state. A session on
 						// another machine opens on that machine's route.
 						revealSessionSearchMatch(action);
-						navigateToTarget(hostSessionRoute(action.hostId, action.projectId, action.sessionId));
+						navigateToTarget(sessionRoute(action.projectId, action.sessionId));
 						closePalette();
 						break;
 					}
@@ -1124,7 +1118,7 @@ export const CommandPalette = memo(function CommandPalette() {
 						// New task opens the new chat page (a cloud project, the New task
 						// modal), like ⌘N, after the palette closes.
 						closePalette();
-						useUiStore.getState().requestNewTask(action.projectId, params.hostId);
+						useUiStore.getState().requestNewTask(action.projectId);
 						break;
 					case "open-new-project":
 						openNewProject();
@@ -1139,7 +1133,6 @@ export const CommandPalette = memo(function CommandPalette() {
 						const returnFocus = returnFocusRef.current;
 						useUiStore.getState().openArchive({
 							...(action.projectId ? { projectId: action.projectId } : {}),
-							hostId: params.hostId,
 							returnFocus: returnFocus instanceof HTMLElement ? returnFocus : null,
 						});
 						closePalette();
@@ -1155,7 +1148,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				}
 			}
 		},
-		[daemonStatus.state, findChatWorkspace, sessionMenuEntries, navigate, navigateToTarget, closePalette, toggleTheme, openOrchestrator, resumeSession, pushView, blockedByRestart, openNewProject, queryClient, t, params.hostId, params.sessionId, fileSessionRoute, hostSessionRoute, sessionRoute, workspaces],
+		[daemonStatus.state, findChatWorkspace, sessionMenuEntries, navigate, navigateToTarget, closePalette, toggleTheme, openOrchestrator, resumeSession, pushView, blockedByRestart, openNewProject, queryClient, t, params.sessionId, fileSessionRoute, sessionRoute, sessionRoute, workspaces],
 	);
 
 	const onSelectItem = useCallback(
@@ -1232,8 +1225,7 @@ export const CommandPalette = memo(function CommandPalette() {
 
 	const fileSearchSession = view.mode === "file-search"
 		? workspaces
-			.find((workspace) => workspace.id === view.target.projectId
-				&& (workspace.hostId ?? "") === (view.target.hostId ?? ""))
+			.find((workspace) => workspace.id === view.target.projectId)
 			?.sessions.find((session) => session.id === view.target.sessionId)
 		: undefined;
 	const contextLabel =

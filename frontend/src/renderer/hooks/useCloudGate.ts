@@ -21,7 +21,7 @@ export interface CloudGate {
 }
 
 export function useCloudGate(enabled = true): CloudGate {
-	const { settings, isLoading } = useSettings(undefined, enabled);
+	const { settings, isLoading } = useSettings(enabled);
 	return {
 		cloudEnabled: settings?.cloudEnabled ?? false,
 		localEnabled: settings?.localEnabled ?? true,
