@@ -10,12 +10,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { ARTIFACT_SNAPSHOT_SCHEME } from "./src/shared/artifact-snapshot";
 import { DEFAULT_POSTHOG_HOST } from "./src/shared/posthog-config";
-import { parseLdapSignInConfig } from "./src/shared/ldap-config";
 import { sentrySourceMaps } from "./vite.sentry";
-
-// Read once, when the renderer is built or served: a malformed LDAP URL stops
-// the build here, instead of shipping a sign-in that points nowhere.
-parseLdapSignInConfig(process.env.VITE_AO_LDAP_URL, process.env.VITE_AO_LDAP_BASE_DN);
 
 const POSTHOG_ORIGINS = (() => {
 	const configured = process.env.VITE_AO_POSTHOG_HOST?.trim() || DEFAULT_POSTHOG_HOST;

@@ -16,7 +16,6 @@ import type {
 	BrowserAnnotationSubmitPayload,
 } from "../../shared/browser-annotations";
 import type { BrowserProfileViewState } from "../../shared/browser-profiles";
-import { aoBridge } from "../lib/bridge";
 import { subscribeBrowserOverlaySync } from "../lib/browser-overlay-sync";
 
 export type { BrowserNavState };
@@ -62,8 +61,6 @@ function sameBrowserOrigin(left: string, right: string): boolean {
 
 type UseBrowserViewOptions = {
 	sessionId: string;
-	/** A cloud session, whose agent browser the control plane serves. */
-	cloudAgentBrowser?: { baseUrl: string; orgId: string; sessionId: string };
 	active: boolean;
 	poppedOut: boolean;
 	/**
@@ -322,7 +319,6 @@ export type ObservedBrowserAgentActivity = BrowserAgentActivityState & { startOb
 
 export function useBrowserView({
 	sessionId,
-	cloudAgentBrowser,
 	active,
 	poppedOut,
 	terminated,
@@ -1196,43 +1192,6 @@ export function useBrowserView({
 		},
 		[hasNativeBrowser, navigate, openTab, selectTab],
 	);
-
-	// A remote or cloud session's agent browser (the host's or sandbox's
-	// Chromium its agent drives, streamed) is part of the session's surface:
-	// main shows it as one tab per agent page. It is derived from the host
-	// whenever the view is built or the host reconnects, not remembered: a
-	// reopened window brings it back. A host with no agent browser to show yet
-	// (starting, asleep, redeploying, not set up, or an agent that has not
-	// used it) is asked again, backing off, for as long as the view stays.
-	useEffect(() => {
-		const agentBrowserUrl = cloudAgentBrowser
-			? () => aoBridge.cloudCp.agentBrowserUrl(cloudAgentBrowser.baseUrl, cloudAgentBrowser.orgId, cloudAgentBrowser.sessionId)
-			: undefined;
-		if (!hasNativeBrowser || !agentBrowserUrl || !viewId || viewIdRef.current !== viewId || terminated) return;
-		let cancelled = false;
-		let retry = 0;
-		// ponytail: polls every 15 s at most while nothing shows; main could
-		// instead say when the agent browser comes up.
-		const again = (attempt: number) => {
-			if (!cancelled) retry = window.setTimeout(() => ask(attempt + 1), Math.min(2_000 * 2 ** attempt, 15_000));
-		};
-		const ask = (attempt: number) => {
-			void agentBrowserUrl().then(async (url) => {
-				if (cancelled || viewIdRef.current !== viewId) return;
-				if (!url) return again(attempt);
-				const state = await window.ao!.browser.openTab({ viewId, url });
-				if (viewIdRef.current === viewId) setTabsState(state);
-			}).catch((error) => {
-				if (attempt === 0) console.warn("Unable to open the agent browser", error);
-				again(attempt);
-			});
-		};
-		ask(0);
-		return () => {
-			cancelled = true;
-			window.clearTimeout(retry);
-		};
-	}, [hasNativeBrowser, cloudAgentBrowser?.baseUrl, cloudAgentBrowser?.orgId, cloudAgentBrowser?.sessionId, terminated, viewId]);
 
 	const clear = useCallback(() => {
 		if (!hasNativeBrowser) {

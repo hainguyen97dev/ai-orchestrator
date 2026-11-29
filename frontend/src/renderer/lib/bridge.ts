@@ -127,17 +127,6 @@ export const aoBridge: AoBridge =
 				return true;
 			},
 		},
-		cloudArtifact: {
-			fetch: async (url: string) => {
-				const response = await fetch(url);
-				if (!response.ok) throw new Error(`Artifact request failed (${response.status})`);
-				return new Uint8Array(await response.arrayBuffer());
-			},
-			openFolder: async () => {
-				throw new Error("Opening a folder needs the desktop app");
-			},
-			onFrameNavigated: () => () => undefined,
-		},
 		artifactSnapshot: {
 			request: async () => false,
 		},
@@ -420,39 +409,4 @@ export const aoBridge: AoBridge =
 			getActive: async () => null,
 		},
 
-		cloud: {
-			getSession: async () => null,
-			signIn: async () => undefined,
-			signOut: async () => undefined,
-			cancelProviderAuth: async () => undefined,
-			connectProviderAuth: async () => {
-				throw new Error("Cloud provider sign-in requires the desktop app.");
-			},
-			localAuthAvailable: async () => false,
-			localRegister: async () => {
-				throw new Error("Orchestrator Cloud sign-in requires the desktop app.");
-			},
-			localLogin: async () => {
-				throw new Error("Orchestrator Cloud sign-in requires the desktop app.");
-			},
-			onSessionChanged: () => () => undefined,
-			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "Uploading folders requires the desktop app." }),
-			previewFolderUpload: async () => ({ status: "error", code: "invalid_request", message: "Uploading folders requires the desktop app." }),
-			takePendingSignIn: async () => null,
-		},
-		cloudCp: {
-			request: async () => {
-				throw new Error("Orchestrator Cloud requests require the desktop app.");
-			},
-			requestBinary: async () => {
-				throw new Error("Orchestrator Cloud requests require the desktop app.");
-			},
-			cancelBinary: () => undefined,
-			openStream: async () => {
-				throw new Error("Orchestrator Cloud event streams require the desktop app.");
-			},
-			closeStream: () => undefined,
-			onStreamEvent: () => () => undefined,
-			agentBrowserUrl: async () => "",
-		},
 	} satisfies AoBridge);

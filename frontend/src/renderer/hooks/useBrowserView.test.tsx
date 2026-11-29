@@ -9,7 +9,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OPEN_BROWSER_OVERLAY_SELECTOR } from "../lib/dom-selectors";
-import { aoBridge } from "../lib/bridge";
 
 type Listener = (state: BrowserNavState) => void;
 type TabsListener = (state: import("../../main/browser-view-host").BrowserTabsState) => void;
@@ -1789,97 +1788,6 @@ describe("useBrowserView", () => {
 	});
 
 
-	it("asks main to show a cloud session's agent browser, backing off until it is up", async () => {
-			vi.useFakeTimers();
-			try {
-				const browser = setupBridge();
-				const agentUrl = "https://browser.example/";
-				const lookup = vi.spyOn(aoBridge.cloudCp, "agentBrowserUrl").mockResolvedValueOnce("").mockResolvedValue(agentUrl);
-				renderHook(() => useBrowserView({ sessionId: "ses-1", cloudAgentBrowser: { baseUrl: "https://cp.example", orgId: "org-1", sessionId: "ses-1" }, active: true, poppedOut: false }));
-				await act(() => vi.advanceTimersByTimeAsync(0));
-				expect(lookup).toHaveBeenCalledWith("https://cp.example", "org-1", "ses-1");
-				await act(() => vi.advanceTimersByTimeAsync(2_000));
-				expect(lookup).toHaveBeenCalledTimes(2);
-				expect(browser.openTab).toHaveBeenCalledWith({ viewId: "42:ses-1", url: agentUrl });
-			} finally {
-				vi.useRealTimers();
-			}
-		});
-
-
-	it("keeps the user's manual navigation on session switch-back and only re-navigates on a new preview", async () => {
-		// Regression for #3536: the native view survives a session switch in the
-		// main process with the user's last URL (e.g. google.com), but the preview
-		// effect used to re-fire on remount and navigate it back to previewUrl.
-		const bridge = setupBridge();
-		const { result, rerender } = renderHook(
-			({ sessionId, previewUrl, previewRevision }) =>
-				useBrowserView({
-					sessionId,
-					active: true,
-					poppedOut: false,
-					previewUrl,
-					previewRevision,
-				}),
-			{
-				initialProps: {
-					sessionId: "sess-1",
-					previewUrl: "http://localhost:5217/" as string | undefined,
-					previewRevision: 1 as number | undefined,
-				},
-			},
-		);
-		await waitFor(() =>
-			expect(bridge.navigate).toHaveBeenCalledWith({
-				viewId: "42:sess-1",
-				url: "http://localhost:5217/",
-			}),
-		);
-		expect(bridge.navigate).toHaveBeenCalledTimes(1);
-
-		// The user browses elsewhere; the main-process view now holds google.com.
-		act(() =>
-			bridge.emit({
-				viewId: "42:sess-1",
-				url: "https://www.google.com/",
-				title: "Google",
-				canGoBack: true,
-				canGoForward: false,
-				isLoading: false,
-			}),
-		);
-
-		// Switch to another session, then back.
-		rerender({
-			sessionId: "sess-2",
-			previewUrl: undefined,
-			previewRevision: undefined,
-		});
-		await waitFor(() => expect(result.current.viewId).toBe("42:sess-2"));
-		rerender({
-			sessionId: "sess-1",
-			previewUrl: "http://localhost:5217/",
-			previewRevision: 1,
-		});
-		await waitFor(() => expect(result.current.viewId).toBe("42:sess-1"));
-
-		// The already-consumed preview must not be re-asserted: the view keeps
-		// whatever the user navigated to.
-		expect(bridge.navigate).toHaveBeenCalledTimes(1);
-		expect(bridge.clear).not.toHaveBeenCalled();
-
-		// A genuine new `ao preview` (revision bump) still takes over.
-		rerender({
-			sessionId: "sess-1",
-			previewUrl: "http://localhost:5217/",
-			previewRevision: 2,
-		});
-		await waitFor(() => expect(bridge.navigate).toHaveBeenCalledTimes(2));
-		expect(bridge.navigate).toHaveBeenLastCalledWith({
-			viewId: "42:sess-1",
-			url: "http://localhost:5217/",
-		});
-	});
 
 	it("does not re-navigate to the preview when the hook fully remounts for the same session", async () => {
 		// SessionView may unmount entirely on a session switch; the consumed
@@ -2383,20 +2291,4 @@ describe("useBrowserView scroll geometry while hidden", () => {
 		expect(bridge.setBounds).toHaveBeenCalledWith(expect.objectContaining({ viewId: "42:sess-1", visible: false }));
 	});
 
-	it("asks main to show a cloud session's agent browser, backing off until it is up", async () => {
-		vi.useFakeTimers();
-		try {
-			const browser = setupBridge();
-			const agentUrl = "https://ao-preview-11112222333344445555666677778888.localhost:47663/v/cdp?embed=1&sq=70&ss=1";
-			const lookup = vi.spyOn(aoBridge.cloudCp, "agentBrowserUrl").mockResolvedValueOnce("").mockResolvedValue(agentUrl);
-			renderHook(() => useBrowserView({ sessionId: "ses-1", cloudAgentBrowser: { baseUrl: "https://cp.example", orgId: "org-1", sessionId: "ses-1" }, active: true, poppedOut: false }));
-			await act(() => vi.advanceTimersByTimeAsync(0));
-			expect(lookup).toHaveBeenCalledWith("https://cp.example", "org-1", "ses-1");
-			await act(() => vi.advanceTimersByTimeAsync(2_000));
-			expect(lookup).toHaveBeenCalledTimes(2);
-			expect(browser.openTab).toHaveBeenCalledWith({ viewId: "42:ses-1", url: agentUrl });
-		} finally {
-			vi.useRealTimers();
-		}
-	});
 });

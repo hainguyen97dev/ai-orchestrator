@@ -233,11 +233,6 @@ if (typeof window !== "undefined") {
 			fetch: async () => ({ bytes: new Uint8Array(), mimeType: "image/png" }),
 			save: async () => true,
 		},
-		cloudArtifact: {
-			fetch: async () => new Uint8Array(),
-			openFolder: async () => undefined,
-			onFrameNavigated: () => () => undefined,
-		},
 		artifactSnapshot: {
 			request: async () => false,
 		},
@@ -497,32 +492,5 @@ if (typeof window !== "undefined") {
 			getActive: async () => null,
 		},
 
-		cloud: {
-			getSession: async () => null,
-			signIn: async () => undefined,
-			signOut: async () => undefined,
-			cancelProviderAuth: async () => undefined,
-			connectProviderAuth: async () => undefined,
-			localAuthAvailable: async () => false,
-			localRegister: async () => {
-				throw new Error("not available in tests");
-			},
-			localLogin: async () => {
-				throw new Error("not available in tests");
-			},
-			onSessionChanged: () => () => undefined,
-			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "not available in tests" }),
-			previewFolderUpload: async () => ({ status: "ok", source: "import", leftOut: [] }),
-			takePendingSignIn: async () => null,
-		},
-		cloudCp: {
-			request: async () => ({ status: 401, headers: {}, body: "" }),
-			requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-			cancelBinary: () => undefined,
-			openStream: async () => ({ streamId: "stream_test" }),
-			closeStream: () => undefined,
-			onStreamEvent: () => () => undefined,
-			agentBrowserUrl: async () => "",
-		},
 	};
 } // end if (typeof window !== "undefined")

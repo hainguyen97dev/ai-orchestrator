@@ -71,7 +71,7 @@ import { createLaunchTiming } from "./main/launch-timing";
 import { createResourceSampler } from "./main/resource-sampler";
 import type { LaunchSteps, LaunchTimingStart, ResourceSummary } from "./shared/performance-telemetry";
 import { readNativeAppIcon } from "./main/native-app-icon";
-import { blocksRenderFrameNavigation, cloudArtifactPrefix } from "./main/render-frame-guard";
+import { blocksRenderFrameNavigation } from "./main/render-frame-guard";
 import { agentPageRequestAllowed } from "./main/render-frame-network";
 import { isAgentPageUrl } from "./shared/agent-page-url";
 import {
@@ -116,7 +116,6 @@ import { appShortcutDelivery, attachAppShortcuts, attachShellReloadGuard } from 
 import { relayScrollPhases } from "./main/scroll-phase";
 import {
 	KEYBOARD_SHORTCUTS_HELP_CHANNEL,
-	OPEN_SETTINGS_SHORTCUT_CHANNEL,
 	APP_SHORTCUT_PRESSED_CHANNEL,
 	QUIT_CONFIRM_REQUEST_CHANNEL,
 	QUIT_CONFIRM_RESULT_CHANNEL,
@@ -179,24 +178,10 @@ import {
 } from "./shared/shell-env";
 import { DEFAULT_TERMINAL_SHELL, type TerminalShellPreference } from "./shared/ui-locale";
 import { bundledTmuxBinaryPath, stableBundledTmuxBinaryPath } from "./shared/bundled-tmux";
-import {
-	getCloudAccessToken,
-	getCloudSessionCached,
-	installCloudIPC,
-	registerCloudProtocol,
-	resolveCloudAuthDir,
-	isSavedSignInHidden,
-	readAuthStore,
-	recheckSavedSignIn,
-} from "./main/cloud-auth";
-import { createPendingCloudSignIn } from "./main/pending-cloud-sign-in";
-import { installCloudLocalAuthIPC } from "./main/cloud-auth-local";
-import { createCloudAgentProxy } from "./main/cloud-agent-proxy";
-import { clearFolderImports, isChosenFolder, registerCloudFolderPushIpc, rememberChosenFolder } from "./main/cloud-folder-push";
-import { createControlPlaneUrlResolver } from "./main/cloud-control-plane-url";
+import { registerAppProtocol } from "./main/app-protocol";
 import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from "./shared/posthog-config";
 import { daemonSentryDsn } from "./shared/sentry-config";
-import { boundCloudUserId, buildTelemetryBootstrap, claimFirstOpen, loadOrAssignExperimentCohort, readTelemetryInstallContext, rendererTelemetryEnabled } from "./shared/telemetry";
+import { buildTelemetryBootstrap, claimFirstOpen, loadOrAssignExperimentCohort, readTelemetryInstallContext, rendererTelemetryEnabled } from "./shared/telemetry";
 import { detectInstallSource } from "./shared/install-environment";
 import {
 	TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL,
@@ -225,7 +210,6 @@ import { registerChatImageIpc } from "./main/chat-image-ipc";
 import { createArtifactSnapshotStore, registerArtifactSnapshotIpc, registerArtifactSnapshotProtocol } from "./main/artifact-snapshots";
 import { ARTIFACT_SNAPSHOT_SCHEME } from "./shared/artifact-snapshot";
 import { createArtifactSnapshotRenderer } from "./main/artifact-snapshot-window";
-import { pruneCloudArtifactFolders, registerCloudArtifactIpc } from "./main/cloud-artifact-ipc";
 import { BrowserProfileImportService } from "./main/browser-profile-import";
 import {
 	registerBrowserProfileIpc,
@@ -366,7 +350,7 @@ const firstRunAtLaunch = !existsSync(path.join(desktopDataDir, "ao.db"));
 initializeDesktopLog(desktopDataDir);
 let telemetryPolicyController: DesktopTelemetryController | null = null;
 // PostHog identity: the user-facing analytics opt-out (marker file shared with the
-// daemon) and the loopback hand-off of the signed-in AO Cloud user ID.
+// daemon).
 const ANALYTICS_OPT_OUT_CHANGED_CHANNEL = "telemetry:analyticsOptOutChanged";
 const telemetryIdentity = new TelemetryIdentityController(
 	desktopDataDir,
@@ -446,9 +430,6 @@ let pendingFolderPath: string | null = null;
 // mounted (cold-start argv or early open-url). Flushed on the same
 // TRAY_RENDERER_READY_CHANNEL handshake as pendingFolderPath.
 let pendingSessionDeepLink: string | null = null;
-// Billing return (ao-app://billing) that arrived with no shell to take it —
-// flushed on the TRAY_RENDERER_READY handshake like pendingSessionDeepLink.
-let pendingBillingSection: string | null = null;
 let daemonProcess: ChildProcess | null = null;
 // Set once this instance owns the single-instance lock; a no-op before that.
 let lifecycleLog: LifecycleRecord = () => undefined;
@@ -671,13 +652,12 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // Only the app's single instance claims (or, for a loopback dev build,
-// releases) the ao-app:// deep-link protocol used by billing returns and
-// session links: a second launch that is about to exit must not change it.
-// See registerCloudProtocol. Must run before app.whenReady().
+// releases) the ao-app:// deep-link protocol used by session links: a second launch that is about to exit must not change it.
+// See registerAppProtocol. Must run before app.whenReady().
 if (!app.requestSingleInstanceLock()) {
 	app.exit(0);
 } else {
-	registerCloudProtocol();
+	registerAppProtocol();
 	installLifecycleLog();
 }
 
@@ -1203,18 +1183,6 @@ async function createWindowInternal(): Promise<void> {
 		if (blocksRenderFrameNavigation(event.frame.url, event.url)) event.preventDefault();
 	});
 
-	// A cloud artifact frame's page can open another file of its session; the
-	// renderer follows it (the file's name, a refused link) by its URL.
-	shellWebContents.on("did-frame-navigate", (_event, url, httpResponseCode, _statusText, isMainFrame) => {
-		if (isMainFrame) return;
-		try {
-			if (cloudArtifactPrefix(new URL(url)) === undefined) return;
-		} catch {
-			return;
-		}
-		shellWebContents.send("cloudArtifact:frameNavigated", { url, status: httpResponseCode });
-	});
-
 	// Agent pages framed in the chat (renders, HTML artifacts) stay off this
 	// computer and its network, as the render check's window does: they may
 	// load public addresses and their own files. A request is judged by the
@@ -1316,9 +1284,8 @@ async function createWindowInternal(): Promise<void> {
 
 	browserViewHost = createBrowserViewHost({
 		onTabCloseFailure: createBrowserCloseDiagnostics(browserProfileStateDir(), app.getVersion()),
-		// Agent tabs: only a connected host's or a cloud session's own
-		// agent-browser viewer may report the remote page a Browser tab shows.
-		isAgentBrowserUrl: (url) => cloudAgentProxy.isAgentBrowserUrl(url),
+		// No remote agent-browser viewer exists, so no URL may report as one.
+		isAgentBrowserUrl: () => false,
 		mainWindow,
 		shellWebContents,
 		ipcMain,
@@ -3659,17 +3626,6 @@ ipcMain.handle("telemetry:getBootstrap", async () => {
 	if (!bootstrap) return bootstrap;
 	const lifetimeSessions = await daemonLifetimeSessions();
 	if (lifetimeSessions !== null) bootstrap.lifetimeSessions = lifetimeSessions;
-	// Start the renderer identified when this desktop is signed in to the same
-	// AO Cloud account the daemon durably recorded, so launch events (active,
-	// loaded, first open) are not sent under a throwaway anonymous ID. Only the
-	// production WorkOS account is identified, as in TelemetryIdentityRuntime.
-	const stored = await readAuthStore(cloudDataDir()).catch(() => null);
-	const cloudUserId = stored?.session?.authProvider === "workos" ? stored.session.user.id : null;
-	// No stored sign-in but a binding left behind: a sign-out the daemon never
-	// heard (it was down, then the app quit). Retire it before anything exports.
-	// A sign-in hidden by a secure storage outage is not a sign-out.
-	if (stored && !stored.session && !isSavedSignInHidden(cloudDataDir())) await telemetryIdentity.retireSignedOutBinding();
-	if (cloudUserId && cloudUserId === await boundCloudUserId(desktopDataDir)) bootstrap.cloudUserId = cloudUserId;
 	return bootstrap;
 });
 ipcMain.handle("telemetry:getAnalyticsOptOut", () => telemetryIdentity.isOptedOut());
@@ -3779,8 +3735,6 @@ async function chooseDirectory(title: string, defaultPath?: string): Promise<str
 
 	if (result.canceled) return null;
 	const chosen = result.filePaths[0] ?? null;
-	// A cloud workspace may upload only a folder picked here.
-	if (chosen) rememberChosenFolder(chosen);
 	return chosen;
 }
 
@@ -3979,20 +3933,6 @@ const artifactSnapshotStore = createArtifactSnapshotStore({
 	render: artifactSnapshotRenderer.render,
 });
 registerArtifactSnapshotIpc({ ipcMain, store: artifactSnapshotStore });
-registerCloudArtifactIpc({
-	ipcMain,
-	openInBrowser: (target) => openFileInDefaultBrowser(target),
-	openInFileManager: async (target, isFile) => {
-		if (isFile) shell.showItemInFolder(target);
-		else {
-			const error = await shell.openPath(target);
-			if (error) throw new Error(error);
-		}
-	},
-});
-// Copies made for "Show in" pile up under ~/.ao/cloud-artifacts; drop stale ones.
-void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud artifact copies", error));
-
 registerAgentLoginIpc({
 	ipcMain,
 	daemonPort: () => (daemonStatus.state === "ready" ? daemonStatus.port : undefined),
@@ -4314,109 +4254,9 @@ ipcMain.on(TRAY_RENDERER_READY_CHANNEL, (event) => {
 		pendingSessionDeepLink = null;
 	}
 
-	if (pendingBillingSection && event.sender === getShellWebContents()) {
-		event.sender.send(OPEN_SETTINGS_SHORTCUT_CHANNEL, pendingBillingSection);
-		pendingBillingSection = null;
-	}
 });
 
-// Cloud auth IPC — cloud:getSession, cloud:signIn, cloud:signOut.
-// Data dir resolves to AO_DATA_DIR when set, else ~/.ao (prod) or ~/.ao/dev
-// (dev), so instances with their own data dir keep their own sign-in.
-function cloudDataDir(): string {
-	return resolveCloudAuthDir(process.env, os.homedir(), desktopLaunchWorkingDirectory, !isDev);
-}
-
-// The control plane the daemon is configured for, the only server the AO
-// Cloud token is sent to (the renderer reads the same value from the daemon).
-const cloudControlPlaneUrl = createControlPlaneUrlResolver(() =>
-	daemonStatus.state === "ready" && daemonStatus.port
-		? { baseUrl: `http://127.0.0.1:${daemonStatus.port}`, key: `${daemonStatus.port}:${daemonStatus.pid ?? ""}` }
-		: null);
-
-// Cloud sessions' agent browsers, served to the Browser panel's agent tabs.
-const cloudAgentProxy = createCloudAgentProxy(cloudDataDir, cloudControlPlaneUrl);
-
-// A sign-in completed through the website's return page also hands over that
-// visit's id (see CloudSignInContext). It waits here until the renderer takes
-// it, once: on the notification below, or when it mounts. A sign-in link that
-// starts the app arrives before any window listens (macOS sends open-url
-// before ready, and elsewhere the window may still be loading), and a context
-// sent then would be lost. A sign-out drops it.
-const pendingCloudSignIn = createPendingCloudSignIn();
-
-ipcMain.handle("cloud:takePendingSignIn", () => pendingCloudSignIn.take());
-
-// Whether anything has bound the Cloud artifact previews to an account yet this run.
-let artifactSnapshotsBound = false;
-
-function bindArtifactSnapshotsToCloudAccount(userId: string | null): void {
-	artifactSnapshotsBound = true;
-	artifactSnapshotStore.bindCloudAccount(userId).catch((error) => {
-		// The old files stay on record as another account's, so the next sign-in, or the next launch, tries again.
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
-	});
-}
-
-function notifyRenderersOfCloudSession(
-	account: import("./shared/cloud-account").CloudAccount | null,
-	signIn?: import("./shared/cloud-account").CloudSignInContext,
-): void {
-	pendingCloudSignIn.note(account, signIn);
-	// The Cloud artifact previews on disk belong to one account: another one signing in, or this one
-	// being lost (a sign-out, or a refresh that failed for good), clears them.
-	bindArtifactSnapshotsToCloudAccount(account?.user.id ?? null);
-	if (!account) {
-		void cloudAgentProxy.close();
-	}
-	const contents = getShellWebContents();
-	if (!contents || contents.isDestroyed()) return;
-	contents.send("cloud:sessionChanged", account);
-}
-
-// Telemetry's Cloud binding is retired as part of sign-out itself, not only when
-// the renderer later hands the sign-out to the daemon: the app can quit first,
-// and a CLI-started daemon would then restore the departed account.
-installCloudIPC(cloudDataDir, notifyRenderersOfCloudSession, async () => {
-	// Cloud artifact previews cached on disk go with the account, before the app can quit.
-	await artifactSnapshotStore.clearCloud().catch((error) => {
-		console.warn("AO: could not delete the cached Cloud artifact previews", error);
-	});
-	await telemetryIdentity.signOut();
-});
-
-// Dev-only local (email/password) sign-in against a loopback Docker control
-// plane running AO_CLOUD_LOCAL_AUTH. Gated to unpackaged/dev builds + loopback
-// CP inside the handlers; a no-op surface for production/WorkOS users.
-installCloudLocalAuthIPC(cloudDataDir, notifyRenderersOfCloudSession);
-
-// Cloud control-plane proxy IPC — cloudCp:request/openStream/closeStream.
-// CP calls go through main so the WorkOS bearer token never reaches a renderer.
-
-// A local folder added to a cloud workspace is uploaded from here, into the
-// empty repository the control plane made for it, so the token stays in main.
-const folderImportDir = path.join(desktopDataDir, "tmp", "folder-imports");
-void clearFolderImports(folderImportDir).catch(() => undefined);
-registerCloudFolderPushIpc(ipcMain, {
-	controlPlaneUrl: cloudControlPlaneUrl,
-	getToken: () => getCloudAccessToken(cloudDataDir()),
-	tmpRoot: () => folderImportDir,
-	env: () => daemonEnv(),
-	homeDir: os.homedir(),
-	// The data directory this app resolved (AO_DATA_DIR) and its Electron
-	// profile: no folder inside or holding either is uploaded.
-	appStateDirs: () => [desktopDataDir, app.getPath("userData")],
-	ready: ensureShellEnv,
-	trustedSender: (sender) => {
-		const contents = sender as WebContents;
-		return trustedShellWebContents.get(contents?.id) === contents;
-	},
-	chosenFolder: isChosenFolder,
-});
-ipcMain.handle("cloudCp:agentBrowserUrl", (_event, baseUrl: unknown, orgId: unknown, sessionId: unknown) =>
-	cloudAgentProxy.agentBrowserUrl(baseUrl, orgId, sessionId));
-
-function focusCloudWindow(): void {
+function focusAppWindow(): void {
 	const window = BaseWindow.getAllWindows()[0];
 	if (!window) return;
 	if (window.isMinimized()) window.restore();
@@ -4424,7 +4264,7 @@ function focusCloudWindow(): void {
 	window.focus();
 }
 
-async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
+async function handleDeepLinkAndFocus(url: string): Promise<void> {
 	// macOS keeps the app (and tray) alive after the close button —
 	// window-all-closed does not quit — and a link clicked then fires open-url
 	// without activate, so nothing else recreates the shell. Hidden utility
@@ -4433,20 +4273,7 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 	// fresh shell mounts. Windows/Linux quit on the last window closing, so
 	// this never fires there.
 	if (!getShellWebContents()) void createWindow();
-	focusCloudWindow();
-	// Stripe Checkout and the Customer Portal return here (via the control
-	// plane's /billing/return page): open Settings on Billing, which re-reads
-	// the plan when it mounts. Queue while the shell is missing or still
-	// loading — flushed on renderer ready like the other pending links.
-	if (isBillingDeepLink(url)) {
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) {
-			contents.send(OPEN_SETTINGS_SHORTCUT_CHANNEL, "billing");
-		} else {
-			pendingBillingSection = "billing";
-		}
-		return;
-	}
+	focusAppWindow();
 	// ao-app://sessions/… from external tools: forward the canonical URL to the
 	// shell, which re-reads it as its in-app ao:// form and resolves it against
 	// its workspace lists with the same session-links path as ao:// links
@@ -4470,17 +4297,7 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 		}
 		return;
 	}
-	// Any other ao-app:// link (such as the ao-app://callback the removed WorkOS
-	// sign-in returned through) is ignored.
-}
-
-function isBillingDeepLink(raw: string): boolean {
-	try {
-		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "billing";
-	} catch {
-		return false;
-	}
+	// Any other ao-app:// link is ignored.
 }
 
 // macOS: the OS sends the ao-app:// URL via the open-url event when the app is
@@ -4488,13 +4305,13 @@ function isBillingDeepLink(raw: string): boolean {
 // on first launch (handled in app.whenReady below).
 app.on("open-url", (event, url) => {
 	event.preventDefault();
-	void handleCloudDeepLinkAndFocus(url);
+	void handleDeepLinkAndFocus(url);
 });
 
 app.on("second-instance", (_event, argv) => {
 	const deepLink = argv.find((value) => value.startsWith("ao-app://"));
 	if (deepLink) {
-		void handleCloudDeepLinkAndFocus(deepLink);
+		void handleDeepLinkAndFocus(deepLink);
 		return;
 	}
 	// A folder dropped on the taskbar icon/shortcut while already running.
@@ -4617,10 +4434,6 @@ app.whenReady().then(async () => {
 	});
 	powerMonitor.on("suspend", () => recordUpdateDiagnostic("power-suspend"));
 	powerMonitor.on("resume", () => recordUpdateDiagnostic("power-resume"));
-	// Nothing says when secure storage comes back (a keychain unlocked, say), so
-	// a Cloud sign-in waiting on it is checked again when the person returns.
-	powerMonitor.on("unlock-screen", () => recheckSavedSignIn(cloudDataDir()));
-	app.on("browser-window-focus", () => recheckSavedSignIn(cloudDataDir()));
 	void refreshGitHubOwners();
 	const authority = new TelemetryPolicyAuthority({ dataDir: desktopDataDir, packagedDefault: app.isPackaged, platform: process.platform });
 	const policyController = new DesktopTelemetryController({
@@ -4741,27 +4554,6 @@ app.whenReady().then(async () => {
 
 	registerRendererProtocol();
 	registerArtifactSnapshotProtocol({ protocol, store: artifactSnapshotStore });
-	// Which account owns the cached Cloud previews from the last run, so a different or lost one clears them
-	// even if the app quit before it could.
-	// A sign-in hidden by a secure storage outage is not a lost one: leave the previews, and let the
-	// session notice that shows it again bind them. Nor is a login file that could not be read: that read
-	// is tried again, backing off, until one answers or something else (a session notice, a sign-in) binds
-	// them first. Until then the previews stay on disk, unbound, and cards render live.
-	const bindArtifactSnapshotsAtStartup = (attempt: number): void => {
-		void getCloudSessionCached(cloudDataDir()).then(
-			(account) => {
-				if (artifactSnapshotsBound) return;
-				if (account || !isSavedSignInHidden(cloudDataDir())) bindArtifactSnapshotsToCloudAccount(account?.user.id ?? null);
-			},
-			() => {
-				if (artifactSnapshotsBound) return;
-				setTimeout(() => {
-					if (!artifactSnapshotsBound) bindArtifactSnapshotsAtStartup(attempt + 1);
-				}, Math.min(1_000 * 2 ** attempt, 30_000)).unref();
-			},
-		);
-	};
-	bindArtifactSnapshotsAtStartup(0);
 	applyRuntimeAppIcon();
 	const initialUiSettings = keybindingRunFile
 		? await readUiSettings(path.dirname(keybindingRunFile))
@@ -4818,10 +4610,10 @@ app.whenReady().then(async () => {
 	initAutoUpdates();
 
 	// Windows/Linux: on first launch, the deep-link URL may arrive as a
-	// process.argv entry (e.g. ao-app://callback?token=...).
+	// process.argv entry (e.g. ao-app://sessions/...).
 	const deepLinkArg = process.argv.find((a) => a.startsWith("ao-app://"));
 	if (deepLinkArg) {
-		void handleCloudDeepLinkAndFocus(deepLinkArg);
+		void handleDeepLinkAndFocus(deepLinkArg);
 	}
 
 	// Windows/Linux: a folder dropped on the taskbar icon/shortcut while the
@@ -4912,7 +4704,6 @@ app.on("before-quit", (event) => {
 			};
 			const cleanup = Promise.all([
 				disposeAllBrowserViewHosts(),
-				cloudAgentProxy.close(),
 				telemetryPolicyController?.close() ?? Promise.resolve(),
 				retireSides(),
 				flushDaemonUsage(),

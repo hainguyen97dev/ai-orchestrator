@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const FRONTEND = /^(frontend\/(?!src\/docs\/|native\/)|packages\/(product-ui|shared|cloud-client)\/)/;
+const FRONTEND = /^(frontend\/(?!src\/docs\/|native\/)|packages\/(product-ui|shared)\/)/;
 
 export const LANES = {
   go: [/^backend\//, /^go\.work(\.sum)?$/, /^contracts\/session-start-interface\.json$/, /^frontend\/src\/api\/schema\.ts$/, /^package(-lock)?\.json$/, /^\.github\/scripts\/go-test-parallel\.sh$/],
@@ -9,12 +9,11 @@ export const LANES = {
   frontend: [FRONTEND],
   docs: [/^frontend\/src\/docs\//],
   boundary: [FRONTEND, /^backend\/internal\/httpd\//],
-  cloud: [/^packages\/cloud-client\//, /^contracts\/cloud\//],
   'product-ui': [/^packages\/product-ui\//],
   config: [/^\.github\//, /^scripts\//, /^docs\/fork\/ddd-spec\//, /^CONTEXT\.md$/, /^backend\/internal\/archtest\//],
 };
 
-export const FRONTEND_WORKFLOW_LANES = ['frontend', 'docs', 'boundary', 'cloud', 'product-ui'];
+export const FRONTEND_WORKFLOW_LANES = ['frontend', 'docs', 'boundary', 'product-ui'];
 
 const EVERY_LANE = /^(\.github\/(workflows|actions)\/|scripts\/ci-lanes\.mjs$)/;
 const ALL_VITEST = /^(frontend\/(package(-lock)?\.json|vite[^/]*\.ts|vitest[^/]*\.ts|tsconfig[^/]*\.json|src\/renderer\/test\/|scripts\/)|packages\/(product-ui|shared)\/)/;

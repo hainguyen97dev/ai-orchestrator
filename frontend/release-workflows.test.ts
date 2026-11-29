@@ -165,11 +165,10 @@ run: |
     );
   });
 
-  it("passes the LDAP sign-in directory through and no longer needs WorkOS", async () => {
+  it("needs neither the LDAP sign-in directory nor WorkOS", async () => {
     const contents = await readFile(artifactBuilder, "utf8");
 
-    expect(contents).toContain("VITE_AO_LDAP_URL: ${{ vars.VITE_AO_LDAP_URL }}");
-    expect(contents).toContain("VITE_AO_LDAP_BASE_DN: ${{ vars.VITE_AO_LDAP_BASE_DN }}");
+    expect(contents).not.toContain("VITE_AO_LDAP");
     expect(contents).not.toContain("VITE_WORKOS_CLIENT_ID");
   });
 

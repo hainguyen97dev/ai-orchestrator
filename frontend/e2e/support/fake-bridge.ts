@@ -171,11 +171,6 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 				artifactSnapshot: {
 					request: async () => false,
 				},
-				cloudArtifact: {
-					fetch: async () => new Uint8Array(),
-					openFolder: async () => undefined,
-					onFrameNavigated: () => () => undefined,
-				},
 				daemon: {
 					getStatus: async () => status,
 					start: async () => status,
@@ -453,33 +448,6 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 				featureBuilds: {
 					list: async () => [],
 					getActive: async () => null,
-				},
-				cloud: {
-					getSession: async () => null,
-					signIn: async () => undefined,
-					signOut: async () => undefined,
-					cancelProviderAuth: async () => undefined,
-					connectProviderAuth: async () => undefined,
-					localAuthAvailable: async () => false,
-					pushFolderToRepository: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					previewFolderUpload: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					takePendingSignIn: async () => null,
-					localRegister: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					localLogin: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					onSessionChanged: unsubscribe,
-				},
-				cloudCp: {
-					request: async () => ({ status: 401, headers: {}, body: "" }),
-					requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-					cancelBinary: () => undefined,
-					openStream: async () => ({ streamId: "stream_test" }),
-					closeStream: () => undefined,
-					onStreamEvent: unsubscribe,
-					agentBrowserUrl: async () => "",
 				},
 			} satisfies AoBridge;
 			(window as unknown as { __aoFakeUpdates: { setStatus: (status: UpdateStatus) => void } }).__aoFakeUpdates = {
@@ -1151,11 +1119,6 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 				artifactSnapshot: {
 					request: async () => false,
 				},
-				cloudArtifact: {
-					fetch: async () => new Uint8Array(),
-					openFolder: async () => undefined,
-					onFrameNavigated: () => () => undefined,
-				},
 				daemon: {
 					getStatus: async () => status,
 					start: async () => status,
@@ -1421,33 +1384,6 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 				featureBuilds: {
 					list: async () => [],
 					getActive: async () => null,
-				},
-				cloud: {
-					getSession: async () => null,
-					signIn: async () => undefined,
-					signOut: async () => undefined,
-					cancelProviderAuth: async () => undefined,
-					connectProviderAuth: async () => undefined,
-					localAuthAvailable: async () => false,
-					pushFolderToRepository: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					previewFolderUpload: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					takePendingSignIn: async () => null,
-					localRegister: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					localLogin: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					onSessionChanged: unsubscribe,
-				},
-				cloudCp: {
-					request: async () => ({ status: 401, headers: {}, body: "" }),
-					requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-					cancelBinary: () => undefined,
-					openStream: async () => ({ streamId: "stream_test" }),
-					closeStream: () => undefined,
-					onStreamEvent: unsubscribe,
-					agentBrowserUrl: async () => "",
 				},
 			} satisfies AoBridge;
 			(window as unknown as { ao: unknown }).ao = ao;

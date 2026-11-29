@@ -42,7 +42,7 @@ class SkipTests(unittest.TestCase):
                 self.assertIsNone(ownership.skip_reason(path))
 
     def test_generated_schema_paths_are_excluded_without_file_contents(self):
-        for path in ["frontend/src/api/schema.ts", "packages/cloud-client/src/schema.ts"]:
+        for path in ["frontend/src/api/schema.ts"]:
             with self.subTest(path=path):
                 self.assertEqual(ownership.skip_reason(path), "generated_minified")
 

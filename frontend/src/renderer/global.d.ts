@@ -12,10 +12,6 @@ declare global {
 		readonly VITE_AO_GIT_COMMIT?: string;
 		readonly VITE_AO_GIT_WORKTREE?: string;
 		readonly VITE_AO_GIT_DIRTY?: string;
-		/** ldap:// or ldaps:// URL of the sign-in directory; see src/shared/ldap-config.ts. */
-		readonly VITE_AO_LDAP_URL?: string;
-		/** Optional LDAP search base DN; see src/shared/ldap-config.ts. */
-		readonly VITE_AO_LDAP_BASE_DN?: string;
 	}
 }
 
