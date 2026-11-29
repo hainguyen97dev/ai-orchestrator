@@ -25,9 +25,6 @@ vi.mock("../../hooks/useEditorHandoff", () => ({
 	useSetPreferredEditor: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
 }));
 
-// The real rows read the cloud gate and the CLI link; this file covers retention.
-vi.mock("./DefaultCloudSandboxRow", () => ({ DefaultCloudSandboxSection: () => null }));
-vi.mock("./DataRetentionSection", () => ({ DataRetentionSection: () => null }));
 vi.mock("./CliLinkSettingsRow", () => ({ CliLinkSettings: () => null }));
 
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
@@ -50,8 +47,6 @@ function settings(overrides: Partial<Settings>): Settings {
 		chatHarnesses: [],
 		client: "",
 		localEnabled: true,
-		cloudEnabled: false,
-		cloudControlPlaneUrl: "",
 		trackerIntakeEnabled: false,
 		...overrides,
 	};

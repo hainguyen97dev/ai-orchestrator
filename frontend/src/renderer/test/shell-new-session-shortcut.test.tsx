@@ -204,15 +204,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 	toWorkspaceSession: (session: { id: string }, project: { id: string; name: string }) => ({ ...session, workspaceId: project.id, workspaceName: project.name }),
 }));
 
-// Remote-hosts-off (the beforeEach default) looks like listed: false, as the
-// real hook leaves it. When a test leaves remoteHostsState null, the real
-// hook runs (used by the startup recheck test through the bridge mock).
-vi.mock("../lib/cloud-session", () => ({
-	useCloudSession: () => ({
-		status: shellMocks.state.cloudSessionStatus,
-		session: shellMocks.state.cloudSessionStatus === "authenticated" ? { user: { id: "test-user" } } : null,
-	}),
-}));
 vi.mock("../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "" } }), useSettingsPolling: () => undefined }));
 
 vi.mock("../hooks/useDaemonStatus", () => ({
@@ -231,16 +222,7 @@ vi.mock("../lib/daemon-status", () => ({
 	refreshDaemonStatus: vi.fn(async () => shellMocks.state.daemonStatus),
 }));
 
-// TerminalCacheProvider resolves the cloud terminal transport in production.
-// These shell shortcut tests never mount a terminal, so keep that unrelated
-// settings/query path out of the provider-free harness.
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ client: {}, ready: false, baseUrl: "" }),
-}));
 
-vi.mock("../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ org: undefined, isLoading: false, error: undefined, ready: false }),
-}));
 
 // The shell layout opens standalone terminals; this suite only covers the
 // shortcut subscriptions, so the mutation is stubbed rather than driven.
@@ -281,8 +263,6 @@ vi.mock("../components/DaemonStartupLoader", () => ({
 }));
 vi.mock("../components/CommandPalette", () => ({ CommandPalette: () => null }));
 vi.mock("../components/OrchestratorReplacementDialog", () => ({ OrchestratorReplacementDialog: () => null }));
-vi.mock("../components/OpenShareLinkDialog", () => ({ ShareLinkHost: () => null }));
-vi.mock("../components/SharedArtifactLinkHost", () => ({ SharedArtifactLinkHost: () => null }));
 vi.mock("../components/TitlebarNav", async () => {
 	const { sidebarIsVisible, useUiStore: useStore } = await vi.importActual<
 		typeof import("../stores/ui-store")
@@ -757,15 +737,6 @@ describe("shell workspace startup", () => {
 		});
 	});
 
-	it("shows the Cloud loader while opening a cloud orchestrator", async () => {
-		shellMocks.state.workspaces = [{ ...workspaces[0], kind: "cloud", sessions: [] }];
-		shellMocks.state.workspaceQuery.data = shellMocks.state.workspaces;
-		shellMocks.state.routeParams = { projectId: workspaces[0].id };
-		useUiStore.getState().setProjectProvisioning(workspaces[0].id, true);
-		await renderShell();
-		expect(await screen.findByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-		expect(screen.queryByLabelText("Message the agent")).not.toBeInTheDocument();
-	});
 
 	it("opens optimistic chat during submission without a loading page", async () => {
 		useUiStore.getState().setProjectCreationPending(true);
@@ -1036,23 +1007,6 @@ describe("shell new-shell-terminal shortcut subscription", () => {
 		);
 	});
 
-	it("preserves the cloud identity for a session-scoped terminal", async () => {
-		const session = workspaces[0]!.sessions[0]!;
-		session.cloud = { orgId: "cloud-org" };
-		shellMocks.state.routeParams = { sessionId: "sess-1" };
-		await renderShell();
-
-		pressNewShellTerminal();
-
-		expect(shellMocks.openShellTerminal).toHaveBeenCalledWith(
-			expect.objectContaining({
-				projectId: "proj-1",
-				sessionId: "sess-1",
-				cloud: { orgId: "cloud-org" },
-			}),
-		);
-		delete session.cloud;
-	});
 
 	// Session terminals always belong to the session on screen — there is no
 	// longer an "owner" session whose worktree could be borrowed here (#3208).

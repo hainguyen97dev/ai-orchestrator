@@ -19,7 +19,6 @@ import {
 	RefreshCw,
 } from "@/components/app-icons";
 import { sessionWorkspaceFilesQueryOptions, type WorkspaceFileSummary } from "../hooks/useSessionWorkspaceFiles";
-import { useCloudCp } from "../hooks/useCloudCp";
 import { sessionUiKey } from "../lib/session-keys";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { cn } from "../lib/utils";
@@ -454,15 +453,9 @@ export function useAgentGitAction(session: WorkspaceSession, scope: string, isDo
 	const startPending = useSessionGitActionStore((state) => state.start);
 	const updatePending = useSessionGitActionStore((state) => state.update);
 	const clearPending = useSessionGitActionStore((state) => state.clear);
-	const { client: cloudClient } = useCloudCp(Boolean(session.cloud));
 	const send = useMutation({
 		mutationFn: async ({ message }: { kind: SessionGitActionKind; message: string }) => {
 			if (usePreviewData) return;
-			// A Cloud session's agent takes the step as a message, through the control plane.
-			if (session.cloud) {
-				await cloudClient.sendSessionMessage(session.cloud.orgId, session.id, { text: message });
-				return;
-			}
 			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/send", {
 				params: { path: { sessionId: session.id } },
 				body: { message },

@@ -7,12 +7,10 @@ import { effectiveShortcutBindings, shortcutBindingKeys, type AppShortcutId } fr
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type AnimationEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommandPaletteEnabled } from "../hooks/useCommandPaletteEnabled";
-import { useCloudCp } from "../hooks/useCloudCp";
 import { useRestoreSession } from "../hooks/useRestoreSession";
-import { cloudSessionsQueryKey, useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
+import { useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { apiClient, apiErrorCode } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
-import { spawnCloudOrchestrator } from "../lib/cloud-orchestrator";
 import {
 	buildChatSearchCommands,
 	buildCommands,
@@ -42,7 +40,6 @@ import {
 import {
 	type CommandPaletteFileSearchResponse,
 	commandPaletteChatSearchQueryOptions,
-	commandPaletteCloudChatSearchQueryOptions,
 	commandPaletteContentSearchQueryOptions,
 	commandPaletteFileSearchAvailable,
 	commandPaletteFileSearchQueryOptions,
@@ -95,7 +92,6 @@ import { useUiStore } from "../stores/ui-store";
 import { useSessionImportStore } from "../stores/session-import-store";
 import { runAppShortcut, useAppShortcut } from "../hooks/useAppShortcut";
 import { CreateProjectFlow } from "./CreateProjectFlow";
-import { requestOpenShareLink } from "./OpenShareLinkDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandEmpty, CommandFooter, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "./ui/command";
@@ -160,8 +156,6 @@ export const CommandPalette = memo(function CommandPalette() {
 	const enabled = useCommandPaletteEnabled();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const cloud = useCloudCp();
-	const cloudReady = cloud.ready;
 	const restoreSessionById = useRestoreSession();
 	const params = useParams({ strict: false }) as { projectId?: string; sessionId?: string };
 	const { cloneProject, createProject, daemonStatus, initializeProjectRepository, removeProject } = useShell();
@@ -288,12 +282,11 @@ export const CommandPalette = memo(function CommandPalette() {
 	const normalizedSessionQuery = debouncedSessionQuery.trim();
 	const fileSearchEnabled = isOpen
 		&& normalizedFileQuery.length >= PALETTE_FILE_SEARCH_MIN_CHARS
-		&& commandPaletteFileSearchAvailable(activeFileTarget, cloud.ready);
+		&& commandPaletteFileSearchAvailable(activeFileTarget);
 	const fileSearchOptions = commandPaletteFileSearchQueryOptions({
 		target: activeFileTarget ?? { projectId: "", sessionId: "" },
 		query: normalizedFileQuery,
 		errorMessage: t("command.searchFilesError"),
-		cloud,
 	});
 	// Each search keeps its last answer on screen until the next one lands, so
 	// typing never blanks the rows the user is reading. File answers are kept
@@ -308,11 +301,10 @@ export const CommandPalette = memo(function CommandPalette() {
 	// File contents (this session's daemon) and chats (this machine) are searched
 	// beside file names; Cloud sessions have no daemon to search their contents.
 	const searchQueryReady = isOpen && normalizedFileQuery.length >= PALETTE_FILE_SEARCH_MIN_CHARS;
-	// A Cloud session's contents are searched by its worker, once Cloud is signed in.
-	const contentTarget = activeFileTarget && (!activeFileTarget.cloudOrgId || cloudReady) ? activeFileTarget : undefined;
+	const contentTarget = activeFileTarget;
 	// Text inside files is searched only from Go to file, not the main list.
 	const contentSearchEnabled = searchQueryReady && view.mode === "file-search" && Boolean(contentTarget);
-	const contentSearchOptions = commandPaletteContentSearchQueryOptions(contentTarget ?? { projectId: "", sessionId: "" }, normalizedFileQuery, t("command.searchContentError"), cloud);
+	const contentSearchOptions = commandPaletteContentSearchQueryOptions(contentTarget ?? { projectId: "", sessionId: "" }, normalizedFileQuery, t("command.searchContentError"));
 	const contentSearchQuery = useQuery({
 		...contentSearchOptions,
 		enabled: contentSearchEnabled,
@@ -323,16 +315,6 @@ export const CommandPalette = memo(function CommandPalette() {
 	const chatSearchQuery = useQuery({
 		...commandPaletteChatSearchQueryOptions(normalizedFileQuery, t("command.searchChatsError")),
 		enabled: chatSearchEnabled,
-		placeholderData: keepPreviousData,
-	});
-	// Cloud chats are searched in the control plane, one organization at a time.
-	const cloudChatOrgIds = useMemo(
-		() => [...new Set(workspaces.flatMap((workspace) => workspace.kind === "cloud" && workspace.cloudOrgId ? [workspace.cloudOrgId] : []))],
-		[workspaces],
-	);
-	const cloudChatSearchQuery = useQuery({
-		...commandPaletteCloudChatSearchQueryOptions(cloud, cloudChatOrgIds, normalizedFileQuery),
-		enabled: chatSearchEnabled && cloudReady && cloudChatOrgIds.length > 0,
 		placeholderData: keepPreviousData,
 	});
 
@@ -481,7 +463,6 @@ export const CommandPalette = memo(function CommandPalette() {
 				currentSessionId: params.sessionId,
 				restartingProjectIds,
 				reviewStatesBySessionId: reviewStatesForCommands,
-				cloudReady,
 			}, t),
 			...buildShortcutCommands(t, {
 				splitPanes,
@@ -498,7 +479,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				? [{ id: "global-stay-awake", group: "global" as const, title: t("awake.title"), icon: <Coffee aria-hidden="true" />, keywords: ["awake", "sleep", "caffeinate", "lid closed", "keep awake"], searchOnly: true, toggled: stayAwake.on, keepOpen: true, action: { kind: "run" as const, run: () => stayToggleRef.current() } }]
 				: []),
 		],
-		[workspaces, currentProjectId, currentSession, params.sessionId, restartingProjectIds, reviewStatesForCommands, cloudReady, developerMode, diagnostics, splitPanes, prefs, stayAwake.on, stayAwake.supported, t, i18n.resolvedLanguage],
+		[workspaces, currentProjectId, currentSession, params.sessionId, restartingProjectIds, reviewStatesForCommands, developerMode, diagnostics, splitPanes, prefs, stayAwake.on, stayAwake.supported, t, i18n.resolvedLanguage],
 	);
 	const scoped = useMemo(
 		() => (view.mode === "session-actions" ? findSession(workspaces, view.sessionId) : undefined),
@@ -622,22 +603,12 @@ export const CommandPalette = memo(function CommandPalette() {
 			&& workspace.sessions.some((session) => session.id === sessionId && !session.cloud)),
 		[workspaces],
 	);
-	const findCloudChatWorkspace = useCallback(
-		(sessionId: string | undefined) => workspaces.find((workspace) =>
-			workspace.kind === "cloud" && workspace.sessions.some((session) => session.id === sessionId && session.cloud)),
-		[workspaces],
-	);
-	// A chat this machine or Cloud holds; Cloud's hits are kept only for sessions listed here.
-	const findChatWorkspace = useCallback(
-		(sessionId: string | undefined) => findLocalChatWorkspace(sessionId) ?? findCloudChatWorkspace(sessionId),
-		[findCloudChatWorkspace, findLocalChatWorkspace],
-	);
+	const findChatWorkspace = findLocalChatWorkspace;
 	const chatItems = useMemo(
 		() => {
 			if (!chatSearchEnabled) return [];
 			const hits = [
 				...(chatSearchQuery.data?.results ?? []).filter((hit) => findLocalChatWorkspace(hit.sessionId)),
-				...(cloudReady ? cloudChatSearchQuery.data?.results ?? [] : []).filter((hit) => findCloudChatWorkspace(hit.sessionId)),
 			];
 			return buildChatSearchCommands(hits, t, (hit) => {
 				const workspace = findChatWorkspace(hit.sessionId);
@@ -648,7 +619,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				};
 			});
 		},
-		[currentProjectId, chatSearchEnabled, chatSearchQuery.data, cloudChatSearchQuery.data, cloudReady, findChatWorkspace, findCloudChatWorkspace, findLocalChatWorkspace, t],
+		[currentProjectId, chatSearchEnabled, chatSearchQuery.data, findChatWorkspace, findLocalChatWorkspace, t],
 	);
 	// Session-text rows are only shown once the query has settled, so a row the
 	// person is about to press cannot be replaced by a later response.
@@ -712,8 +683,7 @@ export const CommandPalette = memo(function CommandPalette() {
 	const searchStale = normalizedFileQuery !== query.trim()
 		|| fileSearchQuery.isPlaceholderData
 		|| contentSearchQuery.isPlaceholderData
-		|| chatSearchQuery.isPlaceholderData
-		|| cloudChatSearchQuery.isPlaceholderData;
+		|| chatSearchQuery.isPlaceholderData;
 	const autoSelectable = (item: CommandItemModel) => !item.disabled && !(searchStale && isSearchGroup(item.group));
 	const value =
 		(visibleItems.some((item) => item.id === selectedValue && !item.disabled)
@@ -874,7 +844,7 @@ export const CommandPalette = memo(function CommandPalette() {
 					void navigate({ to: target.to, params: target.params });
 					break;
 				case "/projects/$projectId/settings":
-					useUiStore.getState().openProjectSettings(target.params.projectId, { cloudOrgId: workspaces.find((workspace) => workspace.id === target.params.projectId)?.cloudOrgId });
+					useUiStore.getState().openProjectSettings(target.params.projectId, );
 					break;
 				case "/projects/$projectId/sessions/$sessionId":
 					void navigate({ to: target.to, params: target.params });
@@ -916,16 +886,6 @@ export const CommandPalette = memo(function CommandPalette() {
 				return;
 			}
 			const workspace = workspaces.find((candidate) => candidate.id === projectId);
-			// Cloud projects carry no local orchestrator-agent config; spawn the
-			// orchestrator as a cloud session in its own sandbox instead of falling
-			// through to the project-settings page.
-			if (workspace?.kind === "cloud") {
-				const sessionId = await spawnCloudOrchestrator(queryClient, projectId);
-				await queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey });
-				navigateToTarget(sessionRoute(projectId, sessionId));
-				if (isCurrentRun()) closePalette();
-				return;
-			}
 			if (!workspace) return;
 			// A project that lost its orchestrator agent starts on the ranked
 			// default: the daemon fills the empty role as it starts.
@@ -992,10 +952,6 @@ export const CommandPalette = memo(function CommandPalette() {
 						await aoBridge.clipboard.writeText(action.branch);
 						if (!isCurrentRun()) break;
 						closePalette();
-						break;
-					case "open-shared-link":
-						closePalette();
-						requestOpenShareLink();
 						break;
 					case "report-problem": {
 						const failure = await startProblemReport(daemonStatus.state);
@@ -1493,15 +1449,13 @@ export const CommandPalette = memo(function CommandPalette() {
 			/>
 			<ConfirmDialog
 				open={removeTarget !== null}
-				title={removeTarget?.kind === CLOUD_PROJECT_KIND ? t("shell.deleteCloudProjectTitle") : t("shell.removeProjectTitle")}
-				description={removeTarget?.kind === CLOUD_PROJECT_KIND
-					? t("shell.deleteCloudProjectLead", { name: removeTarget.name })
-					: t("shell.removeProjectBody")}
-				confirmLabel={removeTarget?.kind === CLOUD_PROJECT_KIND ? t("shell.deleteCloudProjectConfirm") : t("shell.remove")}
+				title={t("shell.removeProjectTitle")}
+				description={t("shell.removeProjectBody")}
+				confirmLabel={t("shell.remove")}
 				destructive
 				onOpenChange={(open) => { if (!open) setRemoveTarget(null); }}
 				onConfirm={() => {
-					if (removeTarget) removeProject?.(removeTarget.id, removeTarget.kind === CLOUD_PROJECT_KIND);
+					if (removeTarget) removeProject?.(removeTarget.id);
 					setRemoveTarget(null);
 					closePalette();
 				}}
@@ -1531,7 +1485,6 @@ function opensModal(action: NonNullable<CommandItemModel["action"]>, taskOpensMo
 		case "open-new-project":
 		case "open-session-import":
 		case "open-archive":
-		case "open-shared-link":
 		case "open-settings-section":
 			return true;
 		case "navigate":

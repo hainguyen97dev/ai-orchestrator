@@ -28,7 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 /** The session's PR with this URL, as the inspector's card shows it. */
 export function useSessionPR(session: WorkspaceSession | undefined, url: string): SessionPRSummary | undefined {
-	const query = useSessionScmSummary(session?.id, Boolean(session) && !session?.cloud, undefined, false);
+	const query = useSessionScmSummary(session?.id, Boolean(session) && !session?.cloud);
 	if (!session) return undefined;
 	return sessionPRDisplaySummaries(session, query.data?.prs).find((pr) => pr.url === url);
 }

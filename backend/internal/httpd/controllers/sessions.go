@@ -3297,8 +3297,6 @@ func sessionArtifactFiles(r *http.Request, s domain.Session) []SessionArtifactVi
 			Kind:          artifact.Kind,
 			Size:          artifact.Size,
 			UpdatedAt:     artifact.UpdatedAt,
-			ShareURL:      artifact.ShareURL,
-			ShareAccess:   artifact.ShareAccess,
 			Registered:    artifact.Registered,
 			PreviousPaths: artifact.PreviousPaths,
 		}

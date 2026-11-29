@@ -19,7 +19,6 @@ import (
 	telemetryadapter "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/telemetry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/artifactversions"
 	artifactsobserver "github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/observe/artifacts"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/sessionartifacts"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/deliverytelemetry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/execution/lifecycle"
@@ -440,7 +439,6 @@ func startSession(ctx context.Context, cfg config.Config, runtime runtimeselect.
 		SignalCapable:        activitydispatch.FullySupportsHarness,
 		OutputTypeReconciler: lcm,
 		ArtifactDeleter:      artifactVersions,
-		ShareLinks:           sessionartifacts.NewShareLinks(cfg.DataDir, cfg.CloudControlPlaneURL),
 	}
 	// Guard the typed nil some tests pass, so reads list files by path instead.
 	if artifactVersions != nil {

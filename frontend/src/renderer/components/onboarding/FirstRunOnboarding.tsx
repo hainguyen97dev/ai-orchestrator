@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Cloud, LoaderCircle, Monitor, RefreshCw, Smartphone, type AppIcon } from "@/components/app-icons";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, LoaderCircle, RefreshCw } from "@/components/app-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
 	createContext,
@@ -16,8 +16,7 @@ import {
 	type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Trans, useTranslation } from "react-i18next";
-import type { MessageKey } from "../../i18n";
+import { useTranslation } from "react-i18next";
 import { useAgentAuthPlans, useStartAgentAuth } from "../../hooks/useAgentAuth";
 import {
 	type AgentReadiness,
@@ -26,8 +25,6 @@ import {
 	ensureAgentReadiness,
 	useAgentReadinessQuery,
 } from "../../hooks/useAgentReadinessQuery";
-import { useCloudGate } from "../../hooks/useCloudGate";
-import { useCloudLocalAuth } from "../../hooks/useCloudLocalAuth";
 import { useMigrationOffer } from "../../hooks/useMigrationOffer";
 import {
 	githubAuthRequirementQueryOptions,
@@ -40,8 +37,6 @@ import type { AgentId } from "../../lib/agent-options";
 import { DEFAULT_AGENT_PRIORITY_RANK } from "../../lib/agent-select-options";
 import { freshMachineSimActive, setFreshMachineSim } from "../../lib/fresh-machine-sim";
 import { aoBridge } from "../../lib/bridge";
-import { useCloudSession } from "../../lib/cloud-session";
-import { noteSignInSource } from "../../lib/cloud-telemetry";
 import type { OnboardingStep } from "../../lib/onboarding-steps";
 import {
 	beginOnboardingRun,
@@ -61,14 +56,11 @@ import type { OnboardingMissing, OnboardingRunKind } from "../../lib/onboarding-
 import { usesPreviewWorkspaceData } from "../../lib/preview-mode";
 import { useShell } from "../../lib/shell-context";
 import { cn } from "../../lib/utils";
-import { useLocalSignInDialogStore } from "../../stores/local-signin-dialog-store";
 import { useUiStore } from "../../stores/ui-store";
 import { STANDALONE_PROJECT_KIND } from "../../types/workspace";
 import { AgentAvatar } from "../AgentAvatar";
-import { CloudLocalSignInDialog } from "../CloudLocalSignInDialog";
 import { GitHubIcon } from "../GitHubIcon";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { Badge } from "../ui/badge";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { GitHubLoginActions, GitHubLoginTerminal, useGitHubLogin } from "../GitHubOnboardingNotice";
 import { dragStyle } from "../PageTopbar";
@@ -78,17 +70,18 @@ import { Pressable } from "../ui/pressable";
 import { startGuidedTour } from "./GuidedTour";
 import { agentRowState, closeLoginWorkflow, InstallDocsLink, InstallProblem, InstallProgress, useAgentInstalls, useGhInstall, useLoginLifetime, useOnboardingLogin, useVerifyWhileSigningIn, verifyAgentSignIn, type AgentRowState } from "./ToolInstalls";
 import { PreviewStage, type PreviewCard, type ScenePage } from "./OnboardingPreviews";
-import { SchematicPhoneScreen, SchematicScene, type SceneFocus } from "./OnboardingSchematic";
+import { SchematicScene, type SceneFocus } from "./OnboardingSchematic";
 
-// Three pages: what Orchestrator is (with its three-part story playing in the
-// preview), the optional account, and the tools a worker needs (GitHub CLI and
-// a coding agent). Log in and Your tools are skipped when there is nothing to
-// do on them. The first project and task follow in the real app, as a guided
+// Two pages: what Orchestrator is (with its three-part story playing in the
+// preview), and the tools a worker needs (GitHub CLI and a coding agent). Your
+// tools is skipped when there is nothing to do on it. The first project and task follow in the real app, as a guided
 // tour (GuidedTour).
-const STEPS = ["welcome", "signin", "tools"] as const;
+const STEPS = ["welcome", "tools"] as const;
 type Step = (typeof STEPS)[number];
-// Where a step stored by the earlier seven-page flow resumes.
+// Where a step stored by an earlier flow resumes (the seven-page flow, and the
+// since-removed account sign-in page).
 const LEGACY_STEPS: Record<string, Step> = {
+	signin: "tools",
 	github: "tools",
 	agents: "tools",
 	orchestrator: "tools",
@@ -96,7 +89,7 @@ const LEGACY_STEPS: Record<string, Step> = {
 	project: "tools",
 };
 /** Each page's step in the onboarding funnel (onboarding-steps.ts). */
-const FUNNEL_STEP: Record<Step, OnboardingStep> = { welcome: "welcome", signin: "sign_in", tools: "tools" };
+const FUNNEL_STEP: Record<Step, OnboardingStep> = { welcome: "welcome", tools: "tools" };
 // Resume on the same page after a relaunch mid-setup (per-viewer convenience).
 const STEP_STORAGE_KEY = "ao.firstRun.step";
 /** Longest the Tools page's view waits for its checks before reporting what it knows. */
@@ -290,24 +283,18 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 	// Pages with nothing to do are passed over in both directions, decided when
 	// the person moves (these checks start on the welcome page, so they have
 	// usually settled by then); a page still checking is shown, never flashed.
-	const cloud = useCloudSession();
 	const toolsGate = useSystemRequirementsGate();
 	const ghAuth = useGitHubAuthRequirement();
 	const agentReadiness = useAgentReadinessQuery();
 	const ghReady = toolsGate.requirements.find((requirement) => requirement.id === "gh")?.satisfied === true && ghAuth.data?.satisfied === true;
 	const agentReady = agentReadiness.data?.agents.some((agent) => agent.effectiveReadiness === "ready") ?? false;
-	const skips = (candidate: Step) =>
-		candidate === "signin" ? cloud.status === "authenticated"
-		: candidate === "tools" ? ghReady && agentReady
-		: false;
+	const skips = (candidate: Step) => (candidate === "tools" ? ghReady && agentReady : false);
 	// Past the last page with something to do, setup is over: the app takes
-	// over with the guided tour. `skipped`: the person moved on without doing
-	// the page (Sign in's "do it later").
-	const goNext = ({ skipped = false }: { skipped?: boolean } = {}) => {
+	// over with the guided tour.
+	const goNext = () => {
 		// Tools reports its view once its checks answer; leaving sooner still reads viewed, then completed.
 		if (step === "tools") ensureOnboardingStepViewed("tools", toolsViewed());
-		if (skipped) skipOnboardingStep(FUNNEL_STEP[step], "user");
-		else reportOnboardingStep(FUNNEL_STEP[step], "completed", pageCompletion());
+		reportOnboardingStep(FUNNEL_STEP[step], "completed", pageCompletion());
 		const passed: Step[] = [];
 		const next = STEPS.slice(index + 1).find((candidate) => {
 			if (!skips(candidate)) return true;
@@ -345,7 +332,6 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 		return missing.join(",") || undefined;
 	};
 	useOnboardingStep("welcome", step === "welcome", { autoComplete: false });
-	useOnboardingStep("sign_in", step === "signin", { autoComplete: false });
 	const toolsViewed = () => ({ missing: toolsMissing(), agents_ready: readyAgentCount });
 	// Tools' view carries what it found missing, so it waits for the checks
 	// behind that (a resumed run can open straight onto it), or TOOLS_VIEW_WAIT_MS.
@@ -361,11 +347,6 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 		viewReady: toolsChecksAnswered || toolsWaitOver,
 		viewed: step === "tools" ? toolsViewed() : undefined,
 	});
-	// A browser sign-in started on the Sign in page can come back after the
-	// person moved on; it still ends that attempt.
-	useEffect(() => {
-		if (cloud.status === "authenticated") finishOnboardingAction("cloud_sign_in", "succeeded");
-	}, [cloud.status]);
 	// The welcome story plays on its own and loops; each loop replays the chat.
 	const [point, setPoint] = useState(0);
 	const [cycle, setCycle] = useState(0);
@@ -411,8 +392,6 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 			sortBeat={sortBeat}
 			pickerAgents={toolAgents.pickerAgents}
 			selectedAgentId={toolAgents.selectedId}
-			phoneShown={step === "signin"}
-			phoneDelay={0}
 			githubShown={githubShown}
 		/>
 	);
@@ -451,7 +430,6 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 							transition={FADE}
 						>
 							{step === "welcome" ? <WelcomeStep point={point} onNext={() => goNext()} /> : null}
-							{step === "signin" ? <SignInStep onNext={() => goNext()} onSkip={() => goNext({ skipped: true })} /> : null}
 							{step === "tools" ? (
 								<ToolsStep
 									onNext={() => goNext()}
@@ -467,8 +445,6 @@ function OnboardingFlow({ runKind, onFinish }: { runKind: OnboardingRunKind; onF
 				</div>
 				{wide ? (
 					<div className="flex min-h-0 min-w-0 flex-1">
-						{/* Beside the phone, the window drops transparency so both devices show
-						    the theme in the same colours. */}
 						<PreviewStage
 							frameWidth={rowWidth - COPY_WIDTH}
 						>
@@ -626,8 +602,6 @@ function RowSpinner() {
 /** The steps' row lists: an opaque surface with a hairline edge, so the
  * halftone wallpaper never shows through the rows. */
 const ROW_LIST = "overflow-hidden rounded-xl border border-border bg-(--schematic-solid)";
-/** CheckRows as an open list, without the box or the lines between rows. */
-const OPEN_ROW_LIST = "[&>li]:!border-t-0 [&>li]:!px-0";
 
 function CheckRow({ icon, label, detail, trailing, below }: { icon?: ReactNode; label: ReactNode; detail?: ReactNode; trailing?: ReactNode; below?: ReactNode }) {
 	return (
@@ -766,8 +740,6 @@ function OnboardingScene({
 	sortBeat,
 	pickerAgents,
 	selectedAgentId,
-	phoneShown,
-	phoneDelay,
 	githubShown,
 }: {
 	step: Step;
@@ -776,8 +748,6 @@ function OnboardingScene({
 	sortBeat: number;
 	pickerAgents: Array<{ id: string; label: string; dimmed?: boolean }>;
 	selectedAgentId?: string;
-	phoneShown: boolean;
-	phoneDelay: number;
 	githubShown: boolean;
 }) {
 	const { t } = useTranslation();
@@ -806,11 +776,8 @@ function OnboardingScene({
 			pileCards={exampleCards(tasks, "working")}
 			pickerAgents={pickerAgents}
 			selectedAgentId={selectedAgentId}
-			phone={<ExamplePhone />}
-			phoneShown={phoneShown}
-			phoneDelay={phoneDelay}
 			githubShown={githubShown}
-			focus={welcome ? STORY_FOCUS[point]! : step === "tools" ? "new" : step === "signin" ? "devices" : "overview"}
+			focus={welcome ? STORY_FOCUS[point]! : step === "tools" ? "new" : "overview"}
 		/>
 	);
 }
@@ -818,23 +785,6 @@ function OnboardingScene({
 /** What the camera frames through the welcome story: the request, the
  * workers at it, then the CI round trips. */
 const STORY_FOCUS: readonly SceneFocus[] = ["chat", "working", "ci"];
-
-/** The same example work on the mobile app's Workers tab, as the story ends. */
-function ExamplePhone() {
-	const { t } = useTranslation();
-	const [task1, task2, task3, task4] = useExampleTasks();
-	return (
-		<SchematicPhoneScreen
-			project={t("firstRun.projectPlaceholder")}
-			workers={[
-				{ ...task2, status: "needs_input", minutesAgo: 4 },
-				{ ...task3, status: "mergeable", pr: 42, minutesAgo: 1 },
-				{ ...task1, status: "mergeable", pr: 41, minutesAgo: 2 },
-				{ ...task4, status: "review_pending", pr: 43, minutesAgo: 3 },
-			]}
-		/>
-	);
-}
 
 // ── 0. Welcome ──────────────────────────────────────────────────────────────
 
@@ -868,125 +818,6 @@ function WelcomeStep({ point, onNext }: { point: number; onNext: () => void }) {
 			</ol>
 			<StepAction>
 				<NextButton onClick={onNext} autoFocus>{t("firstRun.getStarted")}</NextButton>
-			</StepAction>
-		</StepSplit>
-	);
-}
-
-// ── 1. Sign in (optional) ───────────────────────────────────────────────────
-
-/** Why an account is worth it: what only an account unlocks. */
-const SIGN_IN_PERKS: Array<{ icon: AppIcon; title: MessageKey; detail: MessageKey; pro?: boolean }> = [
-	{ icon: Smartphone, title: "firstRun.signInPerkMobile", detail: "firstRun.signInPerkMobileDetail" },
-	{ icon: Monitor, title: "firstRun.signInPerkRemote", detail: "firstRun.signInPerkRemoteDetail" },
-	// Cloud sandboxes come with a paid plan.
-	{ icon: Cloud, title: "firstRun.signInPerkCloud", detail: "firstRun.signInPerkCloudDetail", pro: true },
-];
-
-function SignInStep({ onNext, onSkip }: { onNext: () => void; onSkip: () => void }) {
-	const { t } = useTranslation();
-	const cloud = useCloudSession();
-	const localAuth = useCloudLocalAuth();
-	const { cloudEnabled } = useCloudGate();
-	const openLocalSignIn = useLocalSignInDialogStore((state) => state.openDialog);
-	const [waiting, setWaiting] = useState(false);
-	const account = cloud.status === "authenticated" ? cloud.session : null;
-	const accountName = account ? (account.user.displayName?.trim() || account.user.email) : "";
-	const browserWaiting = waiting && !localAuth.available;
-	const signIn = () => {
-		// cloud_signed_in reads where the sign-in started (source: onboarding).
-		noteSignInSource("onboarding");
-		startOnboardingAction("cloud_sign_in", { step: "sign_in" });
-		if (localAuth.available) {
-			openLocalSignIn();
-			return;
-		}
-		// The hosted sign-in page opens in the browser; the session arrives
-		// through cloud:sessionChanged and flips this page to the account row.
-		setWaiting(true);
-		// As cloud.signIn, but the browser failing to open ends the attempt.
-		void aoBridge.cloud.signIn().catch(() => {
-			finishOnboardingAction("cloud_sign_in", "failed", { reason: "start_failed" });
-		});
-	};
-	return (
-		<StepSplit
-			title={t("firstRun.signInTitle")}
-			body={t("firstRun.signInBody")}
-		>
-			{cloud.status === "loading" ? (
-				<Waiting>{t("firstRun.signInChecking")}</Waiting>
-			) : account ? (
-				<ul className={OPEN_ROW_LIST}>
-					<CheckRow
-						label={accountName}
-						detail={account.user.displayName ? account.user.email : undefined}
-						trailing={<RowState>{t("firstRun.signedIn")}</RowState>}
-					/>
-				</ul>
-			) : (
-				<>
-				<ul className={OPEN_ROW_LIST}>
-					{SIGN_IN_PERKS.map(({ icon: Icon, title, detail, pro }) => (
-						<CheckRow
-							key={title}
-							icon={<Icon className="size-icon-md text-muted-foreground" />}
-							label={
-								<span className="inline-flex items-center gap-1.5">
-									{t(title)}
-									{pro ? <Badge variant="outline" className="h-4 px-1.5 text-2xs">{t("firstRun.proBadge")}</Badge> : null}
-								</span>
-							}
-							detail={t(detail)}
-						/>
-					))}
-				</ul>
-				{/* While the browser has the login page, say so here; the actions
-				    stay in the bottom bar. */}
-				{browserWaiting ? (
-					<div className="flex flex-wrap items-center gap-3">
-						<Waiting>{t("firstRun.signInWaiting")}</Waiting>
-						<Button variant="ghost" className="text-muted-foreground" onClick={() => cloud.signIn()}>
-							{t("firstRun.signInReopen")}
-						</Button>
-					</div>
-				) : null}
-				</>
-			)}
-			{/* The local email/password dialog is only mounted by the cloud gate. */}
-			{localAuth.available && !cloudEnabled ? <CloudLocalSignInDialog /> : null}
-			{/* Continue once logged in, else Create account with a way to continue without one under it. */}
-			<StepAction>
-				{account ? (
-					<NextButton onClick={onNext}>{t("firstRun.continue")}</NextButton>
-				) : cloud.status === "loading" ? null : (
-					<div className="flex flex-col items-center gap-2">
-						<NextButton onClick={signIn} disabled={browserWaiting} busy={browserWaiting}>
-							{t("firstRun.signInBrowser")}
-						</NextButton>
-						{/* A sentence, not a button, with the way out underlined and in the
-						    body colour so it's plainly there without competing. */}
-						<p className="text-sm text-muted-foreground">
-							<Trans
-								t={t}
-								i18nKey="firstRun.doLater"
-								components={{
-									skip: (
-										<button
-											type="button"
-											className="!h-auto !rounded-sm !px-0 !text-sm text-foreground underline decoration-foreground/40 underline-offset-4 transition-colors hover:decoration-foreground"
-											onClick={() => {
-												// Moving on while the browser still has the sign-in page.
-												finishOnboardingAction("cloud_sign_in", "cancelled");
-												onSkip();
-											}}
-										/>
-									),
-								}}
-							/>
-						</p>
-					</div>
-				)}
 			</StepAction>
 		</StepSplit>
 	);

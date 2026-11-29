@@ -19,7 +19,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		sessions: sessions.filter((session) => session.projectId === project.id),
 	}),
 }));
-vi.mock("../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ ready: true, org: { id: "org-1" } }) }));
 
 describe("useSessionLinkNavigation", () => {
 	let queryClient: QueryClient;
@@ -51,16 +50,6 @@ describe("useSessionLinkNavigation", () => {
 		expect(useUiStore.getState().globalToasts).toEqual([]);
 	});
 
-	it("resolves a Cloud chat link without querying local workspaces", () => {
-			mocks.workspace.mockReturnValue({ isSuccess: false, data: undefined });
-			mocks.cloudProjects.mockReturnValue({ isSuccess: true, data: [{ id: "project" }] });
-			mocks.cloudSessions.mockReturnValue({ isSuccess: true, data: [{ id: "session", projectId: "project", isTerminated: false }] });
-			const { result } = renderHook(() => useSessionLinkNavigation("cloud"), { wrapper });
-			act(() => expect(result.current("ao://sessions/project/session")).toBe(true));
-			expect(mocks.navigate).toHaveBeenCalledWith("project", "session");
-			expect(useUiStore.getState().globalToasts).toEqual([]);
-			expect(mocks.workspace).not.toHaveBeenCalled();
-	});
 
 	it("opens a terminated session right away and restores it once in the background", async () => {
 		let finish!: (result: { status: "success" }) => void;

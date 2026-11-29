@@ -17,11 +17,6 @@ vi.mock("../../lib/api-client", async (importOriginal) => ({
 }));
 vi.mock("../../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: readiness.agents } }) }));
 vi.mock("../../hooks/useSettings", () => ({ useSettings: () => ({ settings: undefined }) }));
-const cloudModels = vi.hoisted(() => vi.fn());
-vi.mock("../../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ ready: true, baseUrl: "https://cp.test", userId: "user-1", client: { listUserAgentModels: cloudModels } }),
-}));
-vi.mock("../../hooks/useProviderConnections", () => ({ useProviderConnections: () => ({ data: [], isError: false }) }));
 vi.mock("../../hooks/useAgentModelsQuery", () => ({
 	agentModelsQueryOptions: (agent: string) => ({
 		queryKey: ["agent-models", agent],
@@ -433,26 +428,6 @@ describe("AgentModelPicker", () => {
 		expect(onPendingChange).not.toHaveBeenCalled();
 	});
 
-	it("lists Cloud's models for the account for a Cloud task, not this computer's", async () => {
-		cloudModels.mockResolvedValue({ source: "worker", cliVersion: "0.165.0", models: [{ id: "gpt-cloud", displayName: "GPT Cloud", default: true }] });
-		const onPendingChange = vi.fn();
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<AgentModelPicker
-					currentHarness="claude-code"
-					current={{ models: [{ id: "opus", label: "Opus" }], modelId: "opus", modelLabel: "Opus", onPickModel: vi.fn(), efforts: [], onPickEffort: vi.fn() }}
-					agentSwitch={{ projectId: "", cloudOrgId: "org-1", pending: { harness: "codex" }, onPendingChange }}
-				/>
-			</QueryClientProvider>,
-		);
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		const row = await screen.findByRole("menuitemradio", { name: /GPT Cloud/ });
-		expect(screen.queryByRole("menuitemradio", { name: /GPT X/ })).not.toBeInTheDocument();
-		expect(cloudModels).toHaveBeenCalledWith("org-1", "codex", expect.anything());
-		await user.click(row);
-		expect(onPendingChange).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex", model: "gpt-cloud" }));
-	});
 
 	it("shows the pending agent's own models and effort", async () => {
 		const user = userEvent.setup();

@@ -1,53 +1,7 @@
-// The identity provider that minted the active cloud session. "workos" is the
-// production AuthKit path; "local" is the dev-only email/password path used to
-// sign into a loopback Docker control plane running AO_CLOUD_LOCAL_AUTH (see
-// main/cloud-auth-local.ts). Local sessions are gated to unpackaged/dev builds
-// against a 127.0.0.1/localhost control plane and never reach production users.
-export type CloudAuthProvider = "workos" | "local";
-
-export interface CloudOrganization {
-	id: string;
-	slug: string;
-	displayName: string;
-	role: string;
-}
-
-export interface CloudAccount {
-	authProvider: CloudAuthProvider;
-	user: {
-		id: string;
-		email: string;
-		displayName: string;
-		/** Profile picture from the identity provider (Google, GitHub), when it has one. */
-		avatarUrl?: string;
-	};
-	/** Organizations the user belongs to. Populated by the local provider; omitted by WorkOS. */
-	organizations?: CloudOrganization[];
-	storedAt: string;
-}
-
-/**
- * What a sign-in that just completed hands the renderer once, next to its
- * account. Not part of the account, and never stored.
- */
-export interface CloudSignInContext {
-	/**
-	 * The visitor's PostHog distinct id from the orchestrator.inc website. Its
-	 * sign-in return page adds it only for visitors who accepted analytics there,
-	 * so the desktop app can link that website visit to the account.
-	 */
-	webDistinctId?: string;
-}
-
-/**
- * A completed sign-in's context, with the account it signed in, held in main
- * until the renderer takes it (once): on the session notification, or when it
- * mounts if the sign-in link was what started the app.
- */
-export interface CloudPendingSignIn {
-	account: CloudAccount;
-	signIn: CloudSignInContext;
-}
+// Telemetry keeps linking a website visit to an app user by its PostHog distinct
+// id (see renderer/lib/telemetry.ts). The AO Cloud account types that used to
+// live here are gone with the sign-in; this check goes with the telemetry
+// cleanup (F-17).
 
 // The shape the website's return page itself enforces. The placeholder ids
 // PostHog never merges are refused too: a link joins two people for good.

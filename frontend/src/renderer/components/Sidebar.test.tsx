@@ -52,8 +52,6 @@ type DragOverTestEvent = {
 
 const {
 	checkUpdateMock,
-	cloudGateState,
-	cloudSessionState,
 	dragEnds,
 	dragOvers,
 	dragStarts,
@@ -72,14 +70,6 @@ const {
 	trustedApi,
 } = vi.hoisted(
 	() => ({
-		cloudGateState: { cloudEnabled: true, localEnabled: true, client: "" },
-		cloudSessionState: {
-			configured: false,
-			session: null as null | { user: { email: string; displayName?: string } },
-			status: "unauthenticated" as "authenticated" | "loading" | "unauthenticated",
-			signIn: vi.fn(),
-			signOut: vi.fn().mockResolvedValue(undefined),
-		},
 		dragEnds: new Map<string, (event: { active: { id: string }; over: { id: string } | null }) => void>(),
 		dragOvers: new Map<string, (event: DragOverTestEvent) => void>(),
 		dragStarts: new Map<string, (event: { active: { id: string } }) => void>(),
@@ -141,22 +131,6 @@ vi.mock("../hooks/useSessionRename", async (importOriginal) => {
 		},
 	};
 });
-vi.mock("../lib/cloud-session", () => ({ useCloudSession: () => cloudSessionState }));
-vi.mock("../hooks/useCloudGate", () => ({ useCloudGate: () => cloudGateState }));
-// Local (dev-only) cloud sign-in is off in these tests; mock it like its cloud
-// siblings so the sign-in row never fires a real settings fetch.
-vi.mock("../hooks/useCloudLocalAuth", () => ({
-	useCloudLocalAuth: () => ({
-		available: false,
-		cpUrl: "",
-		register: async () => {
-			throw new Error("useCloudLocalAuth is mocked");
-		},
-		login: async () => {
-			throw new Error("useCloudLocalAuth is mocked");
-		},
-	}),
-}));
 vi.mock("../hooks/useCommandPaletteEnabled", () => ({
 	useCommandPaletteEnabled: () => commandPaletteEnabled.current,
 }));
@@ -503,11 +477,8 @@ async function openCreateProjectDialog(
 	return user;
 }
 
-// Cloud is on by default here, so the add-project flow first asks Local or
-// Cloud; these tests exercise the local sources behind "Local".
 async function openLocalProjectSources(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getByLabelText("New project"));
-	await user.click(await screen.findByRole("button", { name: "On this computer" }));
 }
 
 function fireDrag(
@@ -535,14 +506,6 @@ beforeEach(() => {
 	document.documentElement.style.removeProperty("--ao-sidebar-w");
 	commandPaletteEnabled.current = true;
 	trustedApi.current = false;
-	cloudGateState.cloudEnabled = true;
-	cloudGateState.localEnabled = true;
-	cloudGateState.client = "";
-	cloudSessionState.configured = false;
-	cloudSessionState.session = null;
-	cloudSessionState.status = "unauthenticated";
-	cloudSessionState.signIn.mockReset();
-	cloudSessionState.signOut.mockReset().mockResolvedValue(undefined);
 	useUiStore.setState({
 		developerMode: false,
 		isCommandPaletteOpen: false,
@@ -657,108 +620,12 @@ describe("Sidebar", () => {
 		}
 	});
 
-	it("shows the cloud sign-in entry point while signed out", () => {
-		cloudSessionState.configured = true;
-		renderSidebar();
 
-		const signInControls = screen.getAllByLabelText("Sign in");
-		expect(signInControls).toHaveLength(2);
-		const activeControl = signInControls.find((control) => control.tabIndex === 0);
-		expect(activeControl).toBeDefined();
-		fireEvent.click(activeControl!);
-		expect(cloudSessionState.signIn).toHaveBeenCalledOnce();
-	});
 
-	it("keeps cloud account controls visible while signed in", () => {
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "user@example.com" } };
-		renderSidebar();
 
-		expect(screen.getAllByLabelText("Signed in as user@example.com")).toHaveLength(2);
-	});
 
-	it("shows only the name in the footer row and the email in the account menu", async () => {
-		const user = userEvent.setup();
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "ada@example.com", displayName: "Ada Park" } };
-		renderSidebar();
 
-		const account = screen.getAllByLabelText("Signed in as ada@example.com").find((el) => el.tabIndex === 0)!;
-		expect(account).toHaveTextContent("Ada Park");
-		expect(account).not.toHaveTextContent("ada@example.com");
 
-		await user.click(account);
-		const menu = await screen.findByRole("menu");
-		expect(within(menu).getByText("Ada Park")).toBeVisible();
-		expect(within(menu).getByText("ada@example.com")).toBeVisible();
-		await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }));
-		// Signing out asks first, like logging out of an agent.
-		expect(await screen.findByRole("dialog", { name: "Sign out of Orchestrator Cloud?" })).toBeVisible();
-		expect(cloudSessionState.signOut).not.toHaveBeenCalled();
-	});
-
-	it("keeps the Cloud sign-in when the sign-out is cancelled", async () => {
-		const user = userEvent.setup();
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "ada@example.com", displayName: "Ada Park" } };
-		renderSidebar();
-
-		await user.click(screen.getAllByLabelText("Signed in as ada@example.com").find((el) => el.tabIndex === 0)!);
-		await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
-		const dialog = await screen.findByRole("dialog", { name: "Sign out of Orchestrator Cloud?" });
-		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-		expect(cloudSessionState.signOut).not.toHaveBeenCalled();
-	});
-
-	it("signs out once the sign-out is confirmed", async () => {
-		const user = userEvent.setup();
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "ada@example.com", displayName: "Ada Park" } };
-		renderSidebar();
-
-		await user.click(screen.getAllByLabelText("Signed in as ada@example.com").find((el) => el.tabIndex === 0)!);
-		await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
-		const dialog = await screen.findByRole("dialog", { name: "Sign out of Orchestrator Cloud?" });
-		expect(dialog).toHaveTextContent("Cached Cloud previews on this computer will be cleared");
-		await user.click(within(dialog).getByRole("button", { name: "Sign out" }));
-
-		expect(cloudSessionState.signOut).toHaveBeenCalledOnce();
-		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-	});
-
-	it("asks before signing out from the collapsed rail's account menu too", async () => {
-		const user = userEvent.setup();
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "user@example.com" } };
-		renderSidebar({ initialOpen: false });
-
-		await user.click(screen.getAllByLabelText("Signed in as user@example.com").find((el) => el.tabIndex === 0)!);
-		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-
-		expect(await screen.findByRole("dialog", { name: "Sign out of Orchestrator Cloud?" })).toBeVisible();
-		expect(cloudSessionState.signOut).not.toHaveBeenCalled();
-	});
-
-	it("opens the account menu from the collapsed rail avatar instead of signing out", async () => {
-		const user = userEvent.setup();
-		cloudSessionState.configured = true;
-		cloudSessionState.status = "authenticated";
-		cloudSessionState.session = { user: { email: "user@example.com" } };
-		renderSidebar({ initialOpen: false });
-
-		const railAvatar = screen.getAllByLabelText("Signed in as user@example.com").find((el) => el.tabIndex === 0)!;
-		await user.click(railAvatar);
-
-		expect(cloudSessionState.signOut).not.toHaveBeenCalled();
-		expect(await screen.findByRole("menuitem", { name: "Sign out" })).toBeVisible();
-	});
 
 	it("shows the Artifacts row under Automations with a count of every listed artifact, archived sessions' included", async () => {
 		const user = userEvent.setup();
@@ -1168,177 +1035,9 @@ describe("Sidebar", () => {
 		expect(navigateMock).toHaveBeenCalledWith({ to: "/sessions/$sessionId", params: { sessionId: "adhoc-1" } });
 	});
 
-	it("lists the person's Cloud standalone agents in the Scratchpad, badged, and opens each on its project's route", async () => {
-		const user = userEvent.setup();
-		renderSidebar({
-			workspaces: [
-				workspace,
-				{
-					id: STANDALONE_WORKSPACE_ID,
-					name: "Scratchpad",
-					kind: STANDALONE_PROJECT_KIND,
-					path: "",
-					sessions: [{ ...session, id: "adhoc-1", title: "baby", workspaceId: STANDALONE_WORKSPACE_ID, workspaceName: "Scratchpad" }],
-				},
-				{
-					id: "agent-1",
-					name: "Fix the flake",
-					kind: "cloud",
-					cloudOrgId: "org-1",
-					standaloneAgent: true,
-					path: "",
-					sessions: [{ ...session, id: "cloud-agent", title: "Fix the flake", workspaceId: "agent-1", workspaceName: "Fix the flake", cloud: { orgId: "org-1" } }],
-				},
-				{
-					id: "agent-shared",
-					name: "Shared agent",
-					kind: "cloud",
-					cloudOrgId: "org-2",
-					standaloneAgent: true,
-					shared: { source: "link" },
-					path: "",
-					sessions: [{ ...session, id: "shared-agent", title: "Their work", workspaceId: "agent-shared", workspaceName: "Shared agent", cloud: { orgId: "org-2", shared: true } }],
-				},
-			],
-		});
 
-		const section = document.querySelector("[data-scratchpad-section]")!;
-		expect(section).toContainElement(screen.getByText("baby"));
-		const agentRow = screen.getByText("Fix the flake").closest("[data-session-row]")!;
-		expect(section).toContainElement(agentRow as HTMLElement);
-		// Only the Cloud agent carries the cloud mark that tells it from a local one.
-		expect(within(agentRow as HTMLElement).getByRole("img", { name: "Cloud" })).toBeInTheDocument();
-		expect(within(screen.getByText("baby").closest("[data-session-row]") as HTMLElement).queryByRole("img", { name: "Cloud" })).toBeNull();
-		// It is no project of its own; a standalone agent shared with the person stays with the shared projects.
-		expect(document.querySelector('li[data-project-id="agent-1"]')).toBeNull();
-		expect(document.querySelector('li[data-project-id="agent-shared"]')).not.toBeNull();
-		// A Cloud project row carries the same cloud mark, not a text pill.
-		expect(within(document.querySelector('li[data-project-id="agent-shared"]') as HTMLElement).getByRole("img", { name: "Cloud" })).toBeInTheDocument();
-		expect(section).not.toContainElement(screen.queryByText("Their work"));
 
-		await user.click(screen.getByText("Fix the flake"));
-		expect(navigateMock).toHaveBeenCalledWith({
-			to: "/projects/$projectId/sessions/$sessionId",
-			params: { projectId: "agent-1", sessionId: "cloud-agent" },
-		});
-	});
 
-	it("opens a Cloud standalone agent shared with the person on its session, not on a board", async () => {
-		const user = userEvent.setup();
-		renderSidebar({
-			workspaces: [
-				workspace,
-				{
-					id: "agent-shared",
-					name: "Shared agent",
-					kind: "cloud",
-					cloudOrgId: "org-2",
-					standaloneAgent: true,
-					shared: { source: "link" },
-					path: "",
-					sessions: [{ ...session, id: "shared-agent", title: "Their work", workspaceId: "agent-shared", workspaceName: "Shared agent", cloud: { orgId: "org-2", shared: true } }],
-				},
-			],
-		});
-
-		const row = document.querySelector('li[data-project-id="agent-shared"]') as HTMLElement;
-		await user.click(within(row).getAllByText("Shared agent")[0]!);
-		expect(navigateMock).toHaveBeenCalledWith({
-			to: "/projects/$projectId/sessions/$sessionId",
-			params: { projectId: "agent-shared", sessionId: "shared-agent" },
-		});
-		expect(navigateMock).not.toHaveBeenCalledWith(expect.objectContaining({ to: "/projects/$projectId" }));
-	});
-
-	it("offers no new task, board, orchestrator or project settings for a Cloud standalone agent, owned or shared", async () => {
-		const user = userEvent.setup();
-		renderSidebar({
-			workspaces: [
-				workspace,
-				{
-					id: "agent-1",
-					name: "Fix the flake",
-					kind: "cloud",
-					cloudOrgId: "org-1",
-					standaloneAgent: true,
-					path: "",
-					sessions: [{ ...session, id: "cloud-agent", title: "Fix the flake", workspaceId: "agent-1", workspaceName: "Fix the flake", cloud: { orgId: "org-1" } }],
-				},
-				{
-					id: "agent-shared",
-					name: "Shared agent",
-					kind: "cloud",
-					cloudOrgId: "org-2",
-					standaloneAgent: true,
-					shared: { source: "link" },
-					path: "",
-					sessions: [{ ...session, id: "shared-agent", title: "Their work", workspaceId: "agent-shared", workspaceName: "Shared agent", cloud: { orgId: "org-2", shared: true } }],
-				},
-			],
-		});
-
-		// The person's own agent is a Scratchpad row, with no project row or project menu.
-		expect(screen.queryByLabelText("Project actions for Fix the flake")).toBeNull();
-
-		// A shared one keeps its row, but its right-click menu opens no board and
-		// starts no task in it: someone else's agent takes no session but its own.
-		const row = document.querySelector('li[data-project-id="agent-shared"]') as HTMLElement;
-		fireEvent.contextMenu(within(row).getAllByText("Shared agent")[0]!);
-		expect(await screen.findByRole("menuitem", { name: /Pin to top/ })).toBeInTheDocument();
-		for (const name of [/New task/, /Open dashboard/, /Project settings/, /Remove project/, /orchestrator/i]) {
-			expect(screen.queryByRole("menuitem", { name })).toBeNull();
-		}
-		await user.keyboard("{Escape}");
-
-		// A regular project still offers a new task and its board.
-		await user.click(screen.getByLabelText("Project actions for Project One"));
-		expect(await screen.findByRole("menuitem", { name: /New task/ })).toBeInTheDocument();
-		await user.click(await screen.findByRole("menuitem", { name: /Open dashboard/ }));
-		expect(navigateMock).toHaveBeenCalledWith({ to: "/projects/$projectId", params: { projectId: "proj-1" } });
-	});
-
-	it("never leaves the Scratchpad an empty header: an archived-only Cloud agent shows the way to its archive", async () => {
-		const user = userEvent.setup();
-		const agent = (sessions: WorkspaceSession[]): WorkspaceSummary => ({
-			id: "agent-1", name: "Fix the flake", kind: "cloud", cloudOrgId: "org-1", standaloneAgent: true, path: "", sessions,
-		});
-		const agentSession = { ...session, id: "cloud-agent", title: "Fix the flake", workspaceId: "agent-1", workspaceName: "Fix the flake", cloud: { orgId: "org-1" } };
-
-		// Archived, its only session is not a row, but the section keeps one row:
-		// the archive, where it can be opened and restored.
-		renderSidebar({ workspaces: [workspace, agent([{ ...agentSession, isTerminated: true }])] });
-		const section = document.querySelector("[data-scratchpad-section]") as HTMLElement;
-		expect(section).not.toBeNull();
-		expect(within(section).queryByText("Fix the flake")).toBeNull();
-		await user.click(within(section).getByRole("button", { name: "Archived sessions, 1" }));
-		expect(navigateMock).toHaveBeenCalledWith({ to: "/sessions" });
-		cleanup();
-
-		// Active, the session is the row, and there is no archive row.
-		renderSidebar({ workspaces: [workspace, agent([agentSession])] });
-		const active = document.querySelector("[data-scratchpad-section]") as HTMLElement;
-		expect(within(active).getByText("Fix the flake")).toBeInTheDocument();
-		expect(within(active).queryByRole("button", { name: /^Archived sessions, / })).toBeNull();
-		cleanup();
-
-		// A local Scratchpad still shows its sessions beside an archived agent.
-		renderSidebar({
-			workspaces: [
-				workspace,
-				{
-					id: STANDALONE_WORKSPACE_ID,
-					name: "Scratchpad",
-					kind: STANDALONE_PROJECT_KIND,
-					path: "",
-					sessions: [{ ...session, id: "adhoc-1", title: "baby", workspaceId: STANDALONE_WORKSPACE_ID, workspaceName: "Scratchpad" }],
-				},
-				agent([{ ...agentSession, isTerminated: true }]),
-			],
-		});
-		const local = document.querySelector("[data-scratchpad-section]") as HTMLElement;
-		expect(local).toContainElement(screen.getByText("baby"));
-		expect(within(local).queryByRole("button", { name: /^Archived sessions, / })).toBeNull();
-	});
 
 	it("shows the Sessions section with its + before any standalone session exists", async () => {
 		const user = userEvent.setup();
@@ -1744,43 +1443,9 @@ describe("Sidebar", () => {
 		expect(spawnMock).toHaveBeenCalledTimes(existing ? 0 : 1);
 	});
 
-	it("lists a shared project's orchestrator for its guest and offers none of the owner's actions", async () => {
-		const orchestrator: WorkspaceSession = { ...session, id: "shared-orc", workspaceId: "proj-1", kind: "orchestrator", title: "Shared orchestrator" };
-		const shared: WorkspaceSummary = { ...workspace, kind: "cloud", cloudOrgId: "org-elsewhere", shared: { byName: "Alice" }, sessions: [orchestrator] };
-		renderSidebar({ workspaces: [shared], expandedProjectIds: ["proj-1"] });
-		await userEvent.click(await screen.findByText("Shared orchestrator"));
-		expect(navigateMock).toHaveBeenCalledWith({
-			to: "/projects/$projectId/sessions/$sessionId",
-			params: { projectId: "proj-1", sessionId: "shared-orc" },
-		});
-		expect(screen.queryByRole("button", { name: "Project actions for Project One" })).toBeNull();
-		await userEvent.click(screen.getByRole("button", { name: "Open Project One orchestrator" }));
-		expect(spawnMock).not.toHaveBeenCalled();
-	});
 
-	it("never offers a guest to start an orchestrator in a shared project", () => {
-		const shared: WorkspaceSummary = { ...workspace, kind: "cloud", cloudOrgId: "org-elsewhere", shared: {}, sessions: [session] };
-		renderSidebar({ workspaces: [shared], expandedProjectIds: ["proj-1"] });
-		expect(screen.queryByRole("button", { name: "Spawn Project One orchestrator" })).toBeNull();
-		expect(screen.getByText("fix login")).toBeTruthy();
-	});
 
-	it("offers a guest no Archive on a session shared with them, and keeps it on the owner's own", async () => {
-		const sharedSession: WorkspaceSession = { ...session, cloud: { orgId: "org-elsewhere", shared: true } };
-		const shared: WorkspaceSummary = { ...workspace, kind: "cloud", cloudOrgId: "org-elsewhere", shared: {}, sessions: [sharedSession] };
-		renderSidebar({ workspaces: [shared], expandedProjectIds: ["proj-1"] });
-		expect(screen.getByText("fix login")).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "Archive session" })).toBeNull();
-		cleanup();
-		renderSidebar({ workspaces: [{ ...workspace, kind: "cloud", cloudOrgId: "org-mine", sessions: [{ ...session, cloud: { orgId: "org-mine" } }] }], expandedProjectIds: ["proj-1"] });
-		expect(screen.getByRole("button", { name: "Archive session" })).toBeTruthy();
-	});
 
-	it("keeps the owner's project actions on a project of their own", () => {
-		renderSidebar({ workspaces: [{ ...workspace, kind: "cloud", cloudOrgId: "org-mine", sessions: [session] }], expandedProjectIds: ["proj-1"] });
-		expect(screen.getByRole("button", { name: "Project actions for Project One" })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Spawn Project One orchestrator" })).toBeTruthy();
-	});
 
 	it("returns to the project board from an orchestrator session without collapsing", async () => {
 		const user = userEvent.setup();
@@ -2569,38 +2234,7 @@ describe("Sidebar", () => {
 		expect(dialog).toHaveTextContent("repository folder");
 	});
 
-	it("names a Cloud project's removal as a permanent delete, unlike a local one", async () => {
-		const user = userEvent.setup();
-		const cloudProject: WorkspaceSummary = { ...workspace, id: "cloud-1", name: "Cloud One", kind: "cloud", cloudOrgId: "org-1", path: "", sessions: [] };
-		const onRemoveProject = renderSidebar({ workspaces: [cloudProject] });
 
-		await user.click(screen.getByLabelText("Project actions for Cloud One"));
-		expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
-		await user.click(await screen.findByRole("menuitem", { name: "Delete project" }));
-
-		const dialog = await screen.findByRole("dialog", { name: "Delete project" });
-		expect(dialog).toHaveTextContent("This will permanently delete Cloud One");
-		// No grey explainer under the lead: it said what the lead already says.
-		expect(dialog).not.toHaveTextContent("sandboxes");
-		expect(within(dialog).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
-		await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
-		await waitFor(() => expect(onRemoveProject).toHaveBeenCalledWith("cloud-1", true));
-	});
-
-	it("offers no Delete project on a Cloud project someone else shared: only its own organization deletes it", async () => {
-		const user = userEvent.setup();
-		const sharedProject: WorkspaceSummary = { ...workspace, id: "their-cloud", name: "Their Cloud", kind: "cloud", cloudOrgId: "org-2", path: "", sessions: [], shared: { source: "link" } };
-		renderSidebar({ workspaces: [sharedProject] });
-
-		// The guest's row has no project ⋮ menu; its right-click menu is the way in.
-		expect(screen.queryByLabelText("Project actions for Their Cloud")).toBeNull();
-		const row = document.querySelector('li[data-project-id="their-cloud"]') as HTMLElement;
-		fireEvent.contextMenu(within(row).getAllByText("Their Cloud")[0]!);
-		expect(await screen.findByRole("menuitem", { name: /Pin to top/ })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Delete project" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Remove project" })).not.toBeInTheDocument();
-		await user.keyboard("{Escape}");
-	});
 
 	it("warns when removing a project would hide open pull requests", async () => {
 		const user = userEvent.setup();
@@ -4003,35 +3637,6 @@ describe("Sidebar", () => {
 		);
 	});
 
-	it("goes Home, not to a board, when archiving the active pinned Cloud standalone agent", async () => {
-		mockParams.projectId = "agent-1";
-		mockParams.sessionId = "cloud-agent";
-		renderSidebar({
-			workspaces: [
-				workspace,
-				{
-					id: "agent-1",
-					name: "Fix the flake",
-					kind: "cloud",
-					cloudOrgId: "org-1",
-					standaloneAgent: true,
-					path: "",
-					sessions: [{
-						...session, id: "cloud-agent", title: "Fix the flake", workspaceId: "agent-1", workspaceName: "Fix the flake",
-						cloud: { orgId: "org-1" }, isPinned: true, pinnedAt: "2026-06-30T01:00:00Z",
-					}],
-				},
-			],
-		});
-
-		const sessionsList = screen.getByTestId(`session-list-${STANDALONE_WORKSPACE_ID}`);
-		// The Sessions list badges Cloud agents in their label.
-		const row = within(sessionsList).getByLabelText("Open Fix the flake · Cloud").closest<HTMLElement>("[data-session-row]")!;
-		await confirmArchiveFromRow(row);
-
-		await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: "/" }));
-		expect(navigateMock).not.toHaveBeenCalledWith(expect.objectContaining({ to: "/projects/$projectId" }));
-	});
 
 	it("shifts to the adjacent session when killing an active pinned session with multiple remaining sessions", async () => {
 		mockParams.projectId = "proj-1";

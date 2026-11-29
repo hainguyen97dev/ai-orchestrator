@@ -97,16 +97,16 @@ Import a workspace's chats and open each one once before you archive the workspa
 <Steps>
 <Step>
 
-### Create a Cloud project
+### Add the repository as a project
 
-Follow [Cloud sessions](/guides/cloud) to create a project from the same GitHub repository. Each session gets its own remote workspace, as in Conductor Cloud.
+Add the same GitHub repository as a local project with **Add project → Clone from Git**. Each session gets its own worktree on your computer.
 
 </Step>
 <Step>
 
 ### Copy your scripts
 
-Open the Cloud project's **Project settings** and copy each Conductor Cloud setting by hand:
+Open the project's **Project settings** and copy each Conductor Cloud setting by hand:
 
 - **Scripts → Setup:** your Cloud Computer install script first, then the repository's setup script.
 - **Scripts → Cleanup:** the archive script.
@@ -114,7 +114,7 @@ Open the Cloud project's **Project settings** and copy each Conductor Cloud sett
 - **Cues:** each run action.
 - **Instructions:** the general prompt.
 
-Orchestrator Cloud does not set the `CONDUCTOR_*` variables. Use `$AO_WORKTREE_PATH` for `$CONDUCTOR_ROOT_PATH` and `$CONDUCTOR_WORKSPACE_PATH`, and `$AO_SESSION_ID` for `$CONDUCTOR_WORKSPACE_NAME`. Conductor Cloud ran Amazon Linux; check package commands such as `dnf install` in the new workspace.
+Orchestrator does not set the `CONDUCTOR_*` variables. Use `$AO_WORKTREE_PATH` for `$CONDUCTOR_ROOT_PATH` and `$CONDUCTOR_WORKSPACE_PATH`, and `$AO_SESSION_ID` for `$CONDUCTOR_WORKSPACE_NAME`. Conductor Cloud ran Amazon Linux; check package commands such as `dnf install` in the new workspace.
 
 </Step>
 <Step>

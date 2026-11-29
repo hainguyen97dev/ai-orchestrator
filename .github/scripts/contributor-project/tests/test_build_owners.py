@@ -49,7 +49,7 @@ class OwnerBuilderTests(unittest.TestCase):
             "package-lock.json", "frontend/pnpm-lock.yaml", "go.sum", "yarn.lock",
             "vendor/import.go", "a/generated/code.ts", "a/gen/code.go", "a/dist/bundle.js",
             "test/__snapshots__/ui.snap", "api.pb.go", "backend/internal/httpd/apispec/openapi.yaml",
-            "frontend/src/api/schema.ts", "packages/cloud-client/src/schema.ts",
+            "frontend/src/api/schema.ts",
         ]]
         _, baseline = build([pr(1, files=[source], reviewers=["seed0"])])
         _, actual = build([pr(1, files=[source] + mechanical, reviewers=["seed0"])])

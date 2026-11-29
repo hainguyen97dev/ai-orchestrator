@@ -1,20 +1,13 @@
 import { apiClient } from "../lib/api-client";
 import { apiErrorException } from "../lib/api-error-exception";
 import type { WorkspaceSession } from "../types/workspace";
-import { useCloudCp } from "./useCloudCp";
 
 /**
  * Sends a message to the session's worker agent the way its mode takes one:
- * Cloud through the control plane, a chat session as a conversation message,
- * a terminal session as typed input.
+ * a chat session as a conversation message, a terminal session as typed input.
  */
 export function useSendToSessionWorker(session: WorkspaceSession) {
-	const { client: cloudClient } = useCloudCp();
 	return async (message: string, fallbackError: string) => {
-		if (session.cloud) {
-			await cloudClient.sendSessionMessage(session.cloud.orgId, session.id, { text: message });
-			return;
-		}
 		if (session.mode === "chat") {
 			const { error } = await apiClient.POST("/api/v1/sessions/{sessionId}/conversation/messages", {
 				params: { path: { sessionId: session.id } },

@@ -165,11 +165,10 @@ run: |
     );
   });
 
-  it("passes the LDAP sign-in directory through and no longer needs WorkOS", async () => {
+  it("needs neither the LDAP sign-in directory nor WorkOS", async () => {
     const contents = await readFile(artifactBuilder, "utf8");
 
-    expect(contents).toContain("VITE_AO_LDAP_URL: ${{ vars.VITE_AO_LDAP_URL }}");
-    expect(contents).toContain("VITE_AO_LDAP_BASE_DN: ${{ vars.VITE_AO_LDAP_BASE_DN }}");
+    expect(contents).not.toContain("VITE_AO_LDAP");
     expect(contents).not.toContain("VITE_WORKOS_CLIENT_ID");
   });
 
@@ -195,14 +194,5 @@ run: |
     expect(host).toContain("name: linux-arm64-host\n          path: frontend/dist-artifact/ao-host-linux-arm64.tar.gz");
     expect(host).toContain("name: digest-linux-arm64-host");
     expect(host).toContain("github.event.pull_request.number || github.run_id");
-  });
-
-  it("takes Teams for stable builds only from the VITE_AO_TEAMS repository variable", async () => {
-    const contents = await readFile(artifactBuilder, "utf8");
-
-    expect(contents).toContain("VITE_AO_TEAMS: ${{ vars.VITE_AO_TEAMS }}");
-    // Never forced on in the workflow itself: stable gets Teams only when
-    // someone sets the variable.
-    expect(contents).not.toMatch(/VITE_AO_TEAMS:\s*["']?on\b/);
   });
 });

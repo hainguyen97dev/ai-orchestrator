@@ -20,17 +20,8 @@ const cloudMocks = vi.hoisted(() => ({
 	connections: [] as Array<{ provider: string; label?: string; validationState: string }>,
 }));
 
-vi.mock("../../hooks/useCloudGate", () => ({
-	useCloudGate: () => ({ cloudEnabled: cloudMocks.cloudEnabled, localEnabled: true, client: "" }),
-}));
 
-vi.mock("../../hooks/useCloudOrg", () => ({
-	useCloudOrg: () => ({ org: cloudMocks.org, isLoading: false, error: null, ready: cloudMocks.org !== undefined }),
-}));
 
-vi.mock("../../hooks/useProviderConnections", () => ({
-	useProviderConnections: () => ({ data: cloudMocks.connections, isSuccess: true }),
-}));
 
 // Claude Code and Codex list their subscription accounts on the Account tab.
 // Most tests here use them as sample harnesses for the Account card every
@@ -1580,85 +1571,10 @@ describe("HarnessSettingsSection", () => {
 		expect(within(row).queryByRole("button", { name: "Show diagnostics" })).toBeNull();
 	});
 
-	it("keeps the local view free of cloud logins", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		renderSection();
 
-		const claudeRow = await findListRow("claude-code");
-		expect(screen.getByRole("radio", { name: "Local" })).toHaveAttribute("aria-checked", "true");
-		expect(screen.queryByRole("button", { name: "Login" })).toBeNull();
-		expect(within(claudeRow).queryByText(/Cloud/)).toBeNull();
-		expect(screen.getByText("Goose")).toBeInTheDocument();
-	});
 
-	it("logs cloud harnesses in from the cloud view", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		cloudMocks.connections = [{ provider: "codex", label: "default", validationState: "valid" }];
-		const user = userEvent.setup();
-		renderSection();
-		await screen.findByText("Goose");
 
-		await user.click(screen.getByRole("radio", { name: "Cloud" }));
-		// Only cloud-supported harnesses, with no local install or login controls.
-		expect(screen.queryByText("Goose")).toBeNull();
-		const claudeRow = screen.getByText("Claude Code").closest('[data-agent="claude-code"]') as HTMLElement;
-		expect(within(claudeRow).getByText("Not connected")).toBeInTheDocument();
-		// A disclosure and one cloud login action; no local install controls.
-		expect(within(claudeRow).getAllByRole("button")).toHaveLength(2);
-		expect(within(claudeRow).getByText("API version not reported")).toBeInTheDocument();
-		await user.click(within(claudeRow).getByRole("button", { name: "Login" }));
-		expect(within(claudeRow).getByTestId("cloud-harness-login")).toBeInTheDocument();
-		expect(within(claudeRow).queryByRole("button", { name: "Login" })).toBeNull();
-		await user.click(within(claudeRow).getByRole("button", { name: "Cancel" }));
-		expect(within(claudeRow).queryByTestId("cloud-harness-login")).toBeNull();
 
-		const codexRow = screen.getByText("Codex").closest('[data-agent="codex"]') as HTMLElement;
-		expect(within(codexRow).getByText("Connected")).toBeInTheDocument();
-		expect(within(codexRow).queryByRole("button", { name: "Install" })).toBeNull();
-		expect(within(codexRow).queryByRole("button", { name: "Refresh login" })).toBeNull();
-		await user.click(within(codexRow).getByRole("button", { name: "Expand Codex options" }));
-		await user.click(within(codexRow).getByRole("button", { name: "Refresh login" }));
-		expect(within(codexRow).getByRole("button", { name: "Log in with ChatGPT" })).toBeInTheDocument();
-	});
-
-	it("reads a harness as connected only from its valid default connection", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		// Several connections for one provider: whichever comes last must not decide.
-		cloudMocks.connections = [
-			{ provider: "codex", label: "default", validationState: "valid" },
-			{ provider: "codex", label: "secondary", validationState: "invalid" },
-			{ provider: "claude-code", label: "default", validationState: "invalid" },
-			{ provider: "claude-code", label: "secondary", validationState: "valid" },
-		];
-		renderSection(undefined, undefined, "cloud");
-
-		const codexRow = await findAgentRow("codex");
-		expect(within(codexRow).getByText("Connected")).toBeInTheDocument();
-		const claudeRow = screen.getByText("Claude Code").closest('[data-agent="claude-code"]') as HTMLElement;
-		expect(within(claudeRow).getByText("Not connected")).toBeInTheDocument();
-	});
-
-	it("opens straight into the cloud view when asked", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = { id: "org-1" };
-		renderSection(undefined, undefined, "cloud");
-
-		expect(await screen.findByRole("radio", { name: "Cloud" })).toHaveAttribute("aria-checked", "true");
-		expect((await screen.findAllByRole("button", { name: "Login" })).length).toBeGreaterThan(0);
-		expect(screen.queryByText("Goose")).toBeNull();
-	});
-
-	it("asks to sign in to AO Cloud in the cloud view when signed out", async () => {
-		cloudMocks.cloudEnabled = true;
-		cloudMocks.org = undefined;
-		renderSection(undefined, undefined, "cloud");
-
-		expect(await screen.findByText(/Sign in to Orchestrator Cloud/)).toBeInTheDocument();
-		expect(screen.queryByText("Claude Code")).toBeNull();
-	});
 
 	it("offers no cloud view while the cloud feature is off", async () => {
 		cloudMocks.cloudEnabled = false;

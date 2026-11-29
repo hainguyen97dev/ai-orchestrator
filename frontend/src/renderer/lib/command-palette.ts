@@ -90,7 +90,6 @@ export type CommandAction =
 	| { kind: "copy-pr-url"; url: string }
 	| { kind: "trigger-review"; sessionId: string }
 	| { kind: "toggle-theme" }
-	| { kind: "open-shared-link" }
 	| { kind: "report-problem" }
 	/** Runs a menu's own handler, as its context menu would. */
 	| { kind: "run"; run: () => void }
@@ -185,7 +184,6 @@ export type CommandPaletteContext = {
 	 */
 	reviewStatesBySessionId?: Readonly<Record<string, PRReviewState[]>>;
 	/** Signed in to Cloud, so a shared session's link can be opened. */
-	cloudReady?: boolean;
 };
 
 // Sessions sit above Projects, as in the sidebar. The palette places
@@ -844,15 +842,6 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 		keywords: ["bug", "report", "issue", "triage", "feedback"],
 		action: { kind: "report-problem" },
 	});
-	if (ctx.cloudReady) {
-		items.push({
-			id: "global-open-shared-link",
-			group: "global",
-			title: t("command.openSharedLink"),
-			keywords: ["share", "shared", "link", "invite", "cloud"],
-			action: { kind: "open-shared-link" },
-		});
-	}
 
 	return items;
 }

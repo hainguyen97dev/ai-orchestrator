@@ -2,23 +2,19 @@ import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { apiErrorException } from "../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { Cloud, Folder, Plus, StickyNote } from "@/components/app-icons";
+import { Folder, Plus, StickyNote } from "@/components/app-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { fetchWorkspaceFilePaths, seedOpeningLocalEcho, useStageAttachments, type ConversationLocalEcho } from "../hooks/useConversation";
 import { purgeFileAttachments, type FileAttachmentPayload } from "../hooks/useFileAttachments";
 import { apiErrorMessage } from "../lib/api-client";
-import { PLAN_REFUSAL_CODES } from "../lib/cloud-cp/client";
 import { dropReportPrompt, sessionNameFromBrief } from "../lib/report-problem";
 import { chatDraftScopeKey, newChatDraftScope, readChatSessionDraft, writeChatAttachments, writeChatComposerText } from "../lib/chat-drafts";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { openComposerModelPicker, toggleComposerDictation } from "../lib/composer-shortcuts";
 import { useSessionShortcut } from "../hooks/useAppShortcut";
-import { CLOUD_PROJECT_KIND, CLOUD_STANDALONE_WORKSPACE_ID, isScratchpadWorkspace, STANDALONE_WORKSPACE_ID } from "../types/workspace";
-import { useCloudOffering } from "../hooks/useCloudOffering";
-import { STANDALONE_AGENTS_FEATURE } from "../lib/cloud-offering";
-import { standaloneAgentProjectId } from "../lib/cloud-standalone-agents";
+import { isScratchpadWorkspace, STANDALONE_WORKSPACE_ID } from "../types/workspace";
 import type { ApprovalMode, ChatConfigOption, ChatConfigOptionValue, ChatModel, ConversationSnapshot, TurnSettings } from "../types/conversation";
 import { readChatSettingsTemplate, readChatSkills } from "../lib/chat-settings-template";
 import { agentModelDisplayLabel } from "../lib/agent-model-choices";
@@ -38,7 +34,6 @@ import { agentAccountLabel, agentAccountUsable, oneRowPerLogin, useAgentAccounts
 import type { AccountChoice } from "./chat/AgentSwitchPicker";
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
-import { MAX_CLOUD_CP_BINARY_BYTES } from "../../shared/cloud-binary";
 
 /**
  * New task as a chat that has no session yet. The first send creates the
@@ -52,7 +47,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 	const navigate = useNavigate();
 	const router = useRouter();
 	const queryClient = useQueryClient();
-	// A Cloud task's session starts spinning up as the page opens (not Coder's).
 	const task = useTaskLaunch({ projectId });
 	const hostAccounts = useAgentAccounts(Boolean(task.account));
 	const providerRows = task.account ? (hostAccounts.data ?? []).filter((row) => row.provider === task.account?.provider) : [];
@@ -144,20 +138,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 		if (preparedId && lastReadAt) notePreparationUsed(preparedId, lastReadAt);
 	}, [lastReadAt, notePreparationUsed, preparedId]);
 	const stagePrepared = useStageAttachments(preparedId);
-	// A Cloud task carries files when its control plane takes them: they ride
-	// the first message of its Chat session, in a project or of its own
-	// (createCloudTask), up to the size one upload may be.
-	const cloudOffering = useCloudOffering(task.isCloudProject);
-	const cloudFiles = useMemo(() => task.isCloudProject && cloudOffering.maxAttachmentBytes !== undefined
-		? { maxBytes: Math.min(cloudOffering.maxAttachmentBytes, MAX_CLOUD_CP_BINARY_BYTES) } : undefined,
-	[cloudOffering.maxAttachmentBytes, task.isCloudProject]);
-	// A draft keeps the files it brought from a target that takes them; here
-	// they stay with why this target takes none, until they are removed.
-	const attachmentsRefusal = task.isCloudProject && cloudOffering.loaded && !cloudFiles
-		? projectId === CLOUD_STANDALONE_WORKSPACE_ID
-			? t("newTask.cloudAttachmentsUnsupported", { defaultValue: "File attachments are not supported for cloud tasks yet." })
-			: t("newTask.cloudProjectNoFiles", { defaultValue: "Files can't start a task in this Cloud project yet. Remove them to continue." })
-		: undefined;
 	const workspaceReady = Boolean(preparedId && workspaceFiles.data);
 	// Files staged into one project's worktree do not exist in another's.
 	const attachmentsProject = useRef(projectId);
@@ -165,20 +145,18 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 		attachmentsProject.current = projectId;
 		writeChatAttachments(draftScope, []);
 	}
-	// "/" skills come from this computer's agent; a Cloud task's agent runs in its sandbox without them.
-	const skills = useMemo(() => task.isCloudProject ? [] : readChatSkills(task.agent.value, projectId), [projectId, task.agent.value, task.isCloudProject]);
+	const skills = useMemo(() => readChatSkills(task.agent.value, projectId), [projectId, task.agent.value]);
 	const snapshot = useMemo<ConversationSnapshot>(
 		() => ({ ...startingConversationSnapshot(draftId, task.agent.value || "claude-code"), controller: { state: "ready" } }),
 		[draftId, task.agent.value],
 	);
 	// A session of this agent already reported its own settings: draw exactly those
 	// controls, holding this chat's choices, so the bar never changes on handoff.
-	// Those are this computer's agent's. A Cloud task's agent runs in its sandbox,
-	// and its session's bar lists Cloud's own models, so the bar here does too.
+	// Those are this computer's agent's.
 	const harness = task.agent.value;
 	const template = useMemo(
-		() => task.isCloudProject ? undefined : readChatSettingsTemplate(harness),
-		[harness, task.isCloudProject],
+		() => readChatSettingsTemplate(harness),
+		[harness],
 	);
 	const barFor = (settings: TurnSettings): LaunchSettings => {
 		const providerOptions = template ? draftProviderOptions(template.options, harness, task.chatModels, settings, task.approvalModes) : undefined;
@@ -190,9 +168,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 			configOptions: providerOptions,
 			showApprovalMode: !task.approvalModes || task.approvalModes.length > 0,
 			approvalModes: task.approvalModes,
-			// A Cloud task with no model picked runs the project's or the agent's
-			// default, as the New Task picker words it; it needs no choice.
-			...(task.isCloudProject ? { unsetModelLabel: t("newTask.cloudConfiguredDefault") } : {}),
 		};
 	};
 	const barSettings = barFor(task.turnSettings);
@@ -228,21 +203,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 			replace: true,
 		});
 	}, [navigate, pendingLaunch, projectId, report]);
-	// A request placed before the Cloud lists answered, or an old link, can name
-	// a Cloud standalone agent's project. An agent takes no new task: once the
-	// lists know it, the page moves to where one starts, another agent beside the
-	// person's own and the Scratchpad beside one shared with them. A report page
-	// already goes back to Scratchpad by itself (below), keeping its report flag.
-	const listedWorkspaces = useWorkspaceQuery({ enabled: true }).data;
-	const agentWorkspace = listedWorkspaces?.find((workspace) => workspace.id === projectId && workspace.standaloneAgent);
-	useEffect(() => {
-		if (!agentWorkspace || pendingLaunch || report) return;
-		void navigate({
-			to: "/new",
-			search: { project: agentWorkspace.shared ? undefined : CLOUD_STANDALONE_WORKSPACE_ID },
-			replace: true,
-		});
-	}, [agentWorkspace, navigate, pendingLaunch, report]);
 	const resolveLaunch = (clientMessageId: string) => {
 		clearPendingLaunch(hostKey, clientMessageId);
 		setLaunchRevision((revision) => revision + 1);
@@ -270,13 +230,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 		};
 	}, [router]);
 
-	// A Coder project keeps the New Task dialog and its own start-up: a link here hands over to it.
-	useEffect(() => {
-		if (!task.isCoderCloudProject) return;
-		void navigate({ to: "/new", search: {}, replace: true });
-		useUiStore.getState().requestNewTask(projectId);
-	}, [navigate, projectId, task.isCoderCloudProject]);
-
 	// Load the session page's code now: a first visit otherwise renders the
 	// router's empty pending frame between this page and the session.
 	useEffect(() => {
@@ -290,18 +243,16 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 		interfaceMode: "chat" | "tui",
 		target: { projectId: string; },
 	) => {
-		// The session's chat shows the brief from its first frame; cloud and
-		// terminal sessions open on their own surfaces and need none of it.
-		const sessionChat = !taskRef.current.isCloudProject && interfaceMode === "chat";
+		// The session's chat shows the brief from its first frame; terminal
+		// sessions open on their own surface and need none of it.
+		const sessionChat = interfaceMode === "chat";
 		if (sessionChat) {
 			seedOpeningLocalEcho(queryClient, sessionId, brief);
 			rememberLaunchSettings(queryClient, sessionId, settings);
 			rememberOpeningStart(queryClient, sessionId, brief.createdAt);
 		}
-		// A Cloud task is already on the board (the launch refreshed the Cloud list).
-		if (!taskRef.current.isCloudProject) await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
-		// A Cloud standalone agent opens in the project the control plane made for it.
-		const sessionProjectId = target.projectId === CLOUD_STANDALONE_WORKSPACE_ID ? standaloneAgentProjectId(sessionId) : target.projectId;
+		await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
+		const sessionProjectId = target.projectId;
 		// After the composer settles this send, so its draft never outlives the page.
 		// Someone who has since left, or opened another new task, stays where they are.
 		setTimeout(() => {
@@ -469,11 +420,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 	) : typeof task.modelWarning === "string" ? (
 		<div className="flex items-center gap-2 px-1">
 			<p role="status" className="min-w-0 text-xs text-warning">{task.modelWarning}</p>
-			{task.modelWarningRetries ? (
-				<Button size="xs" variant="ghost" className="shrink-0" onClick={() => void task.refreshModels().catch(() => undefined)}>
-					{t("newTask.modelNotice.retry")}
-				</Button>
-			) : null}
 		</div>
 	) : task.modelWarning;
 
@@ -505,15 +451,9 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 				localEchos={echo ? [echo] : undefined}
 				openingStartedAt={echo?.createdAt}
 				// A local chat's session composer takes over what is typed while it starts.
-				followUpWhileOpening={!task.isCloudProject && task.effectiveInterface === "chat" && !fallbackStarting}
+				followUpWhileOpening={task.effectiveInterface === "chat" && !fallbackStarting}
 				composerRef={composerRef}
-				// A Cloud task whose control plane takes no files offers none. A send
-				// whose answer was lost keeps the files it went with until its outcome
-				// is known: its retry carries them under the same request, and only a
-				// new send meets a target that takes none.
-				holdAttachments={!task.isCloudProject || Boolean(cloudFiles) || Boolean(pendingLaunch)}
-				cloudAttachments={cloudFiles}
-				attachmentsRefusal={pendingLaunch ? undefined : attachmentsRefusal}
+				holdAttachments
 				onHeldAttachmentsChange={onHeldAttachmentsChange}
 				onStageAttachments={workspaceReady ? stagePrepared : undefined}
 				filePaths={workspaceFiles.data?.paths}
@@ -527,7 +467,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 				}
 				onSend={send}
 				busy={pending}
-				// The Cloud session started for this task is still coming up.
 				// The session's own composer controls from the start: the same bar, held
 				// still once sent, with the agent at the top of the model menu.
 				draftSettings={frozen ? (frozenSettings ? <LaunchSettingsBar {...frozenSettings} /> : null) : (
@@ -546,7 +485,6 @@ export function NewChatPage({ projectId, report }: { projectId: string; report?:
 							// session to switch yet, picking another agent changes it at once.
 							agentSwitch={{
 								projectId: task.catalogProjectId,
-								cloudOrgId: task.catalogCloudOrgId,
 								agents: task.agentChoices,
 								disabled: task.agent.disabled,
 								onPendingChange: (next) => {
@@ -603,7 +541,6 @@ function draftProviderOptions(options: ChatConfigOption[], harness: string, mode
 		if (listedEfforts.length !== offered.size || listedEfforts.some((value) => !offered.has(value))) return undefined;
 		out.push({ ...effort, currentValue: settings.reasoningEffort || "default" });
 	}
-	// A Cloud task sends its permission choice with the opening prompt, as a local one does.
 	if (grouped.mode) {
 		// Only choices a new task can start with: those with an AO permission equivalent.
 		const choices = grouped.mode.choices.filter((choice) => choice.permissionMode && (!approvalModes || approvalModes.includes(choice.permissionMode)));
@@ -632,7 +569,7 @@ function sendIsUncertain(error: unknown): boolean {
 	const status = "status" in error && typeof error.status === "number" ? error.status : undefined;
 	if (status !== undefined && (status === 0 || status >= 500)) return true;
 	// A plan's limit has its own message and its Upgrade; any other 429 is retried.
-	if (status === 429) return !(code && PLAN_REFUSAL_CODES.has(code));
+	if (status === 429) return true;
 	if (code) return POST_START_ERRORS.has(code);
 	return error.name !== "TaskCreateError";
 }
@@ -700,37 +637,19 @@ function catalogModelFor(choice: { value: string; name: string }, harness: strin
 function NewChatProjectPicker({ projectId, disabled, onChange }: { projectId: string; disabled?: boolean; onChange: (projectId: string) => void }) {
 	const { t } = useTranslation();
 	const workspaces = useWorkspaceQuery().data ?? [];
-	// A Cloud standalone agent is offered beside the local scratchpad wherever
-	// this machine's Cloud workspace starts them.
-	const offering = useCloudOffering(true);
-	const cloudStandalone = offering.ready && Boolean(offering.org) && offering.features.includes(STANDALONE_AGENTS_FEATURE);
-	// A Cloud project's page lists Cloud projects beside local ones; a local
-	// project's page lists local projects only, as it always has.
-	const onCloudProject = projectId === CLOUD_STANDALONE_WORKSPACE_ID ||
-		workspaces.some((workspace) => workspace.id === projectId && workspace.kind === CLOUD_PROJECT_KIND);
-	// Scratchpads, the local one and Cloud standalone agents' projects, are not projects to pick.
+	// Scratchpads are not projects to pick.
 	const projects = workspaces.filter(
-		(workspace) => workspace.id !== STANDALONE_WORKSPACE_ID && !isScratchpadWorkspace(workspace) &&
-			(onCloudProject || workspace.kind !== CLOUD_PROJECT_KIND),
+		(workspace) => workspace.id !== STANDALONE_WORKSPACE_ID && !isScratchpadWorkspace(workspace),
 	);
-	const cloudProjectIds = new Set([
-		CLOUD_STANDALONE_WORKSPACE_ID,
-		...projects.filter((project) => project.kind === CLOUD_PROJECT_KIND).map((project) => project.id),
-	]);
 	const projectOptions = [
 		{ value: STANDALONE_WORKSPACE_ID, label: t("standalone.workspaceName") },
-		...(cloudStandalone || projectId === CLOUD_STANDALONE_WORKSPACE_ID
-			? [{ value: CLOUD_STANDALONE_WORKSPACE_ID, label: t("standalone.cloudWorkspaceName") }]
-			: []),
 		...projects.map((project) => ({ value: project.id, label: project.name })),
 	];
 	// A project that is not (or not yet) listed, such as one still loading or deleted,
 	// reads as unselected rather than as the scratchpad.
 	const selectedProjectName = projectId === STANDALONE_WORKSPACE_ID
 		? t("standalone.workspaceName")
-		: projectId === CLOUD_STANDALONE_WORKSPACE_ID
-			? t("standalone.cloudWorkspaceName")
-			: projects.find((project) => project.id === projectId)?.name ?? t("newTask.selectProject");
+		: projects.find((project) => project.id === projectId)?.name ?? t("newTask.selectProject");
 	const hostLabel = undefined;
 	const requestCreateProject = useUiStore((state) => state.requestCreateProject);
 	return (
@@ -755,14 +674,14 @@ function NewChatProjectPicker({ projectId, disabled, onChange }: { projectId: st
 			}}
 			renderTrigger={() => (
 				<span className="inline-flex min-w-0 items-center gap-1.5">
-					<ProjectIcon projectId={projectId} cloud={cloudProjectIds.has(projectId)} className="size-3.5 text-muted-foreground" />
+					<ProjectIcon projectId={projectId} className="size-3.5 text-muted-foreground" />
 					<span className="min-w-0 truncate">{selectedProjectName}</span>
 					{hostLabel ? <span className="shrink-0 text-muted-foreground">· {hostLabel}</span> : null}
 				</span>
 			)}
 			renderMenuItem={(option) => (
 				<>
-					<ProjectIcon projectId={option.value} cloud={cloudProjectIds.has(option.value)} className="size-icon-sm" />
+					<ProjectIcon projectId={option.value} className="size-icon-sm" />
 					<span className="min-w-0 truncate">{option.label}</span>
 				</>
 			)}
@@ -770,7 +689,7 @@ function NewChatProjectPicker({ projectId, disabled, onChange }: { projectId: st
 	);
 }
 
-function ProjectIcon({ projectId, cloud, className }: { projectId: string; cloud?: boolean; className: string }) {
-	const Icon = projectId === STANDALONE_WORKSPACE_ID ? StickyNote : cloud ? Cloud : Folder;
+function ProjectIcon({ projectId, className }: { projectId: string; className: string }) {
+	const Icon = projectId === STANDALONE_WORKSPACE_ID ? StickyNote : Folder;
 	return <Icon aria-hidden="true" className={cn("shrink-0", className)} />;
 }

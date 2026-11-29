@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -61,19 +61,7 @@ const {
 	};
 });
 
-vi.mock("../lib/cloud-orchestrator", () => ({ spawnCloudOrchestrator: spawnCloudOrchestratorMock }));
 
-vi.mock("../hooks/useCloudOffering", () => ({ useCloudOffering: () => offeringMock() }));
-vi.mock("../hooks/useSessionParticipants", () => ({ useSessionParticipants: () => participantsMock() }));
-vi.mock("../hooks/useTeamsEnabled", () => ({ useTeamsEnabled: () => true }));
-vi.mock("./ShareSessionDialog", () => ({
-	ShareSessionDialog: (props: { open: boolean; sessionId?: string; sessionName?: string; projectName?: string; orgId: string; projectId: string }) => {
-		shareDialogMock(props);
-		return props.open ? (
-			<div role="dialog" aria-label="Share dialog" data-session={props.sessionId ?? ""} data-session-name={props.sessionName ?? ""} data-project-name={props.projectName ?? ""} data-org={props.orgId} data-project={props.projectId} />
-		) : null;
-	},
-}));
 
 
 vi.mock("@tanstack/react-router", () => ({
@@ -218,55 +206,8 @@ describe("SessionsBoard", () => {
 		await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true }));
 	});
 
-	it("shows the Cloud loader instead of Chat while a cloud orchestrator is starting", () => {
-		workspaceQueryMock.mockReturnValue({ data: [{ id: "p1", name: "Cloud project", kind: "cloud", path: "", sessions: [] }], isSuccess: true });
-		useUiStore.getState().setProjectProvisioning("p1", true);
-		try {
-			renderBoard("p1");
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.queryByLabelText("Message the agent")).not.toBeInTheDocument();
-		} finally {
-			useUiStore.getState().setProjectProvisioning("p1", false);
-		}
-	});
 
-	it("starts a Freestyle cloud orchestrator in place, on its conversation, and keeps the loader for Coder", () => {
-		workspaceQueryMock.mockReturnValue({ data: [{ id: "p1", name: "Cloud project", kind: "cloud", path: "", sessions: [] }], isSuccess: true });
-		useUiStore.getState().setProjectProvisioning("p1", true);
-		try {
-			cloudProjectsMock.mockReturnValue([{ id: "p1", config: { sandboxProvider: "freestyle" } }]);
-			renderBoard("p1");
-			expect(screen.queryByTestId("cloud-session-loader-screen")).not.toBeInTheDocument();
-			const composer = screen.getByRole("combobox", { name: "Message the agent" });
-			expect(composer.closest("form")).toHaveAttribute("data-starting", "true");
-			cleanup();
-			// The org default applies to a project with no provider of its own (Coder here).
-			cloudProjectsMock.mockReturnValue([{ id: "p1", config: {} }]);
-			renderBoard("p1");
-			expect(screen.getByTestId("cloud-session-loader-screen")).toBeInTheDocument();
-			expect(screen.queryByRole("combobox", { name: "Message the agent" })).not.toBeInTheDocument();
-		} finally {
-			cloudProjectsMock.mockReturnValue(undefined);
-			useUiStore.getState().setProjectProvisioning("p1", false);
-		}
-	});
 
-	it("starts a just-created Freestyle project's orchestrator once, without showing the empty board", async () => {
-		workspaceQueryMock.mockReturnValue({ data: [{ id: "p1", name: "Cloud project", kind: "cloud", path: "", sessions: [] }], isSuccess: true });
-		cloudProjectsMock.mockReturnValue([{ id: "p1", config: { sandboxProvider: "freestyle" } }]);
-		spawnCloudOrchestratorMock.mockReset().mockReturnValue(new Promise(() => {}));
-		useUiStore.getState().setAutoStartOrchestrator("p1", true);
-		try {
-			renderBoard("p1");
-			expect(screen.queryByTestId("board")).not.toBeInTheDocument();
-			expect(screen.getByRole("combobox", { name: "Message the agent" }).closest("form")).toHaveAttribute("data-starting", "true");
-			await waitFor(() => expect(spawnCloudOrchestratorMock).toHaveBeenCalledTimes(1));
-			expect(useUiStore.getState().autoStartOrchestratorProjectIds.has("p1")).toBe(false);
-		} finally {
-			cloudProjectsMock.mockReturnValue(undefined);
-			useUiStore.getState().setAutoStartOrchestrator("p1", false);
-		}
-	});
 
 	it("offers a guest of a shared project no Task, orchestrator or missing-orchestrator notice", () => {
 		const worker = boardSession({ id: "s1", title: "Upgrade to React 20", status: "working", cloud: { orgId: "org-elsewhere", shared: true } });
@@ -332,50 +273,6 @@ describe("SessionsBoard", () => {
 		expect(navigateMock).not.toHaveBeenCalled();
 	});
 
-	describe("sharing from a card", () => {
-		const shareName = (title: string) => `Share “${title}”`;
-		function cloudBoard(sessions: WorkspaceSession[], project: Partial<WorkspaceSummary> = {}) {
-			offeringMock.mockReturnValue({ defaultProvider: "coder", features: ["share"], org: { id: "org-mine" } });
-			workspaceQueryMock.mockReturnValue({
-				data: [{ ...workspaceWithSessions(sessions), name: "acme/web", kind: "cloud", cloudOrgId: "org-mine", ...project }],
-				isSuccess: true, isError: false,
-			});
-		}
-
-		it("opens the session's share dialog from its card, without opening the session", async () => {
-			cloudBoard([boardSession({ id: "s1", title: "Fix login", status: "working", cloud: { orgId: "org-mine" } })]);
-			renderBoard("p1");
-			expect(screen.queryByRole("dialog", { name: "Share dialog" })).toBeNull();
-			await userEvent.click(await screen.findByRole("button", { name: shareName("Fix login") }));
-			const dialog = await screen.findByRole("dialog", { name: "Share dialog" });
-			expect(dialog.dataset).toMatchObject({ session: "s1", sessionName: "Fix login", projectName: "acme/web", org: "org-mine", project: "p1" });
-			expect(navigateMock).not.toHaveBeenCalled();
-		});
-
-		it("opens the same dialog from the people circles on an already shared session", async () => {
-			cloudBoard([boardSession({ id: "s1", title: "Fix login", status: "working", cloud: { orgId: "org-mine" } })]);
-			participantsMock.mockReturnValue(new Map([["s1", [{ userId: "v", name: "Vaanya", present: true, state: "idle" }]]]));
-			renderBoard("p1");
-			const circles = await screen.findByRole("button", { name: /Vaanya/ });
-			await userEvent.click(circles);
-			expect((await screen.findByRole("dialog", { name: "Share dialog" })).dataset.session).toBe("s1");
-			expect(navigateMock).not.toHaveBeenCalled();
-		});
-
-		it.each([
-			["a local session", boardSession({ id: "s1", title: "Fix login", status: "working" }), {}, { features: ["share"], org: { id: "org-mine" } }],
-			["a session shared from another organization", boardSession({ id: "s1", title: "Fix login", status: "working", cloud: { orgId: "org-elsewhere", shared: true } }), {}, { features: ["share"], org: { id: "org-mine" } }],
-			["an organization without sharing", boardSession({ id: "s1", title: "Fix login", status: "working", cloud: { orgId: "org-mine" } }), {}, { features: [], org: { id: "org-mine" } }],
-			["a terminated session", boardSession({ id: "s1", title: "Fix login", status: "working", isTerminated: true, cloud: { orgId: "org-mine" } }), {}, { features: ["share"], org: { id: "org-mine" } }],
-		])("offers no Share on %s", async (_name, session, project, offering) => {
-			cloudBoard([session, boardSession({ id: "s2", title: "Other task", status: "working" })], project);
-			offeringMock.mockReturnValue({ defaultProvider: "coder", ...offering });
-			renderBoard("p1");
-			await screen.findByText("Other task");
-			expect(screen.queryByRole("button", { name: shareName("Fix login") })).toBeNull();
-			expect(document.querySelector("[data-board-share-session]")).toBeNull();
-		});
-	});
 
 	it("says a session's status could not be verified, without offering a retry", () => {
 		workspaceQueryMock.mockReturnValue({

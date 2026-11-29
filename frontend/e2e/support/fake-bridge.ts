@@ -168,34 +168,8 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 					fetch: async () => ({ bytes: new Uint8Array(), mimeType: "image/png" }),
 					save: async () => true,
 				},
-				sessionShareUrls: {
-					remember: async () => undefined,
-					recall: async () => ({}),
-					forget: async () => undefined,
-				},
-				cloudShare: {
-					available: async () => true,
-					inspect: async () => ({ name: "", size: 0, unsupported: false, fingerprint: "" }),
-					list: async () => ({ shares: [], limit: 3, used: 0, unlimited: false, privateLinks: false }),
-					hostLinks: async () => [],
-					publish: async () => ({ status: "cancelled" as const }),
-					cancel: async () => undefined,
-					unpublish: async () => undefined,
-					setAccess: async () => {
-						throw new Error("Sharing is not faked.");
-					},
-					grants: async () => ({ people: [], teams: [], workspaces: [] }),
-					invite: async () => ({ people: [], teams: [], workspaces: [] }),
-					removeGrant: async () => undefined,
-					onProgress: () => () => undefined,
-				},
 				artifactSnapshot: {
 					request: async () => false,
-				},
-				cloudArtifact: {
-					fetch: async () => new Uint8Array(),
-					openFolder: async () => undefined,
-					onFrameNavigated: () => () => undefined,
 				},
 				daemon: {
 					getStatus: async () => status,
@@ -474,38 +448,6 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 				featureBuilds: {
 					list: async () => [],
 					getActive: async () => null,
-				},
-				cloud: {
-					getSession: async () => null,
-					signIn: async () => undefined,
-					signOut: async () => undefined,
-					cancelProviderAuth: async () => undefined,
-					connectProviderAuth: async () => undefined,
-					localAuthAvailable: async () => false,
-					onOpenShareLink: () => () => undefined,
-					takePendingShareLink: async () => null,
-					onOpenSharedArtifact: () => () => undefined,
-					takePendingSharedArtifact: async () => null,
-					openSharedArtifactWindow: async () => undefined,
-					pushFolderToRepository: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					previewFolderUpload: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					takePendingSignIn: async () => null,
-					localRegister: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					localLogin: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					onSessionChanged: unsubscribe,
-				},
-				cloudCp: {
-					request: async () => ({ status: 401, headers: {}, body: "" }),
-					requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-					cancelBinary: () => undefined,
-					openStream: async () => ({ streamId: "stream_test" }),
-					closeStream: () => undefined,
-					onStreamEvent: unsubscribe,
-					agentBrowserUrl: async () => "",
 				},
 			} satisfies AoBridge;
 			(window as unknown as { __aoFakeUpdates: { setStatus: (status: UpdateStatus) => void } }).__aoFakeUpdates = {
@@ -1174,34 +1116,8 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 					fetch: async () => ({ bytes: new Uint8Array(), mimeType: "image/png" }),
 					save: async () => true,
 				},
-				sessionShareUrls: {
-					remember: async () => undefined,
-					recall: async () => ({}),
-					forget: async () => undefined,
-				},
-				cloudShare: {
-					available: async () => true,
-					inspect: async () => ({ name: "", size: 0, unsupported: false, fingerprint: "" }),
-					list: async () => ({ shares: [], limit: 3, used: 0, unlimited: false, privateLinks: false }),
-					hostLinks: async () => [],
-					publish: async () => ({ status: "cancelled" as const }),
-					cancel: async () => undefined,
-					unpublish: async () => undefined,
-					setAccess: async () => {
-						throw new Error("Sharing is not faked.");
-					},
-					grants: async () => ({ people: [], teams: [], workspaces: [] }),
-					invite: async () => ({ people: [], teams: [], workspaces: [] }),
-					removeGrant: async () => undefined,
-					onProgress: () => () => undefined,
-				},
 				artifactSnapshot: {
 					request: async () => false,
-				},
-				cloudArtifact: {
-					fetch: async () => new Uint8Array(),
-					openFolder: async () => undefined,
-					onFrameNavigated: () => () => undefined,
 				},
 				daemon: {
 					getStatus: async () => status,
@@ -1468,38 +1384,6 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 				featureBuilds: {
 					list: async () => [],
 					getActive: async () => null,
-				},
-				cloud: {
-					getSession: async () => null,
-					signIn: async () => undefined,
-					signOut: async () => undefined,
-					cancelProviderAuth: async () => undefined,
-					connectProviderAuth: async () => undefined,
-					localAuthAvailable: async () => false,
-					onOpenShareLink: () => () => undefined,
-					takePendingShareLink: async () => null,
-					onOpenSharedArtifact: () => () => undefined,
-					takePendingSharedArtifact: async () => null,
-					openSharedArtifactWindow: async () => undefined,
-					pushFolderToRepository: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					previewFolderUpload: async () => ({ status: "error" as const, code: "invalid_request" as const, message: "not available in e2e" }),
-					takePendingSignIn: async () => null,
-					localRegister: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					localLogin: async () => {
-						throw new Error("local auth is unavailable in e2e");
-					},
-					onSessionChanged: unsubscribe,
-				},
-				cloudCp: {
-					request: async () => ({ status: 401, headers: {}, body: "" }),
-					requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-					cancelBinary: () => undefined,
-					openStream: async () => ({ streamId: "stream_test" }),
-					closeStream: () => undefined,
-					onStreamEvent: unsubscribe,
-					agentBrowserUrl: async () => "",
 				},
 			} satisfies AoBridge;
 			(window as unknown as { ao: unknown }).ao = ao;

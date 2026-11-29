@@ -13,7 +13,7 @@ import {
 	type BoardUsagePresentation,
 	type ProductUITranslator,
 } from "@aoagents/product-ui";
-import { Archive, Check, Copy, File, GitBranch, LoaderCircle, RotateCcw, Share2, Trash2 } from "@/components/app-icons";
+import { Archive, Check, Copy, File, GitBranch, LoaderCircle, RotateCcw, Trash2 } from "@/components/app-icons";
 import type { MessageKey } from "../i18n";
 import { apiClient, apiErrorMessage } from "../lib/api-client";
 import { aoBridge } from "../lib/bridge";
@@ -21,8 +21,6 @@ import { commitSessionRename } from "../lib/commit-session-rename";
 import { MAX_SESSION_DISPLAY_NAME_LEN } from "../hooks/useSessionRename";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
-import { useSettings } from "../hooks/useSettings";
-import { prepareUnpublish, sessionDeleteTargets, sessionPublishedCheck, warnLinksStillLive } from "../lib/unpublish-artifacts";
 import { sessionBranchPresentation } from "../lib/session-branch";
 import { BranchNamingLabel } from "./BranchNamingLabel";
 import { formatTimeCompact } from "../lib/format-time";
@@ -53,8 +51,6 @@ import { ArtifactPreviewCard } from "./SessionLinkPreviewCard";
 import { Checkbox } from "./ui/checkbox";
 import { HoverCard, HoverCardTrigger } from "./ui/hover-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { someoneElseWorking, type SessionPerson } from "../lib/session-people";
-import { SessionPeopleStack } from "./SessionPeople";
 import { SessionOwnerTag } from "./SessionOwnerTag";
 import { useSessionContentExpired } from "../stores/content-expired-sessions-store";
 
@@ -114,14 +110,11 @@ export function sessionsBoardLabels(t: TFunction): BoardColumnLabels {
 
 export function BoardSessionCardAdapter({
 	backgroundTasks,
-	me,
-	participants,
 	memory,
 	memoryTone,
 	onOpen,
 	onOpenArtifact,
 	onOpenArtifacts,
-	onShare,
 	onTerminate,
 	session,
 }: {
@@ -134,26 +127,17 @@ export function BoardSessionCardAdapter({
 	/** Opens the session with this artifact (by path) shown in the inspector. */
 	onOpenArtifact?: (path: string) => void;
 	onOpenArtifacts?: () => void;
-	/** Opens the share dialog for this session; set only where this person can share it. */
-	onShare?: () => void;
 	onTerminate?: (choice: SessionArchiveChoice) => void;
 	session: WorkspaceSession;
-	/** The people in this session when it is shared. */
-	participants?: readonly SessionPerson[];
-	/** The signed-in cloud user, to tell their own work from someone else's. */
-	me?: string;
 }) {
 	return (
 		<DesktopSessionCard
 			footer={backgroundTasks}
-			me={me}
-			participants={participants}
 			memory={memory}
 			memoryTone={memoryTone}
 			onOpen={onOpen}
 			onOpenArtifact={onOpenArtifact}
 			onOpenArtifacts={onOpenArtifacts}
-			onShare={onShare}
 			onTerminate={onTerminate}
 			session={session}
 		/>
@@ -241,8 +225,6 @@ export function ArchivedSessionCardAdapter({
 }
 
 function DesktopSessionCard({
-	me,
-	participants,
 	action,
 	branchAction,
 	compact = false,
@@ -256,7 +238,6 @@ function DesktopSessionCard({
 	onOpen,
 	onOpenArtifact,
 	onOpenArtifacts,
-	onShare,
 	onTerminate,
 	selected,
 	session,
@@ -276,12 +257,9 @@ function DesktopSessionCard({
 	onOpen?: () => void;
 	onOpenArtifact?: (path: string) => void;
 	onOpenArtifacts?: () => void;
-	onShare?: () => void;
 	onTerminate?: (choice: SessionArchiveChoice) => void;
 	selected?: boolean;
 	session: WorkspaceSession;
-	participants?: readonly SessionPerson[];
-	me?: string;
 	still?: boolean;
 }) {
 	const { t } = useTranslation();
@@ -290,7 +268,7 @@ function DesktopSessionCard({
 	const [renameOpen, setRenameOpen] = useState(false);
 	const summaries = sessionPRDisplaySummaries(
 		session,
-		useSessionScmSummary(session.id, live, session.cloud?.orgId, session.cloud?.orgId ? session.autoInjectCI === true : false).data?.prs,
+		useSessionScmSummary(session.id, live).data?.prs,
 	);
 	const termination = useTerminateSessionState(session.id, live);
 	// Archiving is the owner workspace's; a guest's archive would always be refused.
@@ -351,31 +329,6 @@ function DesktopSessionCard({
 		/>
 	) : undefined;
 
-	// Share sits beside Archive and shows the same way: on hover or focus.
-	const share = interactive && onShare ? onShare : undefined;
-	const shareButton = share ? (
-		<Tooltip>
-			<TooltipTrigger asChild>
-				<Button
-					aria-label={t("share.titleNamed", { name: session.title })}
-					className="rounded-sm pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-					onClick={(event) => {
-						event.stopPropagation();
-						share();
-					}}
-					size="icon-sm"
-					type="button"
-					variant="quiet"
-					data-board-share-session=""
-				>
-					<Share2 className="size-icon-sm" aria-hidden="true" />
-				</Button>
-			</TooltipTrigger>
-			<TooltipContent side="bottom">{t("share.button")}</TooltipContent>
-		</Tooltip>
-	) : null;
-	const people = participants && participants.length > 0 ? participants : undefined;
-
 	const card = (
 		<SessionCardView
 			action={action}
@@ -405,14 +358,7 @@ function DesktopSessionCard({
 			}}
 			onOpen={onOpen}
 			resource={resourcePresentation}
-			overlay={people || shareButton ? (
-				<span className="inline-flex items-center gap-1">
-					{/* The circles open the same share dialog, as they do in the session header. */}
-					{people ? <SessionPeopleStack people={people} me={me} onActivate={share} /> : null}
-					{shareButton}
-					{terminationOverlay}
-				</span>
-			) : terminationOverlay}
+			overlay={terminationOverlay}
 			prs={summaries.map((pr) => ({
 				commentCount: pr.review.unresolvedBy.reduce((count, reviewer) => count + reviewer.count, 0),
 				number: pr.number,
@@ -432,7 +378,7 @@ function DesktopSessionCard({
 			session={
 				hideTerminatedStatus
 					? hideTerminatedCardStatus(toBoardSessionPresentation(session))
-					: withSharedWorkStatus(toBoardSessionPresentation(session), participants, me, t)
+					: toBoardSessionPresentation(session)
 			}
 			selected={selected}
 			still={still}
@@ -663,29 +609,6 @@ function BoardArtifactLinks({
 	);
 }
 
-/**
- * While someone else in a shared session is writing to the agent, the card's
- * one status line says so, in the working color. A provisioning or failed
- * start keeps its own line.
- */
-export function withSharedWorkStatus(
-	session: BoardSessionPresentation,
-	participants: readonly SessionPerson[] | undefined,
-	me: string | undefined,
-	t: TFunction,
-): BoardSessionPresentation {
-	const working = participants ? someoneElseWorking(participants, me) : undefined;
-	if (!working || session.statusPresentation) return session;
-	return {
-		...session,
-		statusPresentation: {
-			className: "text-status-working",
-			indicatorClassName: "bg-status-working",
-			label: t("board.shared.working", { name: working.name || t("chat.shared.someone") }),
-		},
-	};
-}
-
 function hideTerminatedCardStatus(session: BoardSessionPresentation): BoardSessionPresentation {
 	const terminated =
 		session.displayStatus === "Terminated" ||
@@ -826,10 +749,6 @@ export function DeleteArchivedSessionDialog({
 		}
 	}
 	const released = session.workspaceCleanup === "removed" || session.workspaceCleanup === "not_applicable";
-	const baseUrl = useSettings().settings?.cloudControlPlaneUrl ?? "";
-	// Only a local or remote host's session is deleted here: its files, matched
-	// to this computer's host links on a remote host, say which are published.
-	const publishedCount = sessionPublishedCheck(session).known;
 	// This computer's session keeps its artifacts unless the box is checked;
 	// they stay on the Artifacts page. A remote host's are deleted with it.
 	const keepable = true;
@@ -842,8 +761,6 @@ export function DeleteArchivedSessionDialog({
 		setDeleting(true);
 		setError(null);
 		try {
-			// Looked up while the files are there; unpublished only once they are gone.
-			const links = keeping ? null : await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ sessionId: session.id }] });
 			const { error: deleteError } = await (apiClient).DELETE("/api/v1/sessions/{sessionId}", {
 				params: { path: { sessionId: session.id }, query: { cleanup: true, ...(keeping ? { keepArtifacts: true } : {}) } },
 			});
@@ -853,7 +770,6 @@ export function DeleteArchivedSessionDialog({
 			}
 			onOpenChange(false);
 			onDeleted?.();
-			if (links) warnLinksStillLive(t, await links.unpublish());
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 				...(keepable ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
@@ -894,13 +810,11 @@ export function DeleteArchivedSessionDialog({
 						</label>
 						<p className="text-settings-muted">
 							{deleteArtifacts
-								? publishedCount > 0 ? t("deleteSession.published", { count: publishedCount }) : t("deleteSession.deleteArtifactsHint", { count: artifactCount })
+								? t("deleteSession.deleteArtifactsHint", { count: artifactCount })
 								: t("deleteSession.keepArtifactsHint", { count: artifactCount })}
 						</p>
 					</div>
 				</div>
-			) : publishedCount > 0 ? (
-				<p className="text-control leading-5 text-foreground">{t("deleteSession.published", { count: publishedCount })}</p>
 			) : null}
 		</ConfirmDialog>
 	);

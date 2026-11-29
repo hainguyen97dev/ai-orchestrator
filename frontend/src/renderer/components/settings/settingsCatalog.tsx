@@ -1,21 +1,17 @@
 import { BrowserIcon, type AppIcon } from "../icons";
-import { Activity, Bot, CircleHelp, CreditCard, Keyboard, MousePointerClick, RefreshCw, Server, Settings2, Users } from "@/components/app-icons";
+import { Activity, Bot, CircleHelp, Keyboard, MousePointerClick, RefreshCw, Settings2 } from "@/components/app-icons";
 import { lazy, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { GlobalSettingsSection, HarnessDiagnosticsRequest } from "../../stores/ui-store";
-import { BillingSection } from "./BillingSection";
 import { BrowserChromeSection } from "./BrowserChromeSection";
 import { BrowserDownloadsSection } from "./BrowserDownloadsSection";
 import { BrowserProfilesSection } from "./BrowserProfilesSection";
-import { CoderSettingsSection } from "./CoderSettingsSection";
 import { ComputerUseSection } from "./ComputerUseSection";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
 import { KeyboardShortcutsContent } from "./KeyboardShortcutsContent";
 import { ReportProblemContent } from "./ReportProblemContent";
 import { SettingsSection } from "./SettingsSection";
-import { teamsUnavailable } from "../../hooks/useTeams";
-import { TeamsSection } from "./TeamsSection";
 
 /** The memory window's own blocks, loaded only when the page is opened: it
  * samples the machine every two seconds while it is on screen. */
@@ -29,39 +25,9 @@ const UpdatesSection = lazy(async () => {
 	return { default: module.UpdatesSection };
 });
 
-/** What Settings › Teams offers; see `teams` below. */
-export type TeamsPage = "manage" | "member" | "none";
-
-/**
- * Teams in a workspace that can share; only the person's teams in other
- * workspaces where it can't; nothing until their teams are known (so the
- * rail never shows an item that then goes away) or against a control plane
- * from before teams.
- */
-export function teamsPageFor({ share, orgId, mine }: {
-	share: boolean;
-	orgId: string | undefined;
-	mine: { isPending: boolean; error: unknown; data?: Array<{ orgId: string }> };
-}): TeamsPage {
-	if (mine.isPending || teamsUnavailable(mine.error)) return "none";
-	if (share) return "manage";
-	return (mine.data ?? []).some((team) => team.orgId !== orgId) ? "member" : "none";
-}
-
 type CatalogContext = {
-	cloudEnabled: boolean;
 	/** Developer mode with the Diagnostics toggle on — gates the memory and CPU page. */
 	diagnostics: boolean;
-	/** The org holds the coder capability: gates the bring-your-own-Coder page. */
-	customCoder: boolean;
-	/** The org is on self-serve billing: gates the Upgrade (plans and usage) page. */
-	selfServeBilling: boolean;
-	/**
-	 * Teams: "manage" in a workspace with sharing on, "member" when it is off
-	 * but the person is in teams of other workspaces (to see or leave them),
-	 * "none" otherwise (also against a control plane from before teams).
-	 */
-	teams?: TeamsPage;
 	focusAgentId?: string;
 	harnessView?: "local" | "cloud";
 	startLogin?: boolean;
@@ -97,23 +63,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		render: (_t, titleHidden, { focusAgentId, harnessView, startLogin, showDiagnostics }) => <HarnessSettingsSection focusAgentId={focusAgentId} {...(harnessView ? { initialView: harnessView } : {})} {...(startLogin ? { startLogin } : {})} {...(showDiagnostics ? { showDiagnostics } : {})} titleHidden={titleHidden} />,
 	},
 	{
-		id: "teams",
-		icon: Users,
-		label: (t) => t("settings.teams"),
-		// Teams share cloud sessions and projects, so they need AO Cloud and an
-		// org that can share, like the Share button.
-		visible: ({ cloudEnabled, teams }) => cloudEnabled && (teams === "manage" || teams === "member"),
-		pageOnly: true,
-		render: (_t, titleHidden, { teams }) => <TeamsSection titleHidden={titleHidden} manage={teams === "manage"} />,
-	},
-	{
-		id: "billing",
-		icon: CreditCard,
-		label: (t) => t("settings.billing.navLabel"),
-		visible: ({ cloudEnabled, selfServeBilling }) => cloudEnabled && selfServeBilling,
-		render: (_t, titleHidden, { singlePage }) => <BillingSection titleHidden={titleHidden || Boolean(singlePage)} />,
-	},
-	{
 		id: "browserProfiles",
 		icon: BrowserIcon,
 		label: (t) => t("settings.browserProfiles"),
@@ -130,13 +79,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		icon: MousePointerClick,
 		label: (t) => t("settings.computerUse"),
 		render: (_t, titleHidden) => <ComputerUseSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "coder",
-		icon: Server,
-		label: (t) => t("settings.coder.navLabel"),
-		visible: ({ cloudEnabled, customCoder }) => cloudEnabled && customCoder,
-		render: (_t, titleHidden, { singlePage }) => <CoderSettingsSection titleHidden={titleHidden || Boolean(singlePage)} />,
 	},
 	{
 		id: "shortcuts",

@@ -233,32 +233,6 @@ if (typeof window !== "undefined") {
 			fetch: async () => ({ bytes: new Uint8Array(), mimeType: "image/png" }),
 			save: async () => true,
 		},
-		sessionShareUrls: {
-			remember: async () => undefined,
-			recall: async () => ({}),
-			forget: async () => undefined,
-		},
-		cloudShare: {
-			available: async () => true,
-			inspect: async () => ({ name: "", size: 0, unsupported: false, fingerprint: "" }),
-			list: async () => ({ shares: [], limit: 3, used: 0, unlimited: false, privateLinks: false }),
-			hostLinks: async () => [],
-			publish: async () => ({ status: "cancelled" as const }),
-			cancel: async () => undefined,
-			unpublish: async () => undefined,
-			setAccess: async () => {
-				throw new Error("not stubbed");
-			},
-			grants: async () => ({ people: [], teams: [], workspaces: [] }),
-			invite: async () => ({ people: [], teams: [], workspaces: [] }),
-			removeGrant: async () => undefined,
-			onProgress: () => () => undefined,
-		},
-		cloudArtifact: {
-			fetch: async () => new Uint8Array(),
-			openFolder: async () => undefined,
-			onFrameNavigated: () => () => undefined,
-		},
 		artifactSnapshot: {
 			request: async () => false,
 		},
@@ -518,37 +492,5 @@ if (typeof window !== "undefined") {
 			getActive: async () => null,
 		},
 
-		cloud: {
-			getSession: async () => null,
-			signIn: async () => undefined,
-			signOut: async () => undefined,
-			cancelProviderAuth: async () => undefined,
-			connectProviderAuth: async () => undefined,
-			localAuthAvailable: async () => false,
-			localRegister: async () => {
-				throw new Error("not available in tests");
-			},
-			localLogin: async () => {
-				throw new Error("not available in tests");
-			},
-			onSessionChanged: () => () => undefined,
-			onOpenShareLink: () => () => undefined,
-			takePendingShareLink: async () => null,
-			onOpenSharedArtifact: () => () => undefined,
-			takePendingSharedArtifact: async () => null,
-			openSharedArtifactWindow: async () => undefined,
-			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "not available in tests" }),
-			previewFolderUpload: async () => ({ status: "ok", source: "import", leftOut: [] }),
-			takePendingSignIn: async () => null,
-		},
-		cloudCp: {
-			request: async () => ({ status: 401, headers: {}, body: "" }),
-			requestBinary: async () => ({ status: 401, headers: {}, body: new Uint8Array() }),
-			cancelBinary: () => undefined,
-			openStream: async () => ({ streamId: "stream_test" }),
-			closeStream: () => undefined,
-			onStreamEvent: () => () => undefined,
-			agentBrowserUrl: async () => "",
-		},
 	};
 } // end if (typeof window !== "undefined")

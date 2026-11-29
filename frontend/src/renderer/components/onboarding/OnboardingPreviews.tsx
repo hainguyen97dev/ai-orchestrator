@@ -6,7 +6,7 @@ import {
 	type KanbanColumn,
 	type ProductUITranslator,
 } from "@aoagents/product-ui";
-import { Archive, ArrowUp, Bell, CalendarClock, ChevronDown, ChevronRight, Coffee, Copy, EllipsisVertical, File, FlaskConical, Folder, FolderOpen, LayoutDashboard, LogIn, PanelLeft, PanelRight, Play, Plus, Route, ScanSearch, Search, Settings, ShieldCheck, Smartphone, Undo2, WandSparkles } from "@/components/app-icons";
+import { Archive, ArrowUp, Bell, CalendarClock, ChevronDown, ChevronRight, Coffee, Copy, EllipsisVertical, File, FlaskConical, Folder, FolderOpen, LayoutDashboard, PanelLeft, PanelRight, Play, Plus, Route, ScanSearch, Search, Settings, ShieldCheck, Undo2, WandSparkles } from "@/components/app-icons";
 import { AnimatePresence, animate as animateElement, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,6 @@ import { getKanbanColumnView, getSessionStatusDotView } from "../../lib/session-
 import { cn } from "../../lib/utils";
 import { AgentAvatar } from "../AgentAvatar";
 import { AOMascot } from "../AOMascot";
-import { PHONE_SCREEN_WIDTH } from "./OnboardingPhone";
 import { ProjectBoardEmpty } from "../BoardEmptyStates";
 import { humanBubbleClass } from "../chat/ChatTimelineItems";
 import { OrchestratorIcon } from "../icons";
@@ -53,63 +52,11 @@ const STAGE_INSET = 40;
 /** The right half: the app window, scaled as one piece, inset from the left
  * and vertically centred, bleeding past the right edge like a crop of the
  * real app. */
-/** The iPhone body's width per height, close to iPhone's 393×852 display
- * once the band and bezel are taken off. */
-const PHONE_WIDTH_PER_HEIGHT = 0.475;
-const PHONE_GAP = 32;
-/** Turned on its vertical axis, its face angled away, then squared up as it lands. */
-const PHONE_TURN = 40;
-const SLIDE_SPRING = { type: "spring", visualDuration: 0.4, bounce: 0.12 } as const;
 /** Rows and cards settling into place: quick, with the faintest overshoot. */
 const ROW_SPRING = { type: "spring", visualDuration: 0.5, bounce: 0 } as const;
 /** Pages sliding across the center panel. */
 const PAGE_FADE = { duration: 0.24, ease: EASE_OUT } as const;
 
-/** A plain iPhone body as a line drawing: one stroke for the body, a second
- * for the display, side buttons as short strokes. No fill, gloss or shadow;
- * only the display is filled, with the page, so the window behind it does not
- * show through. The screen lays out at the phone's logical width
- * (393pt) and is scaled as one piece to fill the display, like the window. */
-function PhoneFrame({ height, children }: { height: number; children: ReactNode }) {
-	const width = height * PHONE_WIDTH_PER_HEIGHT;
-	const radius = width * 0.17;
-	const band = Math.max(1.5, width * 0.009);
-	const bezel = width * 0.026;
-	const displayWidth = width - 2 * (band + bezel);
-	const displayHeight = height - 2 * (band + bezel);
-	const screenScale = displayWidth / PHONE_SCREEN_WIDTH;
-	const button = (side: "left" | "right", top: number, length: number) => (
-		<span
-			className="absolute w-[3px] rounded-[2px] border border-(--schematic-line)"
-			style={{ [side]: -2.5, top: `${top}%`, height: `${length}%` }}
-		/>
-	);
-	return (
-		<div className="relative size-full">
-			{button("left", 17, 4.5)}
-			{button("left", 25, 8)}
-			{button("left", 35, 8)}
-			{button("right", 27, 12)}
-			<div
-				className="relative size-full bg-(--schematic-page) shadow-[inset_0_0_0_1px_var(--schematic-line)]"
-				style={{ borderRadius: radius, padding: band }}
-			>
-				<div className="size-full" style={{ borderRadius: radius - band, padding: bezel }}>
-					<div className="relative size-full overflow-hidden shadow-[0_0_0_1px_var(--schematic-line)]" style={{ borderRadius: radius - band - bezel }}>
-						<div
-							className="absolute left-0 top-0 origin-top-left"
-							style={{ width: PHONE_SCREEN_WIDTH, height: displayHeight / screenScale, transform: `scale(${screenScale})` }}
-						>
-							{children}
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-/** `phone` is the phone's screen; given one, the phone slides in beside the window. */
 type AppRect = { left: number; top: number; width: number; height: number };
 
 function sameRect(a: AppRect | null, b: AppRect | null): boolean {
@@ -140,7 +87,7 @@ const DRAWING_EDGE = "linear-gradient(to right, black 93%, rgb(0 0 0 / 0.6) 96.5
  * edge with no band where a layer starts. */
 const BLUR_STEPS = [1, 2, 4, 8, 16] as const;
 /** The blur only starts this close to the window's bottom edge, so a part of
- * the drawing that merely sits low (the phone) stays sharp; only what runs
+ * the drawing that merely sits low stays sharp; only what runs
  * off the edge goes soft. */
 const BLUR_BAND = 96;
 
@@ -173,17 +120,10 @@ const CAMERA_SPRING = { type: "spring", visualDuration: 0.6, bounce: 0.08 } as c
 
 export function PreviewStage({
 	children,
-	phone,
-	phoneShown = false,
-	phoneDelay = 0,
 	opaque = false,
 	frameWidth,
 }: {
 	children: ReactNode;
-	phone?: ReactNode;
-	phoneShown?: boolean;
-	/** Seconds to hold the phone (and the window's shift) before it slides. */
-	phoneDelay?: number;
 	/** Paint the window without transparency (as with the setting off). */
 	opaque?: boolean;
 	/** Lay the stage out at this width whatever its column's current width, so a
@@ -243,16 +183,6 @@ export function PreviewStage({
 	const scale = size ? Math.min(1, (size.width - 2 * STAGE_INSET) / APP_WIDTH, (size.height - 2 * STAGE_INSET) / APP_HEIGHT) : 0;
 	const left = size ? (size.width - APP_WIDTH * scale) / 2 : 0;
 	const top = size ? (size.height - APP_HEIGHT * scale) / 2 : 0;
-	// With the phone: the phone takes the window's height at the left inset,
-	// and the window slides right to sit a gap after it, cropped by the stage.
-	const windowHeight = APP_HEIGHT * scale;
-	const phoneWidth = windowHeight * PHONE_WIDTH_PER_HEIGHT;
-	const windowShift = phone != null && phoneShown && size ? STAGE_INSET + phoneWidth + PHONE_GAP - left : 0;
-	// Off the stage's left edge with room for the tilted corners.
-	const phoneOffset = -(STAGE_INSET + phoneWidth * 1.4 + PHONE_GAP);
-	// A soft spring: settles with a hint of overshoot, the same both ways, and
-	// picks up mid-flight if the step changes again before it lands.
-	const transition = reduceMotion ? { duration: 0 } : { ...SLIDE_SPRING, delay: phoneDelay };
 	// The camera: the fitted window, or the focus rect filling the stage with an
 	// even margin (never smaller than the fit, at most MAX_ZOOM of it), centred.
 	let camera = { x: left, y: top, scale };
@@ -277,9 +207,6 @@ export function PreviewStage({
 				<motion.div
 					className="absolute inset-0"
 					style={{ filter: "blur(0px)", maskImage: DRAWING_EDGE, WebkitMaskImage: DRAWING_EDGE }}
-					initial={{ x: 0 }}
-					animate={{ x: windowShift }}
-					transition={transition}
 				>
 					<motion.div
 						ref={boxRef}
@@ -298,18 +225,6 @@ export function PreviewStage({
 						{children}
 					</motion.div>
 					<DrawingBlur />
-				</motion.div>
-			) : null}
-			{size && phone != null ? (
-				<motion.div
-					className="absolute z-10"
-					style={{ left: STAGE_INSET, top, width: phoneWidth, height: windowHeight }}
-					// Slides in turned and squares up as it lands; leaves the same way.
-					initial={{ x: phoneOffset, rotateY: PHONE_TURN, transformPerspective: 1400 }}
-					animate={phoneShown ? { x: 0, rotateY: 0, transformPerspective: 1400 } : { x: phoneOffset, rotateY: PHONE_TURN, transformPerspective: 1400 }}
-					transition={transition}
-				>
-					<PhoneFrame height={windowHeight}>{phone}</PhoneFrame>
 				</motion.div>
 			) : null}
 			</div>
@@ -499,15 +414,12 @@ export type PreviewSidebarProject = {
 };
 
 /** Mirrors Sidebar.tsx: nav rows, the Projects tree with session rows, the
- * Scratchpad header, and the footer (cloud account, Connect mobile, Settings
+ * Scratchpad header, and the footer (Settings
  * with Stay Awake). */
 export function PreviewSidebar({
 	projects = [],
-	account,
 }: {
 	projects?: PreviewSidebarProject[];
-	/** The signed-in cloud account; the footer shows Sign in to cloud without one. */
-	account?: { name: string; avatarUrl?: string } | null;
 }) {
 	const { t } = useTranslation();
 	const [now] = useState(() => Date.now());
@@ -558,16 +470,7 @@ export function PreviewSidebar({
 			{/* Sidebar.tsx footer. */}
 			<div className="flex flex-col p-2 relative mt-auto gap-0 overflow-hidden border-t border-border-strong px-2 !py-2">
 				<div className="relative flex w-full min-w-46.5 flex-col gap-0.5">
-					<div className="relative h-9 overflow-hidden">
-						<SidebarAccountRow account={account ?? null} />
-					</div>
 					<div className="flex flex-col gap-0.5">
-						<button type="button" tabIndex={-1} className={FOOTER_ROW_CLASS}>
-							<span className={FOOTER_ROW_INNER_CLASS}>
-								<Smartphone aria-hidden="true" />
-								<span className="tracking-tight">{t("settings.connectMobile")}</span>
-							</span>
-						</button>
 						<div className="flex w-full items-center gap-1">
 							<button type="button" tabIndex={-1} className={cn(FOOTER_ROW_CLASS, "min-w-0 flex-1")}>
 								<span className={FOOTER_ROW_INNER_CLASS}>
@@ -657,49 +560,6 @@ function PreviewSessionRow({ session, now, index }: { session: PreviewSidebarSes
 				</div>
 			</div>
 		</motion.li>
-	);
-}
-
-/** Mirrors Sidebar.tsx CloudSignInRow / CloudAccountRow: the row sign-in changes. */
-export function SidebarAccountRow({ account }: { account: { name: string; avatarUrl?: string } | null }) {
-	const { t } = useTranslation();
-	const reduceMotion = useReducedMotion();
-	// Signing in rolls the row over: Sign in to cloud lifts out as the account
-	// rises into its place.
-	return (
-		<AnimatePresence initial={false}>
-			<motion.button
-				type="button"
-				tabIndex={-1}
-				key={account ? "account" : "signin"}
-				className={cn(FOOTER_ROW_CLASS, "absolute inset-x-0 top-0")}
-				initial={reduceMotion ? false : { y: 36 }}
-				animate={{ y: 0 }}
-				exit={reduceMotion ? undefined : { y: -36 }}
-				transition={ROW_SPRING}
-			>
-				<span className={FOOTER_ROW_INNER_CLASS}>
-					{account ? <PreviewAccountAvatar account={account} /> : <LogIn aria-hidden="true" />}
-					<span className="min-w-0 truncate tracking-tight">{account ? account.name : t("shell.signInToAOCloud")}</span>
-				</span>
-			</motion.button>
-		</AnimatePresence>
-	);
-}
-
-/** Mirrors Sidebar.tsx AccountAvatar: the provider picture, else initials. */
-function PreviewAccountAvatar({ account }: { account: { name: string; avatarUrl?: string } }) {
-	const [broken, setBroken] = useState(false);
-	if (account.avatarUrl && !broken) {
-		return <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-icon-md shrink-0 rounded-full object-cover" onError={() => setBroken(true)} />;
-	}
-	const initials = account.name.includes("@")
-		? account.name.charAt(0).toUpperCase()
-		: account.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
-	return (
-		<span className="grid size-icon-md shrink-0 place-items-center rounded-full bg-[var(--color-bg-tertiary)] text-micro font-medium leading-none text-settings-label">
-			{initials}
-		</span>
 	);
 }
 

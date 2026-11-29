@@ -87,7 +87,7 @@ Browser automation uses a local connection between the daemon and Electron. The 
 
 The temporary browser profile is isolated per session. Named profiles save cookies and storage and can be reused across sessions. Sessions using the same named profile share its browser state. Orchestrator copies imported browser data into Orchestrator-owned storage and does not change the source profile.
 
-The architecture above describes local sessions. Cloud execution is a separate gated integration requiring build enablement, account access, and a reachable control plane. Standalone local workers are projectless; they are not Cloud sessions.
+The architecture above describes local sessions. Standalone local workers are projectless.
 
 ## Load-bearing rules
 

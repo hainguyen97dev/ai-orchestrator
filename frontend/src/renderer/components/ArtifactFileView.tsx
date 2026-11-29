@@ -43,9 +43,7 @@ export function ArtifactFileView({
 	rawUrl,
 	readOnly = false,
 	noFeedback = false,
-	cloud = false,
 	artifactRoot,
-	onAccessRefused,
 	save,
 	sendMessage,
 	sessionId,
@@ -67,12 +65,8 @@ export function ArtifactFileView({
 	noFeedback?: boolean;
 	/** Told whenever the file enters or leaves edit mode. */
 	onEditingChange?: (editing: boolean) => void;
-	/** Fetches rawUrl through the cloud control-plane bridge. */
-	cloud?: boolean;
 	/** The URL the file's relative links resolve against. */
 	artifactRoot?: string;
-	/** Called when a cloud media file fails to load, to take a fresh link. */
-	onAccessRefused?: () => void;
 	/** Saves an edit somewhere other than the local daemon, as for a cloud session's artifacts. */
 	save?: ArtifactSave;
 	/** Sends feedback to the worker; without it feedback goes through the daemon. */
@@ -85,8 +79,8 @@ export function ArtifactFileView({
 }) {
 	const annotation = useFileAnnotation(sessionId, { source: artifactName, sendMessage });
 	const source = useMemo(
-		() => ({ kind: "artifact" as const, rawUrl, readOnly, noFeedback, cloud, artifactRoot, onAccessRefused, save }),
-		[rawUrl, readOnly, noFeedback, cloud, artifactRoot, onAccessRefused, save],
+		() => ({ kind: "artifact" as const, rawUrl, readOnly, noFeedback, artifactRoot, save }),
+		[rawUrl, readOnly, noFeedback, artifactRoot, save],
 	);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	// The Send bar sits under the scrolling content, so the zoom never scales or moves it.

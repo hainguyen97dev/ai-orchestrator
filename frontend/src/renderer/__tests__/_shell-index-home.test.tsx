@@ -45,9 +45,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 	useWorkspaceQuery: () => ({ data: routeMocks.workspaces, isSuccess: true }),
 }));
 
-vi.mock("../hooks/useCloudGate", () => ({
-	useCloudGate: () => ({ cloudEnabled: routeMocks.cloudEnabled }),
-}));
 
 vi.mock("../hooks/useMigrationOffer", () => ({
 	useMigrationOffer: () => ({ isPending: false, data: { show: routeMocks.migrationOfferShown } }),
@@ -143,16 +140,6 @@ describe("shell index route", () => {
 		expect(routeMocks.createProjectFlowProps?.sourceSignal?.source).toBe("clone");
 	});
 
-	// Cloud is on for everyone: Developer Mode does not decide it.
-	it.each([{ developerMode: false }, { developerMode: true }])("swaps standalone for cloud project creation whenever Cloud is on: %j", ({ developerMode }) => {
-		useUiStore.setState({ developerMode });
-		routeMocks.cloudEnabled = true;
-		render(<HomePage />);
-
-		fireEvent.click(screen.getByRole("button", { name: "Clone to the cloud" }));
-		expect(routeMocks.createProjectFlowProps?.sourceSignal?.source).toBe("cloud");
-		expect(screen.queryByRole("button", { name: "Start a standalone agent" })).not.toBeInTheDocument();
-	});
 
 	it.each([{ developerMode: false }, { developerMode: true }])("keeps standalone creation while Cloud is off: %j", ({ developerMode }) => {
 		useUiStore.setState({ developerMode });
@@ -164,20 +151,6 @@ describe("shell index route", () => {
 		expect(screen.queryByRole("button", { name: "Clone to the cloud" })).not.toBeInTheDocument();
 	});
 
-	it("shows cloud creation when standalone sessions exist without a registered project", () => {
-		routeMocks.cloudEnabled = true;
-		routeMocks.workspaces = [{
-			id: STANDALONE_WORKSPACE_ID,
-			name: "Scratchpad",
-			kind: STANDALONE_PROJECT_KIND,
-			path: "Not attached to a project",
-			sessions: [standaloneSession({})],
-		}];
-		render(<HomePage />);
-
-		fireEvent.click(screen.getByRole("button", { name: "Clone to the cloud" }));
-		expect(routeMocks.createProjectFlowProps?.sourceSignal?.source).toBe("cloud");
-	});
 
 	it("renders the home page instead of redirecting to a scratch board when projects exist", async () => {
 		useUiStore.setState({ developerMode: true });
@@ -195,8 +168,7 @@ describe("shell index route", () => {
 		render(<HomePage />);
 
 		expect(screen.getByText("Jump back right in")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Clone to the cloud" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Start a standalone agent" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Clone to the cloud" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Connect mobile" })).not.toBeInTheDocument();
 		expect(routeMocks.navigate).not.toHaveBeenCalled();
 	});

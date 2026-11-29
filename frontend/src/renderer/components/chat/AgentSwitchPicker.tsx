@@ -50,7 +50,6 @@ import { Pressable } from "../ui/pressable";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { ModelMenuChoices } from "./ModelMenuChoices";
 import { ProviderMark } from "./ProviderMark";
-import { useCloudAgentCatalogOptions } from "../../hooks/useCloudModelCatalog";
 
 export interface PendingAgentSwitch {
 	harness: string;
@@ -86,11 +85,6 @@ export function compactsEarly(harness: string | undefined, model = ""): boolean 
 /** What the chat surface passes down to turn the model control into this one. */
 export interface AgentSwitchProps {
 	projectId: string;
-	/**
-	 * A Cloud task's organization: the agents' models are Cloud's for the
-	 * account (the ones its sessions run), not this computer's.
-	 */
-	cloudOrgId?: string;
 	pending?: PendingAgentSwitch;
 	/** The permission modes the pending agent runs in, strictest first, once known. */
 	pendingPermissionModes?: ApprovalMode[];
@@ -245,12 +239,8 @@ export function AgentModelPicker({
 }) {
 	const { t } = useTranslation();
 	const { pending, onPendingChange, projectId } = agentSwitch;
-	const cloudCatalogOptions = useCloudAgentCatalogOptions(agentSwitch.cloudOrgId);
-	// Each agent's model list: Cloud's for a Cloud task, else this computer's.
-	// Both resolve to the pickers' catalog shape (Cloud's through its select),
-	// which is all the queries below read.
-	const catalogOptions = (harness: string) =>
-		(cloudCatalogOptions(harness) ?? agentModelsQueryOptions(harness, projectId)) as ReturnType<typeof agentModelsQueryOptions>;
+	// Each agent's model list is this computer's.
+	const catalogOptions = (harness: string) => agentModelsQueryOptions(harness, projectId);
 	// The agents to offer before a session exists, in place of the chat switch targets.
 	const choices = agentSwitch.agents;
 	const readiness = useAgentReadinessQuery(true).data?.agents;

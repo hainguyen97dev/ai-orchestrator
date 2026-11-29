@@ -48,7 +48,7 @@ def skip_reason(path):
     if name.endswith((".snap", ".snapshot")) or set(parts[:-1]) & {"snapshots", "__snapshots__"}:
         return "snapshot"
     if name.endswith((".min.js", ".min.css", ".map", ".pb.go")) or re.search(r"[._](?:gen|generated)\.", name) or path in {
-        "backend/internal/httpd/apispec/openapi.yaml", "frontend/src/api/schema.ts", "packages/cloud-client/src/schema.ts",
+        "backend/internal/httpd/apispec/openapi.yaml", "frontend/src/api/schema.ts",
     }:
         return "generated_minified"
     return None

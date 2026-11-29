@@ -9,9 +9,6 @@ import {
 import { deliverableArtifacts, type ArtifactBundle } from "../../../../packages/shared/artifacts/deliverables";
 import type { KeptArtifactSet } from "../hooks/useKeptArtifacts";
 import type { TFunction } from "i18next";
-import type { CloudShareAccess } from "../../shared/cloud-share";
-import { CloudCpError } from "./cloud-cp/errors";
-import type { CloudCpSharedArtifact } from "./cloud-cp/types";
 import { fileMediaKind } from "./file-media";
 import { isSvgPath } from "./image-files";
 import { sessionUiKey } from "./session-keys";
@@ -37,17 +34,9 @@ export type ArtifactRow = {
 	bundle?: ArtifactBundle;
 	/** A cloud file's committed version (SHA-256), from its session's artifact list. */
 	sha256?: string;
-	/** The file's link while it is published; unset when it is not shared. */
-	shareUrl?: string;
-	/**
-	 * Who that link opens for, as recorded with the link and corrected by the
-	 * link list once it is read: restricted, only the owner and the people
-	 * invited, or anyone. Unset while not known.
-	 */
-	shareAccess?: CloudShareAccess;
 	/**
 	 * Set on a row from an archived session. Its files are view only: they can
-	 * be previewed, shared, downloaded or deleted, not edited or sent feedback.
+	 * be previewed, downloaded or deleted, not edited or sent feedback.
 	 */
 	archived?: boolean;
 	/**
@@ -56,58 +45,7 @@ export type ArtifactRow = {
 	 * session; a new one can start from it.
 	 */
 	kept?: "session-deleted" | "project-removed";
-	/**
-	 * Set on a link someone else published and shared with this person, by
-	 * their email or a team they are in, or one they opened from its page. It
-	 * has no session; it opens through the link's viewer access.
-	 */
-	shared?: { linkId: string; viewerUrl?: string; access: CloudShareAccess };
 };
-
-/** The group ID of the links shared with this person. */
-export const SHARED_WITH_ME_GROUP_ID = "shared-with-me";
-
-/** What a shared link's row is made from: a listed link, or one opened from its page. */
-export type SharedArtifactLink = Pick<CloudCpSharedArtifact, "linkId" | "name" | "contentType" | "updatedAt" | "access" | "viewerUrl">
-	& Partial<Pick<CloudCpSharedArtifact, "via" | "teams" | "workspaces">>;
-
-/**
- * The team or workspace a link reached this person through, for its row: a
- * link shared with their email names neither.
- */
-export function sharedThrough(item: SharedArtifactLink): string {
-	if (item.via === "team") return item.teams?.[0]?.name ?? "";
-	if (item.via === "workspace") return item.workspaces?.[0]?.name ?? "";
-	return "";
-}
-
-/** A shared link's row; see ArtifactRow.shared. */
-export function sharedArtifactRow(item: SharedArtifactLink): ArtifactRow {
-	const name = item.name;
-	const kind: ArtifactKind = /^text\/html\b/i.test(item.contentType) || /\.html?$/i.test(name)
-		? "html"
-		: /^text\/markdown\b/i.test(item.contentType) || /\.(md|markdown)$/i.test(name) ? "markdown" : "file";
-	return {
-		id: `shared:${item.linkId}`,
-		path: name,
-		name,
-		kind,
-		updatedAt: item.updatedAt,
-		sessionId: `shared:${item.linkId}`,
-		// Where a session's file names its session, a team's link names the team.
-		sessionTitle: sharedThrough(item),
-		shared: { linkId: item.linkId, ...(item.viewerUrl ? { viewerUrl: item.viewerUrl } : {}), access: item.access },
-	};
-}
-
-/**
- * The links shared with this person as one Cloud group, newest change first,
- * or undefined when there are none.
- */
-export function sharedArtifactGroup(items: readonly CloudCpSharedArtifact[] | undefined, name: string): ArtifactGroup | undefined {
-	const rows = (items ?? []).map(sharedArtifactRow).sort(newestFirst);
-	return rows.length > 0 ? { id: SHARED_WITH_ME_GROUP_ID, name, isScratchpad: false, cloud: true, rows } : undefined;
-}
 
 /**
  * Whether this person may change or take a copy of a session's artifact files:
@@ -123,17 +61,6 @@ export function sharedArtifactGroup(items: readonly CloudCpSharedArtifact[] | un
 export function canChangeSessionArtifacts(cloud: WorkspaceSession["cloud"], cloudUserId: string | undefined): boolean {
 	if (!cloud?.createdByUserId) return true;
 	return cloud.createdByUserId === cloudUserId;
-}
-
-/**
- * What to show when the control plane refused a change to a session's artifact
- * file: its 403 artifact_not_owner reads as `viewOnly`, anything else as is.
- * canChangeSessionArtifacts offers the change on a session with no creator on
- * record, since that looks the same as an older control plane, so this is what
- * a member sees when they try it.
- */
-export function artifactChangeError(error: unknown, viewOnly: string): unknown {
-	return error instanceof CloudCpError && error.code === "artifact_not_owner" ? new Error(viewOnly) : error;
 }
 
 /** An artifact's identity, for pins, selection and list keys. */
@@ -182,8 +109,6 @@ export function groupArtifactsByProject(workspaces: readonly WorkspaceSummary[],
 					cloud: session.cloud,
 					projectId: isScratchpad ? undefined : workspace.id,
 					bundle: artifact.bundle,
-					...(artifact.shareUrl ? { shareUrl: artifact.shareUrl } : {}),
-					...(artifact.shareUrl && artifact.shareAccess ? { shareAccess: artifact.shareAccess } : {}),
 					...(artifact.sha256 ? { sha256: artifact.sha256 } : {}),
 					...(isArchivedSession(session) ? { archived: true } : {}),
 				})),
@@ -250,8 +175,6 @@ function keptArtifactRows(set: KeptArtifactSet, projectId: string | undefined): 
 		sessionTitle: set.title,
 		...(projectId ? { projectId } : {}),
 		bundle: artifact.bundle,
-		...(artifact.shareUrl ? { shareUrl: artifact.shareUrl } : {}),
-		...(artifact.shareUrl && artifact.shareAccess ? { shareAccess: artifact.shareAccess } : {}),
 		archived: true,
 		kept: set.sessionDeleted ? "session-deleted" : "project-removed",
 	}));
@@ -306,7 +229,6 @@ export type ArtifactFilters = {
 	/** Undefined for every location. */
 	location?: ArtifactLocation;
 	types?: readonly ArtifactType[];
-	sharings?: readonly ArtifactSharing[];
 	/** Undefined for anyone's. */
 	owner?: ArtifactOwner;
 	/** The control-plane user ID that owner compares a cloud session's creator with. */
@@ -325,59 +247,21 @@ export const ARTIFACT_OWNERS: readonly ArtifactOwner[] = ["mine", "shared"];
  * person's; a cloud session's belongs to whoever started it. A session with
  * no creator on record, or one read before this person's control-plane ID is
  * known, counts as theirs, as canChangeSessionArtifacts first treats it. A
- * link someone else published is always shared.
  */
-export function artifactOwner(row: Pick<ArtifactRow, "cloud" | "shared">, cloudUserId: string | undefined): ArtifactOwner {
-	if (row.shared) return "shared";
+export function artifactOwner(row: Pick<ArtifactRow, "cloud">, cloudUserId: string | undefined): ArtifactOwner {
 	const creator = row.cloud?.createdByUserId;
 	return creator && cloudUserId && creator !== cloudUserId ? "shared" : "mine";
 }
 
 /**
- * Whether an artifact has a public link ("public"), a private one, open only
- * to its owner and the people invited ("shared"), or none ("private").
- */
-export type ArtifactSharing = "public" | "shared" | "private";
-
-export const ARTIFACT_SHARINGS: readonly ArtifactSharing[] = ["public", "shared", "private"];
-
-/**
- * Whether an artifact is known to be public, shared privately or not shared,
- * or undefined when it cannot be told. Only a local session's files carry
- * their link (read from this computer's publish records by the daemon); a cloud
- * session's file list says nothing about publishing, so its state is
- * unknown rather than "not shared". A published file is unknown too until the
- * link list says who its link opens for: until then, or when the list cannot
- * be read, it is neither called public nor counted as such.
- */
-export function artifactSharing(row: Pick<ArtifactRow, "shareUrl" | "shareAccess" | "cloud" | "shared">): ArtifactSharing | undefined {
-	if (row.shared) return row.shared.access === "restricted" ? "shared" : "public";
-	if (row.shareUrl) return row.shareAccess === "restricted" ? "shared" : row.shareAccess === "anyone" ? "public" : undefined;
-	return row.cloud ? undefined : "private";
-}
-
-/** Sets each published row's shareAccess from who its link opens for. */
-export function withShareAccess(groups: readonly ArtifactGroup[], accessByUrl: ReadonlyMap<string, CloudShareAccess>): ArtifactGroup[] {
-	if (accessByUrl.size === 0) return [...groups];
-	return groups.map((group) => ({
-		...group,
-		rows: group.rows.map((row) => {
-			const access = row.shareUrl ? accessByUrl.get(row.shareUrl) : undefined;
-			return access ? { ...row, shareAccess: access } : row;
-		}),
-	}));
-}
-
-/**
  * Keeps groups matching the project filter, and rows matching the location,
- * type, sharing, owner and pinned filters whose project, file name or session
+ * type, owner and pinned filters whose project, file name or session
  * title contains the query. Groups left without rows are dropped.
  */
 export function filterArtifactGroups(groups: readonly ArtifactGroup[], filters: ArtifactFilters, scratchpadName?: string): ArtifactGroup[] {
 	const { location } = filters;
 	const projectIds = filters.projectIds ?? [];
 	const types = filters.types ?? [];
-	const sharings = filters.sharings ?? [];
 	const needle = filters.query.trim().toLocaleLowerCase();
 	return groups
 		.filter((group) => projectIds.length === 0 || projectIds.includes(group.id))
@@ -391,7 +275,6 @@ export function filterArtifactGroups(groups: readonly ArtifactGroup[], filters: 
 					&& (!filters.owner || artifactOwner(row, filters.cloudUserId) === filters.owner)
 					&& (!filters.onlyKeys || filters.onlyKeys.has(artifactKey(row)))
 					&& (types.length === 0 || types.includes(artifactType(row)))
-					&& (sharings.length === 0 || matchesSharing(sharings, artifactSharing(row)))
 					&& (groupMatches
 						|| row.name.toLocaleLowerCase().includes(needle)
 						|| row.sessionTitle.toLocaleLowerCase().includes(needle)),
@@ -415,11 +298,6 @@ export function artifactLocationCounts(groups: readonly ArtifactGroup[], filters
 		}
 	}
 	return counts;
-}
-
-/** A sharing filter keeps only rows whose state is known and chosen. */
-function matchesSharing(sharings: readonly ArtifactSharing[], sharing: ArtifactSharing | undefined): boolean {
-	return sharing !== undefined && sharings.includes(sharing);
 }
 
 function newestFirst(left: Pick<ArtifactRow, "updatedAt">, right: Pick<ArtifactRow, "updatedAt">): number {

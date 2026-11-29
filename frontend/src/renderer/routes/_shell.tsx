@@ -21,15 +21,12 @@ import { DaemonStartupLoader } from "../components/DaemonStartupLoader";
 import { NotificationRuntime } from "../components/NotificationCenter";
 import { HarnessUpdateNotice } from "../components/HarnessUpdateNotice";
 import { TrayRuntime } from "../components/TrayRuntime";
-import { SharedWithYouNotifier } from "../components/teams/SharedWithYouNotifier";
 import { NewTaskNavigator } from "../components/NewTaskNavigator";
 import { FirstRunOnboarding } from "../components/onboarding/FirstRunOnboarding";
 import { GuidedTour } from "../components/onboarding/GuidedTour";
 import { ArchiveModalHost } from "../components/ArchiveModalHost";
 import { GlobalToast } from "../components/GlobalToast";
 import { SettingsPane, SettingsProvider, useSettingsPage } from "../components/SettingsDialog";
-import { ShareLinkHost } from "../components/OpenShareLinkDialog";
-import { SharedArtifactLinkHost } from "../components/SharedArtifactLinkHost";
 import { KeyboardShortcutsDialog } from "../components/KeyboardShortcutsDialog";
 import { QuitConfirmDialog } from "../components/QuitConfirmDialog";
 import { PageTopbar } from "../components/PageTopbar";
@@ -54,10 +51,7 @@ import { useOpenShellTerminal } from "../hooks/useShellTerminals";
 import { useDocumentFlag } from "../hooks/useElementFlag";
 import { useWindowFullScreen } from "../hooks/useWindowFullScreen";
 import { useWorkspacePolling, useWorkspaceQuery, workspaceQueryKey, toWorkspaceSession, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { useCloudOrg } from "../hooks/useCloudOrg";
 import { apiClient, apiErrorCode, apiErrorDetails, apiErrorMessage, apiErrorRequestId, hasTrustedApiBaseUrl } from "../lib/api-client";
-import { cachedCloudBillingMode } from "../lib/cloud-offering";
 import { resolveCssColorToHex } from "../lib/css-color";
 import { refreshDaemonStatus } from "../lib/daemon-status";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
@@ -81,15 +75,13 @@ import {
 	hidesShellTopbar,
 } from "../lib/platform";
 import { sidebarIsVisible, sidebarOccupiesLayout, useUiStore } from "../stores/ui-store";
-import { CLOUD_PROJECT_KIND, isScratchpadWorkspace, sessionIsActive, STANDALONE_WORKSPACE_ID, toProjectKind, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
+import { isScratchpadWorkspace, sessionIsActive, STANDALONE_WORKSPACE_ID, toProjectKind, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
 import type { components } from "../../api/schema";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "../lib/session-links";
 import { useAgentInventoryTelemetry, useSetupCheckedTelemetry } from "../hooks/useAgentInventoryTelemetry";
 import { useSessionSwitchSnap } from "../hooks/useSessionSwitchSnap";
 import { useHeldSession } from "../hooks/useHeldSession";
 import { useSwitchHistoryRead } from "../hooks/useSwitchHistoryRead";
-import { useCloudSession } from "../lib/cloud-session";
-import { useCloudAccountSwitchReset } from "../hooks/useCloudAccountSwitchReset";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { sessionUiKey } from "../lib/session-keys";
 import { pageHasTopbar } from "../lib/shell-topbar";
@@ -173,9 +165,6 @@ function ShellLayoutWithSettings() {
 	return (
 		<SettingsProvider>
 			<ShellLayout />
-			{/* Outside ShellLayout, so links it holds survive every route and the
-			    startup loader that replaces the shell while the daemon restarts. */}
-			<SharedArtifactLinkHost />
 		</SettingsProvider>
 	);
 }
@@ -196,7 +185,6 @@ function ShellOutlet({ startingChat }: { startingChat: ReactNode }) {
 				{startingChat}
 			</div>
 			<SettingsPane />
-			<ShareLinkHost />
 		</>
 	);
 }
@@ -223,16 +211,14 @@ function LocalSessionHost() {
 		shouldThrow: false,
 		select: (match) => match.params,
 	});
-	const { org } = useCloudOrg();
-	const cloudOrgId = org?.id;
 	const liveSessionId = projectSession?.sessionId ?? scratchpadSessionId;
 	const liveProjectId = projectSession?.projectId;
 	const historyPending = useSwitchHistoryRead(liveSessionId);
 	const { sessionId, projectId } = useHeldSession(liveSessionId, liveProjectId, historyPending);
 	useSessionOpenTiming(liveSessionId, sessionId);
 	const view = useMemo(
-		() => (sessionId ? <SessionView cloudOrgId={cloudOrgId} projectId={projectId} sessionId={sessionId} /> : null),
-		[cloudOrgId, projectId, sessionId],
+		() => (sessionId ? <SessionView projectId={projectId} sessionId={sessionId} /> : null),
+		[projectId, sessionId],
 	);
 	if (!sessionId) return null;
 	return (
@@ -297,9 +283,7 @@ const ShellCenter = memo(function ShellCenter({
 	isNewChatRoute,
 	selfFramedCenterPanel,
 	startingOrchestrator,
-	startingCloudOrchestrator,
 	startingSteps,
-	startingCoderWorkspaceUrl,
 	startingHarness,
 }: {
 	isSessionRoute: boolean;
@@ -307,16 +291,14 @@ const ShellCenter = memo(function ShellCenter({
 	isNewChatRoute: boolean;
 	selfFramedCenterPanel: boolean;
 	startingOrchestrator: boolean;
-	startingCloudOrchestrator: boolean;
 	startingSteps?: WorkspaceSession["provisionSteps"];
-	startingCoderWorkspaceUrl?: string;
 	startingHarness?: string;
 }) {
 	const panelClassName = isSessionRoute || startingOrchestrator ? "center-panel-shell--session" : undefined;
 	// Once the new chat page sends, it takes the session's top bar so the first
 	// message lands where the session will show it, and nothing moves at handoff.
 	const newChatSending = useUiStore((state) => state.newChatSending);
-	const startingChat = startingOrchestrator ? <LazyChunkBoundary><Suspense fallback={null}><OrchestratorStartingChat steps={startingSteps} cloud={startingCloudOrchestrator} coderWorkspaceUrl={startingCoderWorkspaceUrl} harness={startingHarness} /></Suspense></LazyChunkBoundary> : null;
+	const startingChat = startingOrchestrator ? <LazyChunkBoundary><Suspense fallback={null}><OrchestratorStartingChat steps={startingSteps} harness={startingHarness} /></Suspense></LazyChunkBoundary> : null;
 	// Settings is a self-framed route, so its starting chat gets its own panel.
 	const selfFramedOutlet = <>
 		<div className={startingOrchestrator ? "absolute inset-0 invisible pointer-events-none" : "contents"} inert={startingOrchestrator || undefined}><Outlet /></div>
@@ -363,8 +345,6 @@ function ShellLayout() {
 	// while the router loads; useMatchRoute would on every location and status change.
 	const routeKind = useRouterState({ select: (state) => shellRouteKind((state.resolvedLocation ?? state.location).pathname) });
 	const queryClient = useQueryClient();
-	const { client: cloudClient } = useCloudCp();
-	const { org: cloudOrg } = useCloudOrg();
 	useWorkspacePolling();
 	useSettingsPolling();
 	const workspaceQuery = useWorkspaceQuery();
@@ -472,17 +452,8 @@ function ShellLayout() {
 	const openShellTerminal = useOpenShellTerminal();
 	const routeParamsRef = useRef(routeParams);
 	routeParamsRef.current = routeParams;
-		const { status: accountStatus, session: cloudAccount } = useCloudSession();
 	useEffect(() => {
 	}, [navigate]);
-	useCloudAccountSwitchReset({
-		userId: cloudAccount?.user.id ?? null,
-		ready: accountStatus !== "loading",
-		queryClient,
-		onLocalPage: !routeParams.projectId ||
-			workspaces.some((workspace) => workspace.id === routeParams.projectId && workspace.kind !== CLOUD_PROJECT_KIND),
-		leavePage: () => void navigate({ to: "/", replace: true }),
-	});
 	const linkSession = (workspaces)
 		.flatMap((workspace) => workspace.sessions)
 		.find((session) => session.id === routeParams.sessionId);
@@ -1064,9 +1035,9 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 
 	// Removal is optimistic: the project leaves every list on confirm and the
 	// daemon's teardown runs in the background (see useRemoveProject).
-	const findWorkspaceToRemove = useCallback((projectId: string, cloud?: boolean) =>
+	const findWorkspaceToRemove = useCallback((projectId: string) =>
 		(workspacesRef.current)
-			.find((workspace) => isRemoveTarget(workspace, projectId, cloud)), []);
+			.find((workspace) => isRemoveTarget(workspace, projectId)), []);
 	const isViewingProject = useCallback((workspace: WorkspaceSummary) => {
 		const route = routeParamsRef.current;
 		return route.projectId === workspace.id ||
@@ -1075,13 +1046,8 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	const removeProjectById = useRemoveProject({
 		findWorkspace: findWorkspaceToRemove,
 		isViewing: isViewingProject,
-		cloud: { client: cloudClient, orgId: cloudOrg?.id },
 	});
-	// The flag tells a local project from a cloud project with the same id.
-	const removeProject = useCallback(
-		(projectId: string, cloud: boolean) => removeProjectById(projectId, cloud),
-		[removeProjectById],
-	);
+	const removeProject = removeProjectById;
 	// A new handler on every shell render would rebuild the sidebar context and
 	// re-render every row button that reads it.
 	const handleSidebarOpenChange = useCallback((open: boolean) => {
@@ -1344,7 +1310,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		const shell = openShellTerminal.open({
 			projectId: scopedProjectId,
 			sessionId: routeParams.sessionId,
-			cloud: scopedSession?.cloud,
 		});
 		if (!shell) return;
 		setActiveShellTerminal(shell.handleId);
@@ -1352,20 +1317,14 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		newShellTerminalNonce,
 		openShellTerminal,
 		scopedProjectId,
-		scopedSession?.cloud,
 		routeParams.sessionId,
 		routeParams.projectId,
 		setActiveShellTerminal,
 	]);
 
-	// ao-app://billing (Stripe's return page) opens Upgrade only for a
-	// self-serve org; any other org has no plans and lands on general settings.
 	useEffect(
-		() => aoBridge.app.onOpenSettingsShortcut((section) =>
-			useUiStore.getState().openGlobalSettings(
-				section === "billing" && cachedCloudBillingMode(queryClient) === "self_serve" ? "billing" : undefined,
-			)),
-		[queryClient],
+		() => aoBridge.app.onOpenSettingsShortcut(() => useUiStore.getState().openGlobalSettings()),
+		[],
 	);
 
 	// ao-app://sessions/… deep links from external tools. The raw URL is
@@ -1486,7 +1445,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				<NotificationRuntime />
 				{firstRunOnboardingOpen ? null : <HarnessUpdateNotice enabled={daemonIsReady && harnessUpdateChecksDue} />}
 				<TrayRuntime />
-				<SharedWithYouNotifier />
 				{isDragActive ? (
 					<div
 						aria-hidden="true"
@@ -1584,9 +1542,7 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 								isNewChatRoute={isNewChatRoute}
 								selfFramedCenterPanel={selfFramedCenterPanel}
 								startingOrchestrator={openingOrchestrator}
-								startingCloudOrchestrator={startingWorkspace?.kind === CLOUD_PROJECT_KIND}
 								startingSteps={startingSteps}
-								startingCoderWorkspaceUrl={startingOrchestratorSession?.cloud?.coderWorkspaceUrl}
 								startingHarness={startingWorkspace?.orchestratorAgent ?? startingOrchestratorSession?.provider}
 							/>
 							<SwipeNavigation containerRef={centerPaneRef} navigation={settingsPage?.navigation ?? {

@@ -140,8 +140,8 @@ const ChatLinkWorkspaces = createContext<{ workspaces: WorkspaceSummary[]; deman
  * Reads the link workspaces for its ChatLinkProvider. A leaf beside the chat,
  * not a wrapper around it, so starting the read never remounts the chat.
  */
-function ChatLinkWorkspacesSource({ kind, onWorkspaces }: { kind?: "cloud"; onWorkspaces: (workspaces: WorkspaceSummary[]) => void }) {
-	const { workspaces } = useSessionLinkSource(kind);
+function ChatLinkWorkspacesSource({ onWorkspaces }: { onWorkspaces: (workspaces: WorkspaceSummary[]) => void }) {
+	const { workspaces } = useSessionLinkSource();
 	// A source with no data answers a fresh [] on every render; one empty list
 	// keeps the provider's re-render from asking again.
 	const shared = workspaces.length === 0 ? EMPTY_LINK_WORKSPACES : workspaces;
@@ -196,7 +196,7 @@ export function ChatLinkProvider({
 			<ChatLinkWorkspaces.Provider value={linkWorkspacesValue}>{children}</ChatLinkWorkspaces.Provider>
 		</OpenChatLink.Provider>
 		{hasQueryClient && linkWorkspacesDemanded
-			? <ChatLinkWorkspacesSource key={sessionLinkSourceKind ?? ""} kind={sessionLinkSourceKind} onWorkspaces={setLinkWorkspaces} />
+			? <ChatLinkWorkspacesSource onWorkspaces={setLinkWorkspaces} />
 			: null}
 	</ChatPathMenuContext.Provider>;
 }

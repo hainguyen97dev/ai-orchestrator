@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { History, LoaderCircle, User } from "@/components/app-icons";
-import { useArtifactVersion, useArtifactVersions, useSyncArtifactVersions, type ArtifactVersionSummary, type CloudArtifactVersions } from "../hooks/useArtifactVersions";
+import { useArtifactVersion, useArtifactVersions, useSyncArtifactVersions, type ArtifactVersionSummary } from "../hooks/useArtifactVersions";
 import { GithubAvatar } from "@aoagents/product-ui";
 import { useQuery } from "@tanstack/react-query";
 import { AgentAvatar } from "./AgentAvatar";
@@ -89,15 +89,12 @@ function VersionItem({
  * opening it records any edit the observer has not picked up yet.
  */
 export function ArtifactHistoryMenu({
-	cloud,
 	fallbackHarness,
 	onSelect,
 	path,
 	selectedVersion,
 	sessionId,
 }: {
-	/** A cloud session's versions, kept by the control plane. */
-	cloud?: CloudArtifactVersions;
 	/** The session's agent, shown for versions recorded before their own agent was kept. */
 	fallbackHarness: string;
 	onSelect: (version: number | null) => void;
@@ -108,8 +105,8 @@ export function ArtifactHistoryMenu({
 }) {
 	const { t } = useTranslation();
 	const [showAll, setShowAll] = useState(false);
-	const versions = useArtifactVersions({ cloud, enabled: true, path, sessionId });
-	const syncVersions = useSyncArtifactVersions({ cloud, path, sessionId });
+	const versions = useArtifactVersions({ enabled: true, path, sessionId });
+	const syncVersions = useSyncArtifactVersions({ path, sessionId });
 	// Whose avatar marks a version saved in the app: the GitHub account the daemon is signed in as.
 	const { data: github } = useQuery({ queryKey: ["github-status"], queryFn: getGitHubStatus, staleTime: 5 * 60_000 });
 	const login = github?.login;
@@ -183,7 +180,6 @@ export function ArtifactHistoryMenu({
 export function ArtifactVersionPreview({
 	active = true,
 	artifactOrigin,
-	cloud,
 	onBack,
 	onRestore,
 	path,
@@ -196,7 +192,6 @@ export function ArtifactVersionPreview({
 	/** False while the view is hidden: a video pauses then. */
 	active?: boolean;
 	artifactOrigin?: string;
-	cloud?: CloudArtifactVersions;
 	onBack: () => void;
 	/** Absent when this person only views the file. */
 	onRestore?: () => void;
@@ -211,8 +206,8 @@ export function ArtifactVersionPreview({
 	const { t } = useTranslation();
 	const media = fileMediaKind(path);
 	// A media version is loaded by its viewer, so only its row is read here.
-	const query = useArtifactVersion({ cloud, path, sessionId, version: media ? null : version });
-	const versions = useArtifactVersions({ cloud, enabled: Boolean(media), path, sessionId });
+	const query = useArtifactVersion({ path, sessionId, version: media ? null : version });
+	const versions = useArtifactVersions({ enabled: Boolean(media), path, sessionId });
 	const createdAt = media ? versions.data?.find((item) => item.version === version)?.createdAt : query.data?.createdAt;
 	const markdown = /\.(md|markdown)$/i.test(path);
 	return (
