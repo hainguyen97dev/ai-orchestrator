@@ -23,7 +23,8 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 - L1 F-13 đợt A (2026-11-28): đã xoá `packages/mobile`. Awake giữ cho desktop; remote host sẽ cắt luôn (chủ sản phẩm quyết).
 - L1 F-13 đợt B1 (2026-11-28): đã xoá remote host, LAN/tunnel, ghép cặp, push điện thoại và `mobilebridge`. Giữ Awake cho desktop, và giữ phần tối thiểu của cloud control plane cho đợt C.
 - L1 F-13 đợt B2 (2026-11-29): gỡ phần truyền `hostId` còn sót ở frontend (từ khoảng 3500 xuống 24 chỗ, phần còn lại thuộc chia sẻ file cloud) và 4 shim của B1. Key state local giữ nguyên.
-- Phase kế tiếp: F-14 cloud (đợt C) → F-16 importer → F-17 telemetry remote; sau đó P3b đợt 4 (F-02).
+- L1 F-14 đợt C1 (2026-11-30): đã xoá tính năng cloud (thư viện, component và hook cloud, main process, `packages/cloud-client`, chia sẻ, Teams, bước đăng nhập AO, LDAP sign-in, URL control plane và share link ở backend). Các nhánh `session.cloud` còn sót sẽ dọn ở C2.
+- Phase kế tiếp: F-14 C2 (dọn `.cloud`) → F-16 importer → F-17 telemetry remote; sau đó P3b đợt 4 (F-02).
 
 ## Quyết định đã chốt
 
