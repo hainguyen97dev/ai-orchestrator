@@ -6,7 +6,8 @@
  *
  * - dependencies: the blocking startup dialog for git, tmux or a coding agent
  * - welcome: the first page and its three-part story (the last part is CI/CD)
- * - sign_in: the optional AO Cloud account page
+ * - sign_in: the AO Cloud account page, removed with AO Cloud (F-14); the entry
+ *   stays so every later step keeps its step_index
  * - tools: Your tools, the GitHub CLI and the coding agents
  * - github_auth: signing the GitHub CLI in, on Your tools
  * - import_chats: importing earlier chats (not reachable since #7767)
