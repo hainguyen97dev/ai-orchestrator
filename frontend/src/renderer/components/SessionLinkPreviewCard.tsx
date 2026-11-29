@@ -149,7 +149,6 @@ function SessionCardBody({ session }: { session: WorkspaceSession }) {
 
 export function SessionLinkPreviewCard({
 	href,
-	sourceKind,
 	onOpen,
 }: {
 	href: string;
@@ -158,7 +157,7 @@ export function SessionLinkPreviewCard({
 	onOpen?: () => void;
 }) {
 	const target = parseSessionLink(href);
-	const source = useSessionLinkSource(sourceKind);
+	const source = useSessionLinkSource();
 	const workspace = target ? source.workspaces.find((candidate) => candidate.id === target.projectId) : undefined;
 	const session = workspace?.sessions.find((candidate) => candidate.id === target?.sessionId);
 	const dismiss = useHoverCardDismiss();
@@ -389,7 +388,7 @@ export function ArtifactLinkPreviewCard({
 }) {
 	const { t } = useTranslation();
 	const target = parseArtifactLink(href);
-	const source = useSessionLinkSource(sourceKind);
+	const source = useSessionLinkSource();
 	const workspace = target ? source.workspaces.find((candidate) => candidate.id === target.projectId) : undefined;
 	const session = workspace?.sessions.find((candidate) => candidate.id === target?.sessionId);
 	const artifact = target ? artifactAtPath(session?.artifactFiles, target.path) : undefined;

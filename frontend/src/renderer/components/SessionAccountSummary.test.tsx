@@ -17,10 +17,6 @@ vi.mock("../lib/api-client", () => ({
 	apiErrorMessage: (error: unknown) => error instanceof Error ? error.message : "Request failed",
 }));
 
-vi.mock("../hooks/useCloudCp", async (importOriginal) => ({
-	...await importOriginal<typeof import("../hooks/useCloudCp")>(),
-	useCloudCp: () => ({ client: {}, ready: false, baseUrl: "" }),
-}));
 
 const session = (id: string, overrides: Partial<WorkspaceSession> = {}) =>
 	({ id, provider: "claude-code", isTerminated: false, ...overrides }) as WorkspaceSession;

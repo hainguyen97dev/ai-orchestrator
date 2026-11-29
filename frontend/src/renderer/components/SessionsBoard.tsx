@@ -33,9 +33,7 @@ import { isSettingsPageOpen, useAppShortcut, useSessionShortcut } from "../hooks
 import { useTerminateSession } from "../hooks/useTerminateSession";
 import { useBackgroundTaskReadings } from "../hooks/useBackgroundTasks";
 import { BackgroundTasksBadge } from "./BackgroundTasks";
-import { useCloudProjectsQuery, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
-import { useCloudOffering } from "../hooks/useCloudOffering";
-import { FREESTYLE_PROVIDER, projectSandboxProvider } from "../lib/cloud-offering";
+import { useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { BoardWelcome, ProjectBoardEmpty } from "./BoardEmptyStates";
 import { ProjectImportOffer } from "./ProjectImportOffer";
 import { PageTopbar, PageTopbarTitle } from "./PageTopbar";
@@ -81,18 +79,8 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 	const all = localWorkspaceQuery.data ?? [];
 	const workspaces = projectId ? all.filter((candidate) => candidate.id === projectId) : all;
 	const workspace = projectId ? workspaces[0] : undefined;
-	// A Freestyle cloud project's orchestrator starts in place (see
-	// OrchestratorStartingChat); its session does not exist yet, so the
-	// project's provider decides, as the control plane's does.
-	// Only this machine's cloud projects start in place: a remote host's board
-	// never reads this machine's cloud settings (as useCloudCp below).
 	const localCloudBoard = workspace?.kind === CLOUD_PROJECT_KIND;
 	const backgroundTasks = useBackgroundTaskReadings(!localCloudBoard, projectId);
-	const cloudProjects = useCloudProjectsQuery({ enabled: localCloudBoard });
-	const offering = useCloudOffering(localCloudBoard);
-	const cloudProject = cloudProjects.data?.find((candidate) => candidate.id === projectId);
-	const startsInPlace = localCloudBoard && cloudProject !== undefined &&
-		projectSandboxProvider(cloudProject.config, offering) === FREESTYLE_PROVIDER;
 	// Board chrome stays route-oriented; project context remains in the sidebar.
 	const boardLabel = t("shell.board");
 	const liveSessions = workspaces.flatMap((workspace) => workerSessions(workspace.sessions)).filter((session) => !session.needsResume || isArchivedSession(session));
@@ -108,25 +96,6 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 		source: "board",
 	});
 	const { isProjectRestarting, isProvisioning } = projectActions;
-	// A Freestyle cloud project just created starts its orchestrator on its own
-	// (only those are flagged, see CreateProjectFlow), so it opens on the
-	// orchestrator starting in place rather than on an empty board.
-	const autoStartFlagged = useUiStore((state) => projectId !== undefined && state.autoStartOrchestratorProjectIds.has(projectId));
-	const autoStartPending = autoStartFlagged && !orchestrator;
-	const { openOrchestrator } = projectActions;
-	useEffect(() => {
-		if (!autoStartFlagged || !projectId) return;
-		if (orchestrator) {
-			useUiStore.getState().setAutoStartOrchestrator(projectId, false);
-			return;
-		}
-		if (workspace?.kind !== CLOUD_PROJECT_KIND || !startsInPlace) return;
-		// Read the store, not this render: the flag is consumed exactly once.
-		const ui = useUiStore.getState();
-		if (!ui.autoStartOrchestratorProjectIds.has(projectId)) return;
-		ui.setAutoStartOrchestrator(projectId, false);
-		openOrchestrator();
-	}, [autoStartFlagged, openOrchestrator, orchestrator, projectId, startsInPlace, workspace?.kind]);
 	// A Cloud standalone agent has no board: its one session is the agent.
 	// Arriving on its project route leaves for Home.
 	useEffect(() => {
@@ -274,12 +243,9 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 		</>
 	);
 
-	useTelemetrySurface("board", !(projectId && (isProvisioning || projectActions.isSpawning || autoStartPending)));
-	if (projectId && (isProvisioning || projectActions.isSpawning || autoStartPending)) {
+	useTelemetrySurface("board", !(projectId && (isProvisioning || projectActions.isSpawning)));
+	if (projectId && (isProvisioning || projectActions.isSpawning)) {
 		return <OrchestratorStartingChat
-			cloud={workspace?.kind === CLOUD_PROJECT_KIND || autoStartPending}
-			freestyle={startsInPlace || autoStartPending}
-			coderWorkspaceUrl={workspace?.sessions.find((session) => session.kind === "orchestrator")?.cloud?.coderWorkspaceUrl}
 			harness={workspace?.orchestratorAgent ?? workspace?.sessions.find((session) => session.kind === "orchestrator")?.provider}
 		/>;
 	}

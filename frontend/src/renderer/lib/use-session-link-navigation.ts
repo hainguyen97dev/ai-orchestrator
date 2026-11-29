@@ -1,8 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { useRestoreSession } from "../hooks/useRestoreSession";
-import { useCloudProjectsQuery, useCloudSessionsQuery, toCloudWorkspace, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
-import { useCloudOrg } from "../hooks/useCloudOrg";
+import { useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { useUiStore } from "../stores/ui-store";
 import type { WorkspaceSummary } from "../types/workspace";
 import { useNavigateToSession } from "./navigate-to-session";
@@ -15,35 +14,13 @@ export type SessionLinkSource = {
 	workspaces: WorkspaceSummary[];
 };
 
-function useLocalLinkSource(): SessionLinkSource {
-	const query = useWorkspaceQuery({ includeCloud: false });
+export function useSessionLinkSource(): SessionLinkSource {
+	const query = useWorkspaceQuery();
 	return { ready: query.isSuccess, isLoading: query.isLoading, isError: query.isError, workspaces: query.data ?? [] };
 }
 
-function useCloudLinkSource(): SessionLinkSource {
-	const projects = useCloudProjectsQuery();
-	const sessions = useCloudSessionsQuery();
-	const { org, ready: orgReady } = useCloudOrg();
-	const workspaces = useMemo(() => {
-		if (!org?.id) return [];
-		return (projects.data ?? []).map((project) => toCloudWorkspace(project, sessions.data ?? [], org.id));
-	}, [org?.id, projects.data, sessions.data]);
-	return {
-		ready: orgReady && Boolean(org?.id) && projects.isSuccess && sessions.isSuccess,
-		// Signed out means the source is absent, not that it is on its way.
-		isLoading: orgReady && (projects.isLoading || sessions.isLoading),
-		isError: projects.isError || sessions.isError,
-		workspaces,
-	};
-}
-
-export function useSessionLinkSource(sourceKind?: "cloud"): SessionLinkSource {
-	const useSource = sourceKind === "cloud" ? useCloudLinkSource : useLocalLinkSource;
-	return useSource();
-}
-
-export function useSessionLinkNavigation(sourceKind?: "cloud"): (url: string) => boolean {
-	const source = useSessionLinkSource(sourceKind);
+export function useSessionLinkNavigation(): (url: string) => boolean {
+	const source = useSessionLinkSource();
 	const navigateToSession = useNavigateToSession();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
@@ -62,7 +39,7 @@ export function useSessionLinkNavigation(sourceKind?: "cloud"): (url: string) =>
 			return false;
 		}
 		if (!source.ready) {
-			showGlobalToast(`Orchestrator could not verify that session. Check the ${sourceKind === "cloud" ? "Cloud" : "daemon"} connection and try again.`, undefined, {
+			showGlobalToast(`Orchestrator could not verify that session. Check the daemon connection and try again.`, undefined, {
 				tone: "error",
 				placement: "top-center",
 				dismissible: true,
@@ -100,5 +77,5 @@ export function useSessionLinkNavigation(sourceKind?: "cloud"): (url: string) =>
 		if (artifact) requestWorkspaceFileOpen(resolved.sessionId, artifact.path, "artifact");
 		navigateToSession(resolved.projectId, resolved.sessionId);
 		return true;
-	}, [navigateToSession, queryClient, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
+	}, [navigateToSession, queryClient, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source]);
 }

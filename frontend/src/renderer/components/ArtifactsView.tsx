@@ -5,19 +5,15 @@ import { ProjectIcon } from "./ProjectIcon";
 import { ScrollArea } from "radix-ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
 import { useTranslation } from "react-i18next";
-import { useCloudOffering } from "../hooks/useCloudOffering";
 import { useCreateArtifactSession } from "../hooks/useCreateArtifactSession";
 import { deleteSessionArtifactFile } from "../hooks/useSessionWorkspaceFiles";
-import { cloudSessionsQueryKey, useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
+import { useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey, useKeptArtifacts } from "../hooks/useKeptArtifacts";
 import { useStartSessionFromArtifact } from "../hooks/useStartSessionFromArtifact";
 import {
 	ARTIFACT_OWNERS,
 	ARTIFACT_TYPES,
-	artifactChangeError,
 	artifactContext,
 	artifactCount,
 	artifactKey,
@@ -39,7 +35,7 @@ import { useNavigateToSession } from "../lib/navigate-to-session";
 import { cn } from "../lib/utils";
 import { useArtifactsViewStore, type ArtifactSort, type ArtifactViewMode } from "../stores/artifacts-view-store";
 import { useUiStore } from "../stores/ui-store";
-import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
+import { STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
 import { DeferredArtifactActionsMenu } from "./ArtifactActionsMenu";
 import { ArtifactGalleryCard, type ArtifactCardSelection } from "./ArtifactGalleryCard";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -86,8 +82,7 @@ function ArtifactProjectIcon({ workspace, avatarUrl }: { workspace: Pick<Workspa
 }
 
 /**
- * Every artifact agents have written, grouped by project: on this machine, and
- * in cloud sessions when the control plane keeps artifacts.
+ * Every artifact agents have written, grouped by project, on this machine.
  */
 export function ArtifactsView() {
 	const edgeFadeRef = useEdgeFadeRef<HTMLDivElement>();
@@ -97,8 +92,7 @@ export function ArtifactsView() {
 		setScrollElement(node);
 	}, [edgeFadeRef]);
 	const { t } = useTranslation();
-	const cloudArtifacts = useCloudOffering().artifacts;
-	const workspaceQuery = useWorkspaceQuery({ includeCloud: cloudArtifacts });
+	const workspaceQuery = useWorkspaceQuery();
 	const workspaces = workspaceQuery.data;
 	const orchestratorTitle = t("shell.orchestrator");
 	// Artifacts kept after their session was deleted or their project removed.
@@ -130,8 +124,7 @@ export function ArtifactsView() {
 	const sort = useArtifactsViewStore((state) => state.sort);
 	const setSort = useArtifactsViewStore((state) => state.setSort);
 	const scratchpadName = t("standalone.workspaceName");
-	const { client: cloudClient } = useCloudCp(cloudArtifacts);
-	const cloudUserId = useCloudMeUserId(cloudArtifacts);
+	const cloudUserId = undefined;
 	const pinnedKeys = useMemo(() => pinnedOnly ? new Set(pinnedArtifactIds) : undefined, [pinnedOnly, pinnedArtifactIds]);
 	const filters = useMemo(
 		() => ({ query, projectIds, location, types, owner, cloudUserId, onlyKeys: pinnedKeys }),
@@ -186,8 +179,6 @@ export function ArtifactsView() {
 	const locationOptions: { value: ArtifactLocation | undefined; label: string }[] = [
 		{ value: undefined, label: t("artifacts.locationAll") },
 		{ value: "local", label: t("artifacts.locationLocal") },
-		// Cloud artifacts show only where the control plane keeps them.
-		...(cloudArtifacts ? [{ value: "cloud" as const, label: t("artifacts.locationCloud") }] : []),
 	];
 	const projectName = (group: ArtifactGroup) => group.isScratchpad ? scratchpadName : group.name;
 	const selectedProjects = groups.filter((group) => projectIds.includes(group.id));
@@ -245,9 +236,7 @@ export function ArtifactsView() {
 	// the person can retry them.
 	const bulkDelete = useMutation({
 		mutationFn: async (rows: readonly ArtifactRow[]) => {
-			const results = await Promise.allSettled(rows.map((row) => row.cloud
-				? cloudClient.deleteSessionArtifact(row.cloud.orgId, row.sessionId, row.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
-				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId })));
+			const results = await Promise.allSettled(rows.map((row) => deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId })));
 			const deleted = rows.filter((_, index) => results[index]?.status === "fulfilled").map(artifactKey);
 			const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
 			const { unpinArtifact } = useArtifactsViewStore.getState();
@@ -256,7 +245,6 @@ export function ArtifactsView() {
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
 				...(rows.some((row) => row.kept) ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
-				...(rows.some((row) => row.cloud) ? [queryClient.invalidateQueries({ queryKey: cloudSessionsQueryKey })] : []),
 			]);
 			if (failures.length > 0) {
 				const reason = failures[0];
@@ -692,10 +680,8 @@ function EmptyArtifacts({ workspaces }: { workspaces: readonly WorkspaceSummary[
 	const { t } = useTranslation();
 	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
 	const { agentReady, create, pending } = useCreateArtifactSession();
-	const hasCloudProject = workspaces.some((workspace) => workspace.kind === CLOUD_PROJECT_KIND && Boolean(workspace.cloudOrgId));
 
-	// Without a local agent a cloud project, which runs its own, can still start one.
-	if (!agentReady && !hasCloudProject) {
+	if (!agentReady) {
 		return (
 			<div className="flex flex-col items-center gap-1 py-24 text-center">
 				<h2 className="text-heading-sm font-semibold text-foreground">{t("artifacts.noAgent.title")}</h2>
@@ -736,25 +722,19 @@ function CreateArtifactMenu({
 	localDisabledReason,
 }: {
 	workspaces: readonly WorkspaceSummary[];
-	create: (projectId?: string, cloudOrgId?: string) => Promise<void>;
+	create: (projectId?: string) => Promise<void>;
 	pending: boolean;
 	label?: "create" | "new";
 	align: "center" | "end";
 	className?: string;
-	/** Why Scratchpad and local projects cannot start a session; cloud projects run their own agent. */
+	/** Why Scratchpad and local projects cannot start a session. */
 	localDisabledReason?: string;
 }) {
 	const { t } = useTranslation();
 	const projectAvatars = useProjectAvatars(workspaces);
-	// Cloud workspaces are listed only when the control plane keeps artifacts.
-	const projects = workspaces.filter(
-		(workspace) =>
-			workspace.id !== STANDALONE_WORKSPACE_ID &&
-			(workspace.kind !== CLOUD_PROJECT_KIND || Boolean(workspace.cloudOrgId)),
-	);
+	const projects = workspaces.filter((workspace) => workspace.id !== STANDALONE_WORKSPACE_ID);
 	const localBlocked = Boolean(localDisabledReason);
-	const hasCloudProject = projects.some((project) => project.kind === CLOUD_PROJECT_KIND);
-	const disabledReason = localBlocked && !hasCloudProject ? localDisabledReason : undefined;
+	const disabledReason = localDisabledReason;
 	const disabled = pending || Boolean(disabledReason);
 	const trigger =
 		label === "new" ? (
@@ -803,7 +783,6 @@ function CreateArtifactMenu({
 				<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
 			)}
 			<DropdownMenuContent align={align} className="min-w-56">
-				{/* Says why Scratchpad and local projects are disabled while cloud ones are not. */}
 				{localBlocked ? <DropdownMenuLabel className="max-w-64 text-xs font-normal text-muted-foreground">{localDisabledReason}</DropdownMenuLabel> : null}
 				<DropdownMenuItem disabled={localBlocked} onSelect={() => void create()}>
 					<File aria-hidden="true" className="size-icon-sm" />
@@ -813,8 +792,8 @@ function CreateArtifactMenu({
 				{projects.map((project) => (
 					<DropdownMenuItem
 						key={project.id}
-						disabled={localBlocked && project.kind !== CLOUD_PROJECT_KIND}
-						onSelect={() => void create(project.id, project.kind === CLOUD_PROJECT_KIND ? project.cloudOrgId : undefined)}
+						disabled={localBlocked}
+						onSelect={() => void create(project.id)}
 					>
 						<ArtifactProjectIcon avatarUrl={projectAvatars.get(project.id)} workspace={project} />
 						<span className="truncate">{project.name}</span>

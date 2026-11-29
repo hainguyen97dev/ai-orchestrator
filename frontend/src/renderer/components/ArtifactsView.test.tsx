@@ -10,8 +10,6 @@ import type { KeptArtifactSet } from "../hooks/useKeptArtifacts";
 import { newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "../lib/chat-drafts";
 import { TooltipProvider } from "./ui/tooltip";
 
-// The signed-in person's control-plane user ID: only a cloud session's creator shares its files.
-vi.mock("../hooks/useCloudMeUserId", () => ({ useCloudMeUserId: () => "me-1" }));
 
 vi.mock("../hooks/useSettings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../hooks/useSettings")>();
@@ -20,16 +18,6 @@ vi.mock("../hooks/useSettings", async (importOriginal) => {
 		useSettings: () => {
 			const result = actual.useSettings();
 			return { ...result, settings: { ...result.settings, cloudControlPlaneUrl: "https://cp.test" } as NonNullable<typeof result.settings> };
-		},
-	};
-});
-vi.mock("../hooks/useCloudOffering", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../hooks/useCloudOffering")>();
-	return {
-		...actual,
-		useCloudOffering: () => {
-			const offering = actual.useCloudOffering();
-			return mocks.cloudArtifacts === undefined ? offering : { ...offering, artifacts: mocks.cloudArtifacts };
 		},
 	};
 });
@@ -43,12 +31,8 @@ const mocks = vi.hoisted(() => ({
 	del: vi.fn(),
 	get: vi.fn(),
 	capture: vi.fn(),
-	deleteCloudArtifact: vi.fn(),
-	refreshCloudAccess: vi.fn(),
 	artifactFileChanges: vi.fn(),
 	hideShellTopbar: true,
-	/** Overrides whether the control plane keeps artifacts; undefined keeps the real hook's answer. */
-	cloudArtifacts: undefined as boolean | undefined,
 	kept: [] as KeptArtifactSet[],
 }));
 vi.mock("../hooks/useKeptArtifacts", () => ({
@@ -72,20 +56,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 	workspaceQueryKey: ["workspaces"],
 	cloudSessionsQueryKey: ["cloud-sessions"],
 	useWorkspaceQuery: () => ({ data: mocks.workspaces, isLoading: false, error: null }),
-}));
-vi.mock("../hooks/useCloudCp", () => ({
-	useCloudCp: () => ({ client: { deleteSessionArtifact: mocks.deleteCloudArtifact } }),
-}));
-vi.mock("../hooks/useCloudArtifacts", async (importOriginal) => ({
-	...await importOriginal<typeof import("../hooks/useCloudArtifacts")>(),
-	useCloudArtifactAccess: (session: Pick<WorkspaceSession, "cloud">) => ({ data: session.cloud ? "https://cp.test/artifact-files/token/" : undefined, refetch: mocks.refreshCloudAccess }),
-}));
-vi.mock("../lib/cloud-cp/renderer-client", async (importOriginal) => ({
-	...await importOriginal<typeof import("../lib/cloud-cp/renderer-client")>(),
-	cloudCpFetch: async () => new Response("Cloud artifact thumbnail"),
-}));
-vi.mock("./CloudArtifactFrame", () => ({
-	CloudArtifactFrame: ({ title, url, source }: { title: string; url: string; source?: string }) => <iframe data-source={source ?? "cloud"} data-testid="cloud-artifact-preview" title={title} src={url} />,
 }));
 vi.mock("./ArtifactFileView", () => ({
 	ArtifactFileView: ({ cloud, path, rawUrl, readOnly }: { cloud?: boolean; path: string; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-cloud={cloud} data-path={path} data-raw-url={rawUrl} data-read-only={readOnly} />,
@@ -226,13 +196,11 @@ describe("ArtifactsView", () => {
 		mocks.workspaces = withArtifacts;
 		mocks.agents = [codexReady];
 		mocks.hideShellTopbar = true;
-		mocks.cloudArtifacts = undefined;
 		mocks.navigate.mockReset();
 		mocks.post.mockReset();
 		mocks.del.mockReset().mockResolvedValue({ data: undefined, error: undefined });
 		mocks.get.mockReset();
 		mocks.capture.mockReset();
-		mocks.deleteCloudArtifact.mockReset().mockResolvedValue(undefined);
 		mocks.artifactFileChanges.mockReset();
 		useUiStore.setState({ settingsModal: null });
 		useUiStore.getState().clearGlobalToast();
@@ -338,34 +306,6 @@ describe("ArtifactsView", () => {
 		expect(screen.getByRole("menuitemcheckbox", { name: "All types" })).toHaveAttribute("aria-checked", "true");
 	});
 
-	it("filters by location, offering Cloud only where the control plane keeps artifacts", async () => {
-		const user = userEvent.setup();
-		mocks.cloudArtifacts = false;
-		const { unmount } = renderView();
-		const location = within(screen.getByRole("group", { name: "Artifact location" }));
-		// Each location shows how many artifacts it holds.
-		expect(location.getAllByRole("button").map((button) => button.textContent)).toEqual(["All3", "On this machine3"]);
-		expect(location.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
-		unmount();
-
-		mocks.cloudArtifacts = true;
-		const cloud = session("cloud-1", "Cloud notes", [{ name: "cloud-notes.md", updatedAt: "2026-10-12T10:00:00Z" }]);
-		cloud.cloud = { orgId: "org-1" };
-		mocks.workspaces = [...withArtifacts, { id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [cloud] }];
-		renderView();
-		const withCloud = within(screen.getByRole("group", { name: "Artifact location" }));
-		await user.click(withCloud.getByRole("button", { name: "Cloud" }));
-		expect(withCloud.getByRole("button", { name: "Cloud" })).toHaveAttribute("aria-pressed", "true");
-		expect(screen.getAllByRole("listitem")).toHaveLength(1);
-		expect(screen.getByText("cloud-notes.md")).toBeInTheDocument();
-		// The project menu lists only projects with artifacts in that location.
-		expect((await openFilterMenu(user, "Project")).getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual(["All projects", "Cloud project"]);
-		await user.keyboard("{Escape}");
-
-		await user.click(withCloud.getByRole("button", { name: "On this machine" }));
-		expect(screen.queryByText("cloud-notes.md")).not.toBeInTheDocument();
-		expect(screen.getAllByText("pricing.md").length).toBeGreaterThan(0);
-	});
 
 	it("opens search from its icon and closes it with Escape, clearing the query", async () => {
 		const user = userEvent.setup();
@@ -545,41 +485,15 @@ describe("ArtifactsView", () => {
 		expect(within(dialog).getByRole("list", { name: "Selected artifacts" })).toHaveTextContent("pricing.md");
 	});
 
-	it("does not let another member's cloud artifacts be selected", async () => {
-		const user = userEvent.setup();
-		const mine = session("cloud-1", "My notes", [{ name: "mine.md", updatedAt: "2026-10-11T10:00:00Z" }]);
-		mine.cloud = { orgId: "org-1", createdByUserId: "me-1" };
-		const theirs = session("cloud-2", "Their notes", [{ name: "theirs.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		theirs.cloud = { orgId: "org-1", createdByUserId: "someone-else" };
-		mocks.workspaces = [{ id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [mine, theirs] }];
-		renderView();
 
-		await user.click(screen.getByRole("button", { name: "Select" }));
-		expect(screen.getByRole("checkbox", { name: "Select theirs.md" })).toBeDisabled();
-		await user.click(screen.getByRole("button", { name: "Select all" }));
-		expect(screen.getByText("1 selected")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Delete" }));
-		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 artifact" }));
-		await waitFor(() => expect(mocks.deleteCloudArtifact).toHaveBeenCalledTimes(1));
-		expect(mocks.deleteCloudArtifact).toHaveBeenCalledWith("org-1", "cloud-1", "mine.md");
-	});
-
-	it("filters by owner and pinned from the Filter menu, sorts by name, and clears from the menu", async () => {
+	it("filters by pinned from the Filter menu, sorts by name, and clears from the menu", async () => {
 		const user = userEvent.setup();
-		const mine = session("cloud-1", "My notes", [{ name: "zeta.md", updatedAt: "2026-10-11T10:00:00Z" }]);
-		mine.cloud = { orgId: "org-1", createdByUserId: "me-1" };
-		const theirs = session("cloud-2", "Their notes", [{ name: "alpha.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		theirs.cloud = { orgId: "org-1", createdByUserId: "someone-else" };
-		mocks.workspaces = [{ id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [mine, theirs] }];
-		useArtifactsViewStore.setState({ pinnedArtifactIds: [JSON.stringify(["cloud-1", "zeta.md"])] });
+		const mine = session("local-1", "My notes", [{ name: "zeta.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		const theirs = session("local-2", "Other notes", [{ name: "alpha.md", updatedAt: "2026-10-10T10:00:00Z" }]);
+		mocks.workspaces = [{ id: "local-project", name: "Local project", path: "/code/local", sessions: [mine, theirs] }];
+		useArtifactsViewStore.setState({ pinnedArtifactIds: [JSON.stringify(["local-1", "zeta.md"])] });
 		renderView();
 		const rows = () => within(artifactList()).getAllByRole("listitem").map((row) => row.textContent ?? "");
-		expect(screen.getByText("Cloud · Shared with you")).toBeInTheDocument();
-
-		await user.click((await openFilterMenu(user, "Owner")).getByRole("menuitemradio", { name: "Shared with me" }));
-		expect(rows()).toEqual([expect.stringContaining("alpha.md")]);
-		expect(screen.getByRole("button", { name: "Remove filter Owner: Shared with me" })).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Remove filter Owner: Shared with me" }));
 		expect(rows()).toHaveLength(2);
 
 		await user.click(screen.getByRole("button", { name: "Filter" }));
@@ -641,41 +555,6 @@ describe("ArtifactsView", () => {
 		expect(screen.getByText("2 selected")).toBeInTheDocument();
 		await user.keyboard("{Escape}");
 		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-	});
-
-	it("keeps gallery cloud actions on the cloud session, showing its files in a folder under ~/.ao", async () => {
-		const cloud = session("cloud-1", "Cloud notes", [{ name: "notes.md", updatedAt: "2026-10-11T10:00:00Z" }]);
-		cloud.cloud = { orgId: "org-1" };
-		mocks.workspaces = [{ id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [cloud] }];
-		renderView();
-		await userEvent.click(screen.getByRole("button", { name: "More actions: notes.md" }));
-		expect(screen.getAllByRole("menuitem", { name: /^Show in / })).toHaveLength(1);
-		expect(screen.queryByRole("menuitem", { name: "Show in Terminal" })).not.toBeInTheDocument();
-		expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
-		await userEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
-		const dialog = screen.getByRole("dialog");
-		expect(dialog).toHaveTextContent("from the session's cloud storage and from its sandbox");
-		await userEvent.click(within(dialog).getByRole("button", { name: "Delete artifact" }));
-		await waitFor(() => expect(mocks.deleteCloudArtifact).toHaveBeenCalledWith("org-1", "cloud-1", "notes.md"));
-	});
-
-
-	it.each(["html", "markdown"] as const)("previews a cloud %s artifact using cloud access", async (kind) => {
-		const name = kind === "html" ? "report.html" : "notes.md";
-		const cloud = session("cloud-1", "Cloud notes", [{ name, kind, updatedAt: "2026-10-11T10:00:00Z" }]);
-		cloud.cloud = { orgId: "org-1", createdByUserId: "me-1" };
-		mocks.workspaces = [{ id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [cloud] }];
-		renderView();
-		await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
-		const dialog = screen.getByRole("dialog", { name });
-		if (kind === "html") {
-			expect(within(dialog).getByTestId("cloud-artifact-preview")).toHaveAttribute("src", `https://cp.test/artifact-files/token/${name}?v=2026-10-11T10%3A00%3A00Z`);
-		} else {
-			const preview = within(dialog).getByTestId("artifact-file-preview");
-			expect(preview).toHaveAttribute("data-cloud", "true");
-			expect(preview).toHaveAttribute("data-read-only", "true");
-			expect(preview).toHaveAttribute("data-raw-url", `https://cp.test/artifact-files/token/${name}?v=2026-10-11T10%3A00%3A00Z`);
-		}
 	});
 
 	it.each(["{Enter}", "[Space]"])("opens a card's menu with %s before the pointer has visited the card, and Escape returns focus", async (key) => {
@@ -839,23 +718,6 @@ describe("ArtifactsView", () => {
 		expect(fetch).toHaveBeenCalledTimes(4);
 	});
 
-	it("caps cloud HTML thumbnails at four, the pinned page first", async () => {
-		const pages: Parameters<typeof session>[2] = Array.from({ length: 6 }, (_, index) => ({ name: `page-${index}.html`, kind: "html", updatedAt: "2026-10-11T10:00:00Z" }));
-		const cloud = session("cloud-html", "Cloud design review", pages);
-		cloud.cloud = { orgId: "org-1" };
-		mocks.workspaces = [{ id: "cloud", name: "Cloud", path: "", kind: CLOUD_PROJECT_KIND, sessions: [cloud] }, withArtifacts[1]];
-		useArtifactsViewStore.setState({ pinnedArtifactIds: [JSON.stringify(["cloud-html", "page-0.html"])] });
-		const { container } = renderView();
-
-		await waitFor(() => expect(container.querySelectorAll("iframe")).toHaveLength(4));
-		const rows = within(artifactList()).getAllByRole("listitem");
-		expect(rows).toHaveLength(7);
-		expect(rows[0].textContent).toContain("page-0.html");
-		expect(rows[0].querySelector("iframe")).not.toBeNull();
-		for (const frame of container.querySelectorAll("iframe")) {
-			expect(frame.src).toMatch(/^https:\/\/cp.test\/artifact-files\/token\/page-\d.html\?v=/);
-		}
-	});
 
 	it.each(["missing", "network failure"])("shows an unavailable HTML preview for %s files after reopening", async (failure) => {
 		const html = session("ao-html", "Design review", [{ name: "page.html", kind: "html", updatedAt: "2026-10-11T10:00:00Z" }]);
@@ -1010,17 +872,6 @@ describe("ArtifactsView", () => {
 		expect(reloaded).not.toBe(opened);
 	});
 
-	it("follows a cloud preview's changes through its cloud session", async () => {
-		const user = userEvent.setup();
-		const cloud = session("cloud-1", "Cloud notes", [{ name: "notes.md", updatedAt: "2026-10-11T10:00:00Z" }]);
-		cloud.cloud = { orgId: "org-1" } as WorkspaceSession["cloud"];
-		mocks.workspaces = [{ id: "cloud", name: "Cloud", path: "", kind: CLOUD_PROJECT_KIND, sessions: [cloud] }];
-		renderView();
-
-		await user.click(within(artifactList()).getByRole("button", { name: /^notes\.md/ }));
-		expect(screen.getByRole("dialog", { name: "notes.md" })).toBeInTheDocument();
-		expect(mocks.artifactFileChanges).toHaveBeenLastCalledWith({ id: "cloud-1", cloud: { orgId: "org-1" } }, true);
-	});
 
 	it("opens a Scratchpad artifact on the standalone session route", async () => {
 		const user = userEvent.setup();

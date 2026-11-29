@@ -4,12 +4,11 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import { useTranslation } from "react-i18next";
 import { Play } from "@/components/app-icons";
 import { aoBridge } from "../lib/bridge";
-import { cloudSessionsQueryKey, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
-import { useCloudCp } from "../hooks/useCloudCp";
+import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useCanResumeAgent } from "../hooks/useCanResumeAgent";
 import { usesPreviewWorkspaceData as usePreviewData } from "../lib/preview-mode";
 import { cn } from "../lib/utils";
-import { sessionAgentExited, type WorkspaceSession } from "../types/workspace";
+import { type WorkspaceSession } from "../types/workspace";
 import { Button } from "./ui/button";
 
 /**
@@ -30,20 +29,11 @@ export function ResumeAgentControl({
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const canResume = useCanResumeAgent(session);
-	// A Cloud session's exited agent starts again in its live worker, through
-	// the control plane rather than this machine's daemon.
-	const canResumeCloud = Boolean(session.cloud) && sessionAgentExited(session);
-	const { client: cloudClient } = useCloudCp(Boolean(session.cloud));
 	const resuming = useIsMutating({ mutationKey: ["resume-agent", "local", session.id] }) > 0;
 	const resume = useMutation({
 		mutationKey: ["resume-agent", "local", session.id],
 		mutationFn: async () => {
 			if (usePreviewData) return;
-			if (session.cloud) {
-				const restarted = await cloudClient.restartSessionAgent(session.cloud.orgId, session.id);
-				if (!restarted.requested) throw new Error(t("inspector.resumeAgentAlreadyRunning"));
-				return undefined;
-			}
 			const { data, error, response } = await apiClient.POST("/api/v1/sessions/{sessionId}/resume-agent", {
 				params: { path: { sessionId: session.id } },
 			});
@@ -51,7 +41,7 @@ export function ResumeAgentControl({
 			return data;
 		},
 		onSuccess: async (data) => {
-			await queryClient.invalidateQueries({ queryKey: session.cloud ? cloudSessionsQueryKey : workspaceQueryKey });
+			await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 			if (data?.resumeMode === "saved_prompt") {
 				void aoBridge.notifications
 					.show({
@@ -66,10 +56,7 @@ export function ResumeAgentControl({
 		},
 	});
 
-	// A deleted Cloud session re-provisions through the control plane
-	// (useRestoreSession); one whose agent exited restarts it there, never
-	// through this machine's daemon, which has never heard of it.
-	if (!canResume && !canResumeCloud) return null;
+	if (!canResume) return null;
 
 	const error = resume.error instanceof Error ? resume.error.message : null;
 	const control = (

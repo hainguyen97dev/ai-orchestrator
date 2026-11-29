@@ -61,7 +61,7 @@ export function UsageView() {
 	const [refreshingLimits, setRefreshingLimits] = useState(false);
 	const now = useNow(30_000);
 
-	const workspaces = useWorkspaceQuery({ includeCloud: false }).data;
+	const workspaces = useWorkspaceQuery().data;
 	const projects = useMemo(
 		() => (workspaces ?? []).filter((workspace) => workspace.kind !== CLOUD_PROJECT_KIND),
 		[workspaces],

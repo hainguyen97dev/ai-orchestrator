@@ -184,7 +184,6 @@ export type CommandPaletteContext = {
 	 */
 	reviewStatesBySessionId?: Readonly<Record<string, PRReviewState[]>>;
 	/** Signed in to Cloud, so a shared session's link can be opened. */
-	cloudReady?: boolean;
 };
 
 // Sessions sit above Projects, as in the sidebar. The palette places

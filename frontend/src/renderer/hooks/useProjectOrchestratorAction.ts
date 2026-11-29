@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useMutationState, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { CLOUD_PROJECT_KIND, type WorkspaceSession } from "../types/workspace";
-import { cloudSessionsQueryKey, workspaceQueryKey, type WorkspaceScope } from "./useWorkspaceQuery";
-import { spawnCloudOrchestrator } from "../lib/cloud-orchestrator";
+import { workspaceQueryKey, type WorkspaceScope } from "./useWorkspaceQuery";
 import {
 	isChatPreflightError,
 	resumeOrchestrator,
@@ -18,13 +17,6 @@ import { useCanResumeAgent } from "./useCanResumeAgent";
 import { apiErrorCode } from "../lib/api-client";
 import { sessionUiKey } from "../lib/session-keys";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
-import { FREESTYLE_PROVIDER } from "../lib/cloud-offering";
-import type { CloudCpSession } from "../lib/cloud-cp";
-
-function isCachedFreestyleSession(queryClient: QueryClient, sessionId: string): boolean {
-	return queryClient.getQueriesData<CloudCpSession[]>({ queryKey: cloudSessionsQueryKey })
-		.some(([, sessions]) => sessions?.some((session) => session.id === sessionId && session.sandboxProvider === FREESTYLE_PROVIDER));
-}
 
 export function useProjectOrchestratorAction({
 	projectId,
@@ -96,26 +88,18 @@ export function useProjectOrchestratorAction({
 			try {
 				openedSessionId = resumableOrchestrator
 					? (await earlyResume, resumableOrchestrator.id)
-					: project?.kind === CLOUD_PROJECT_KIND
-						? await spawnCloudOrchestrator(queryClient, projectId)
-						: await spawnOrchestrator(projectId, source, false, mode);
+					: await spawnOrchestrator(projectId, source, false, mode);
 			} catch (cause) {
 				if (apiErrorCode(cause) !== "AGENT_REQUIRED" || activeRoute.current !== routeKey) throw cause;
 				useUiStore.getState().openProjectSettings(projectId, { section: "agents" });
 				return;
 			}
-			await queryClient.invalidateQueries({
-				queryKey: project?.kind === CLOUD_PROJECT_KIND ? cloudSessionsQueryKey : workspaceQueryKey,
-			});
+			await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
 			setStartupError(projectId, null);
 			// A completed request belongs to its original route, even if this
 			// component survived a project or session change while it was pending.
 			if (!earlyResume && activeRoute.current === routeKey) {
-				const opening = navigate(sessionNavigateTarget(projectId, openedSessionId));
-				// A Freestyle orchestrator starts in place: the open stays pending
-				// until its route has rendered, so the board's starting view hands
-				// straight over to the session instead of showing the board between.
-				if (project?.kind === CLOUD_PROJECT_KIND && isCachedFreestyleSession(queryClient, openedSessionId)) await opening;
+				void navigate(sessionNavigateTarget(projectId, openedSessionId));
 			}
 		},
 		onError: (cause) => {

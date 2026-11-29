@@ -268,7 +268,7 @@ function DesktopSessionCard({
 	const [renameOpen, setRenameOpen] = useState(false);
 	const summaries = sessionPRDisplaySummaries(
 		session,
-		useSessionScmSummary(session.id, live, session.cloud?.orgId, session.cloud?.orgId ? session.autoInjectCI === true : false).data?.prs,
+		useSessionScmSummary(session.id, live).data?.prs,
 	);
 	const termination = useTerminateSessionState(session.id, live);
 	// Archiving is the owner workspace's; a guest's archive would always be refused.

@@ -4,7 +4,6 @@ import type { components } from "../../api/schema";
 import { apiClient } from "../lib/api-client";
 import { foldClaudeAliasDefault } from "../lib/agent-model-choices";
 import { cacheAgentModels, clearCachedAgentModels, readCachedAgentModels, withCachedModelUsage } from "../lib/agent-model-cache";
-import { modelCatalogScope } from "../lib/cloud-agents";
 import { LOCAL_HOST } from "../lib/session-keys";
 
 export type AgentModelCatalog = components["schemas"]["AgentModelsResponse"];
@@ -21,8 +20,10 @@ export const agentModelsQueryPrefix = (agentId: string) =>
 	["agent-models", agentId] as const;
 
 // Model catalogs are device-wide, so every project shares one query per host and
-// agent. `scope` only distinguishes a cloud credential scope (credentialModelScope);
-// any other value, including a project id, reads the device catalog.
+// agent: whatever `scope` is (a project id included), it reads the device catalog.
+// Keep in sync with modelCatalogScope in backend/internal/service/agent/service.go.
+const modelCatalogScope = (_scope: string): string => "";
+
 export const agentModelsQueryKey = (agentId: string, scope: string) => {
 	const catalogScope = modelCatalogScope(scope);
 	return [...agentModelsQueryPrefix(agentId), catalogScope] as const;

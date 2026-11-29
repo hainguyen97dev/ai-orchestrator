@@ -1,13 +1,11 @@
 import { BrowserIcon, type AppIcon } from "../icons";
-import { Activity, Bot, CircleHelp, CreditCard, Keyboard, MousePointerClick, RefreshCw, Server, Settings2 } from "@/components/app-icons";
+import { Activity, Bot, CircleHelp, Keyboard, MousePointerClick, RefreshCw, Settings2 } from "@/components/app-icons";
 import { lazy, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { GlobalSettingsSection, HarnessDiagnosticsRequest } from "../../stores/ui-store";
-import { BillingSection } from "./BillingSection";
 import { BrowserChromeSection } from "./BrowserChromeSection";
 import { BrowserDownloadsSection } from "./BrowserDownloadsSection";
 import { BrowserProfilesSection } from "./BrowserProfilesSection";
-import { CoderSettingsSection } from "./CoderSettingsSection";
 import { ComputerUseSection } from "./ComputerUseSection";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
@@ -28,13 +26,8 @@ const UpdatesSection = lazy(async () => {
 });
 
 type CatalogContext = {
-	cloudEnabled: boolean;
 	/** Developer mode with the Diagnostics toggle on — gates the memory and CPU page. */
 	diagnostics: boolean;
-	/** The org holds the coder capability: gates the bring-your-own-Coder page. */
-	customCoder: boolean;
-	/** The org is on self-serve billing: gates the Upgrade (plans and usage) page. */
-	selfServeBilling: boolean;
 	focusAgentId?: string;
 	harnessView?: "local" | "cloud";
 	startLogin?: boolean;
@@ -70,13 +63,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		render: (_t, titleHidden, { focusAgentId, harnessView, startLogin, showDiagnostics }) => <HarnessSettingsSection focusAgentId={focusAgentId} {...(harnessView ? { initialView: harnessView } : {})} {...(startLogin ? { startLogin } : {})} {...(showDiagnostics ? { showDiagnostics } : {})} titleHidden={titleHidden} />,
 	},
 	{
-		id: "billing",
-		icon: CreditCard,
-		label: (t) => t("settings.billing.navLabel"),
-		visible: ({ cloudEnabled, selfServeBilling }) => cloudEnabled && selfServeBilling,
-		render: (_t, titleHidden, { singlePage }) => <BillingSection titleHidden={titleHidden || Boolean(singlePage)} />,
-	},
-	{
 		id: "browserProfiles",
 		icon: BrowserIcon,
 		label: (t) => t("settings.browserProfiles"),
@@ -93,13 +79,6 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 		icon: MousePointerClick,
 		label: (t) => t("settings.computerUse"),
 		render: (_t, titleHidden) => <ComputerUseSection titleHidden={titleHidden} />,
-	},
-	{
-		id: "coder",
-		icon: Server,
-		label: (t) => t("settings.coder.navLabel"),
-		visible: ({ cloudEnabled, customCoder }) => cloudEnabled && customCoder,
-		render: (_t, titleHidden, { singlePage }) => <CoderSettingsSection titleHidden={titleHidden || Boolean(singlePage)} />,
 	},
 	{
 		id: "shortcuts",

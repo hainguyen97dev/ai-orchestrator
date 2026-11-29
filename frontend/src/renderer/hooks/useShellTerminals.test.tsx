@@ -15,7 +15,6 @@ const { deleteMock, getMock, postMock, isWindowsMock } = vi.hoisted(() => ({
 	postMock: vi.fn(),
 	isWindowsMock: vi.fn(() => false),
 }));
-const cloudResumeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../lib/api-client", () => ({
 	apiClient: { DELETE: deleteMock, GET: getMock, PATCH: patchMock, POST: postMock },
@@ -28,17 +27,13 @@ vi.mock("../lib/platform", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../lib/platform")>()),
 	isWindowsPlatform: isWindowsMock,
 }));
-vi.mock("./useCloudCp", () => ({
-	useCloudCp: () => ({ client: { resumeSession: cloudResumeMock } }),
-}));
 vi.mock("../stores/terminal-shell-store", () => ({
 	terminalShellRequestValue: (preference: { kind: string; path?: string }) =>
 		preference.kind === "custom" ? preference.path?.trim() || "auto" : preference.kind,
 		useTerminalShellStore: { getState: () => shellStoreMock },
 }));
 
-import { adoptedShellHandle, reloadCloudShellTerminalsForTest, type ShellTerminal, shellTerminalsQueryKey, useCloseShellTerminal, useOpenShellTerminal, toShellTerminal, useRenameShellTerminal, useReopenShellTerminal, useShellTerminals } from "./useShellTerminals";
-import { takeCloudShellInput } from "../lib/cloud-shell-input";
+import { adoptedShellHandle, type ShellTerminal, shellTerminalsQueryKey, useCloseShellTerminal, useOpenShellTerminal, toShellTerminal, useRenameShellTerminal, useReopenShellTerminal, useShellTerminals } from "./useShellTerminals";
 import { resetOptimisticRenamesForTest } from "./optimistic-renames";
 import { useUiStore } from "../stores/ui-store";
 import { useShellAgentStore } from "../stores/shell-agent-store";
@@ -80,8 +75,6 @@ beforeEach(() => {
 	getMock.mockReset();
 	patchMock.mockReset();
 	postMock.mockReset();
-	cloudResumeMock.mockReset();
-	cloudResumeMock.mockResolvedValue({ session: { desiredState: "running" } });
 	isWindowsMock.mockReturnValue(false);
 	shellStoreMock.load.mockClear();
 	shellStoreMock.setPreference.mockClear();
@@ -168,114 +161,6 @@ describe("useOpenShellTerminal", () => {
 		await waitFor(() => expect(shellStoreMock.setPreference).toHaveBeenCalledWith({ kind: "auto" }));
 	});
 
-	it("creates cloud shell metadata without asking the local daemon", async () => {
-		const queryClient = new QueryClient({
-			defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
-		});
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-
-		const shell = (await act(async () =>
-			open.result.current.mutateAsync({
-				projectId: "cloud-project",
-				sessionId: "cloud-session",
-				cloud: { orgId: "cloud-org" },
-			}),
-		))!;
-
-		expect(postMock).not.toHaveBeenCalled();
-		expect(cloudResumeMock).toHaveBeenCalledWith("cloud-org", "cloud-session");
-		expect(shell).toMatchObject({
-			projectId: "cloud-project",
-			sessionId: "cloud-session",
-			workingDir: "/workspace/repository",
-			title: "Terminal 1",
-			cloud: { orgId: "cloud-org" },
-		});
-		expect(shell.handleId).toMatch(/^cloud-shell-/);
-		expect(queryClient.getQueryData(shellTerminalsQueryKey)).toEqual([shell]);
-
-		const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => close.result.current.mutateAsync(shell.handleId));
-		expect(deleteMock).not.toHaveBeenCalled();
-		expect(queryClient.getQueryData(shellTerminalsQueryKey)).toEqual([]);
-	});
-});
-
-describe("Cloud shell tabs across a restart", () => {
-	it("lists a session's open and renamed Cloud shells again after a restart, and forgets closed ones", async () => {
-		window.localStorage.removeItem("ao.cloudShellTerminals");
-		reloadCloudShellTerminalsForTest();
-		getMock.mockResolvedValue({ data: { shellTerminals: [] } });
-		const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-		const input = { projectId: "cloud-project", sessionId: "cloud-session", cloud: { orgId: "cloud-org" } };
-		const kept = (await act(async () => open.result.current.mutateAsync(input)))!;
-		const closed = (await act(async () => open.result.current.mutateAsync(input)))!;
-		const rename = renderHook(() => useRenameShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => rename.result.current.mutateAsync({ handleId: kept.handleId, title: "server" }));
-		const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-		await act(async () => close.result.current.mutateAsync(closed.handleId));
-
-		// A restart: a fresh renderer reads the tabs back from storage.
-		reloadCloudShellTerminalsForTest();
-		const restarted = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const listed = renderHook(() => useShellTerminals(), { wrapper: wrapper(restarted) });
-		await waitFor(() => expect(listed.result.current.data).toEqual([{ ...kept, title: "server" }]));
-
-		await act(async () => close.result.current.mutateAsync(kept.handleId));
-		reloadCloudShellTerminalsForTest();
-		expect(JSON.parse(window.localStorage.getItem("ao.cloudShellTerminals") ?? "null")).toEqual([]);
-	});
-
-	it("ignores stored entries that are not Cloud shells", async () => {
-		window.localStorage.setItem("ao.cloudShellTerminals", JSON.stringify([
-			{ handleId: "ptyhost-v1:shellterm-one", sessionId: "s", title: "t", workingDir: "/", createdAt: "2026-08-27T00:00:00Z", cloud: { orgId: "o" } },
-			{ handleId: "cloud-shell-1", title: "no session", workingDir: "/", createdAt: "2026-08-27T00:00:00Z", cloud: { orgId: "o" } },
-			"garbage",
-		]));
-		reloadCloudShellTerminalsForTest();
-		getMock.mockResolvedValue({ data: { shellTerminals: [] } });
-		const listed = renderHook(() => useShellTerminals(), { wrapper: wrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })) });
-		await waitFor(() => expect(listed.result.current.data).toEqual([]));
-		window.localStorage.removeItem("ao.cloudShellTerminals");
-		reloadCloudShellTerminalsForTest();
-	});
-});
-
-describe("useOpenShellTerminal initial input", () => {
-	it("queues a cloud shell's input before the shell is listed, so its terminal always finds it", async () => {
-		const queryClient = new QueryClient({
-			defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
-		});
-		queryClient.setQueryData(shellTerminalsQueryKey, []);
-		// What a terminal connecting to the shell the moment it is listed would find.
-		const foundOnListing = new Map<string, string | undefined>();
-		const unsubscribe = queryClient.getQueryCache().subscribe(() => {
-			for (const shell of queryClient.getQueryData<ShellTerminal[]>(shellTerminalsQueryKey) ?? []) {
-				if (!shell.optimistic && !foundOnListing.has(shell.handleId)) foundOnListing.set(shell.handleId, takeCloudShellInput(shell.handleId));
-			}
-		});
-		const open = renderHook(() => useOpenShellTerminal(), { wrapper: wrapper(queryClient) });
-
-		const shell = (await act(async () =>
-			open.result.current.mutateAsync({
-				projectId: "cloud-project",
-				sessionId: "cloud-session",
-				cloud: { orgId: "cloud-org" },
-				initialInput: "npm test\r",
-			}),
-		))!;
-		unsubscribe();
-		try {
-			expect(foundOnListing.get(shell.handleId)).toBe("npm test\r");
-			expect(takeCloudShellInput(shell.handleId)).toBeUndefined();
-		} finally {
-			const close = renderHook(() => useCloseShellTerminal(), { wrapper: wrapper(queryClient) });
-			await act(async () => close.result.current.mutateAsync(shell.handleId));
-		}
-	});
 });
 
 describe("useRenameShellTerminal", () => {

@@ -1,5 +1,4 @@
 import type { components } from "../../api/schema";
-import type { CloudCpSession } from "../lib/cloud-cp";
 import { LOCAL_HOST, refKey } from "../lib/session-keys";
 import type { WorkspaceSession, WorkspaceSummary } from "../types/workspace";
 import { hasOptimisticRenames, renamedTitle } from "./optimistic-renames";
@@ -50,22 +49,4 @@ export function applyOptimisticSessionViewTitles<T extends SessionView>(sessions
 		return { ...session, displayName: title, terminalTitle: undefined };
 	});
 	return changed ? next : sessions;
-}
-
-/** Control-plane sessions with their confirmed renames. */
-export function applyOptimisticCloudSessionTitles<T extends CloudCpSession>(sessions: T[], readStartedAt?: number): T[] {
-	if (!hasOptimisticRenames()) return sessions;
-	let changed = false;
-	const next = sessions.map((session) => {
-		const renamed = withOptimisticCloudSessionTitle(session, readStartedAt);
-		if (renamed !== session) changed = true;
-		return renamed;
-	});
-	return changed ? next : sessions;
-}
-
-export function withOptimisticCloudSessionTitle<T extends CloudCpSession | undefined>(session: T, readStartedAt?: number): T {
-	if (!session || !hasOptimisticRenames()) return session;
-	const title = renamedTitle(sessionRenameKey({ id: session.id, cloud: true }), readStartedAt);
-	return title === undefined || title === session.displayName ? session : { ...session, displayName: title };
 }

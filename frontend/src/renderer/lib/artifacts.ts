@@ -9,7 +9,6 @@ import {
 import { deliverableArtifacts, type ArtifactBundle } from "../../../../packages/shared/artifacts/deliverables";
 import type { KeptArtifactSet } from "../hooks/useKeptArtifacts";
 import type { TFunction } from "i18next";
-import { CloudCpError } from "./cloud-cp/errors";
 import { fileMediaKind } from "./file-media";
 import { isSvgPath } from "./image-files";
 import { sessionUiKey } from "./session-keys";
@@ -62,17 +61,6 @@ export type ArtifactRow = {
 export function canChangeSessionArtifacts(cloud: WorkspaceSession["cloud"], cloudUserId: string | undefined): boolean {
 	if (!cloud?.createdByUserId) return true;
 	return cloud.createdByUserId === cloudUserId;
-}
-
-/**
- * What to show when the control plane refused a change to a session's artifact
- * file: its 403 artifact_not_owner reads as `viewOnly`, anything else as is.
- * canChangeSessionArtifacts offers the change on a session with no creator on
- * record, since that looks the same as an older control plane, so this is what
- * a member sees when they try it.
- */
-export function artifactChangeError(error: unknown, viewOnly: string): unknown {
-	return error instanceof CloudCpError && error.code === "artifact_not_owner" ? new Error(viewOnly) : error;
 }
 
 /** An artifact's identity, for pins, selection and list keys. */
