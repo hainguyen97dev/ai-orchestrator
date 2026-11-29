@@ -153,16 +153,6 @@ Control the agents running on your desktop from your phone. Install the app for 
 
 <img src="docs/assets/readme/site/mobile.jpg" alt="The mobile app showing an agent asking which mail provider to use and the reply sent from the phone" width="100%" />
 
-### Cloud Agents
-
-Run workers in hosted workspaces instead of on your machine. Choose **Clone to the cloud** and pick a GitHub repository to start.
-
-- **Keep running.** Tasks keep going with your laptop closed.
-- **Follow along.** Open the chat, files, and terminal from the desktop app.
-- **Nothing on your machine.** The code, worktrees, and agents all live in the cloud.
-
-See the [Cloud guide](https://docs.orchestrator.inc/guides/cloud) for setup.
-
 ## Install
 
 Download from [orchestrator.inc/download](https://orchestrator.inc/download/) or [GitHub Releases](https://github.com/OrchestratorInc/agent-orchestrator/releases/latest). The app updates itself.

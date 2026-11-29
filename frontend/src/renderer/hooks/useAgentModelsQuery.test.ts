@@ -285,7 +285,6 @@ describe("cached model loading", () => {
 	});
 
 	it.each([
-		{ agent: "codex", project: "@cred:openai_api_key" },
 		{ agent: "claude-code", project: "" },
 	])("does not borrow a catalog from a different scope: %j", async ({ agent, project }) => {
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

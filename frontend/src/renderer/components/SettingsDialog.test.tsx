@@ -90,14 +90,6 @@ vi.mock("./CuesDialog", () => ({
 	),
 }));
 
-// Project settings › Sharing shows the whole project's sharing panel on the
-// page; the panel has its own suites.
-vi.mock("./ShareSessionDialog", () => ({
-	ShareSessionDialog: () => <div role="dialog" data-testid="share-dialog" />,
-	ProjectSharePanel: (props: { orgId: string; projectId: string; people?: boolean }) => (
-		<div data-testid="project-share-panel" data-org={props.orgId} data-project={props.projectId} data-people={String(props.people)} />
-	),
-}));
 
 vi.mock("./ProjectScriptsSettings", () => ({
 	ProjectScriptsSettings: ({ projectId }: { projectId: string }) => <div data-testid="project-scripts-settings">{projectId}</div>,

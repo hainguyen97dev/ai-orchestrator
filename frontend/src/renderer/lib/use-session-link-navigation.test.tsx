@@ -19,7 +19,6 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 		sessions: sessions.filter((session) => session.projectId === project.id),
 	}),
 }));
-vi.mock("../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ ready: true, org: { id: "org-1" } }) }));
 
 describe("useSessionLinkNavigation", () => {
 	let queryClient: QueryClient;

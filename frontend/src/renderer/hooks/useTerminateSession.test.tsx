@@ -16,9 +16,6 @@ vi.mock("../lib/api-client", () => ({
 	apiErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
 
-vi.mock("./useCloudCp", () => ({
-	createRendererCloudCpClient: createCloudClientMock,
-}));
 
 vi.mock("../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
 

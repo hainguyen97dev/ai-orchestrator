@@ -269,10 +269,6 @@ describe("global settings deep links", () => {
 	});
 });
 
-describe("cloud review cleanup", () => {
-
-});
-
 // A fresh module sees exactly what a booting renderer sees: only storage.
 async function bootStore() {
 	return (await import("./ui-store")).useUiStore;
@@ -298,14 +294,6 @@ describe("chat send key preference", () => {
 		expect(window.localStorage.getItem("ao.chatSendKeyMode")).toBe(mode);
 		expect((await bootStore()).getState().chatSendKeyMode).toBe(mode);
 	});
-});
-
-describe("Cloud review persistence", () => {
-	beforeEach(() => {
-		useUiStore.setState({ inspectorSessions: {} });
-	});
-
-
 });
 
 describe("retired side chats switch", () => {
