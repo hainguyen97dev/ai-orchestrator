@@ -33,13 +33,9 @@ import { isSettingsPageOpen, useAppShortcut, useSessionShortcut } from "../hooks
 import { useTerminateSession } from "../hooks/useTerminateSession";
 import { useBackgroundTaskReadings } from "../hooks/useBackgroundTasks";
 import { BackgroundTasksBadge } from "./BackgroundTasks";
-import { useCloudCp } from "../hooks/useCloudCp";
-import { useSessionParticipants } from "../hooks/useSessionParticipants";
 import { useCloudProjectsQuery, useWorkspaceQuery } from "../hooks/useWorkspaceQuery";
 import { useCloudOffering } from "../hooks/useCloudOffering";
-import { FREESTYLE_PROVIDER, projectSandboxProvider, SHARE_FEATURE } from "../lib/cloud-offering";
-import { useTeamsEnabled } from "../hooks/useTeamsEnabled";
-import { ShareSessionDialog } from "./ShareSessionDialog";
+import { FREESTYLE_PROVIDER, projectSandboxProvider } from "../lib/cloud-offering";
 import { BoardWelcome, ProjectBoardEmpty } from "./BoardEmptyStates";
 import { ProjectImportOffer } from "./ProjectImportOffer";
 import { PageTopbar, PageTopbarTitle } from "./PageTopbar";
@@ -154,26 +150,6 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 	// The archive itself is the shell's modal; the board only shows its count.
 	const archivedCount = sessions.filter(isArchivedSession).length;
 	const activeSessions = sessions.filter((candidate) => !isArchivedSession(candidate));
-	// Who is in each shared cloud session, read without joining any of them.
-	const participantsBySession = useSessionParticipants(activeSessions, true);
-	const cloudBoard = activeSessions.some((session) => Boolean(session.cloud));
-	const { userId: cloudUserId } = useCloudCp(cloudBoard);
-	// Share on a card, as the session header has it: only the session's own
-	// organization shares it, once WorkOS enables sharing for that organization,
-	// and a standalone agent shared with this person stays its owner's to share.
-	const shareOffering = useCloudOffering(cloudBoard);
-	const teams = useTeamsEnabled();
-	const sharingEnabled = cloudBoard && shareOffering.features?.includes(SHARE_FEATURE) === true;
-	const canShareSession = (session: WorkspaceSession): boolean => {
-		if (!sharingEnabled || !session.cloud || session.isTerminated === true || isOrchestratorSession(session)) return false;
-		if (session.cloud.orgId !== shareOffering.org?.id) return false;
-		const owner = workspaces.find((candidate) => candidate.id === session.workspaceId);
-		return !(owner?.standaloneAgent && owner.shared);
-	};
-	// The card the share dialog is for, kept while it closes so its content stays put.
-	const [shareTarget, setShareTarget] = useState<WorkspaceSession | null>(null);
-	const [shareOpen, setShareOpen] = useState(false);
-	const shareTargetWorkspace = shareTarget ? workspaces.find((candidate) => candidate.id === shareTarget.workspaceId) : undefined;
 	const boardSessions = activeSessions.map((session) =>
 		session.status === "no_signal" || session.displayStatus === "No signal"
 			? { ...session, kanbanColumn: "building" as const }
@@ -380,18 +356,12 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 						renderSessionCard={(session) => (
 							<BoardSessionCardAdapter
 								backgroundTasks={!localCloudBoard ? <BackgroundTasksBadge session={session} reading={backgroundTasks.data?.get(session.id)} stale={backgroundTasks.isError} /> : undefined}
-								participants={participantsBySession.get(session.id)}
-								me={cloudUserId}
 								memory={memoryBySession?.get(session.id)}
 								memoryTone={chipToneOf(session)}
 								onOpen={() => openSession(session)}
 								onOpenArtifact={(path) => openSessionArtifact(session, path)}
 								onOpenArtifacts={() => openSessionArtifacts(session)}
 								onTerminate={({ deleteArtifacts }) => terminateSession.mutate({ ...session, deleteArtifacts })}
-								onShare={canShareSession(session) ? () => {
-									setShareTarget(session);
-									setShareOpen(true);
-								} : undefined}
 								session={session}
 							/>
 						)}
@@ -423,19 +393,6 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 				</div>
 			) : null}
 			{showStartup ? <DaemonStartupLoader /> : null}
-			{shareTarget?.cloud ? (
-				<ShareSessionDialog
-					open={shareOpen}
-					onOpenChange={setShareOpen}
-					orgId={shareTarget.cloud.orgId}
-					projectId={shareTarget.workspaceId}
-					sessionId={shareTarget.id}
-					sessionName={shareTarget.title}
-					projectName={shareTargetWorkspace?.name}
-					people={teams}
-					standaloneAgent={shareTargetWorkspace?.standaloneAgent}
-				/>
-			) : null}
 		</div>
 	);
 }

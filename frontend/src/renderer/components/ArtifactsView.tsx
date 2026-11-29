@@ -14,11 +14,8 @@ import { deleteSessionArtifactFile } from "../hooks/useSessionWorkspaceFiles";
 import { cloudSessionsQueryKey, useWorkspaceQuery, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey, useKeptArtifacts } from "../hooks/useKeptArtifacts";
 import { useStartSessionFromArtifact } from "../hooks/useStartSessionFromArtifact";
-import { useSharedArtifacts } from "../hooks/useSharedArtifacts";
 import {
 	ARTIFACT_OWNERS,
-	ARTIFACT_SHARINGS,
-	SHARED_WITH_ME_GROUP_ID,
 	ARTIFACT_TYPES,
 	artifactChangeError,
 	artifactContext,
@@ -30,15 +27,11 @@ import {
 	canChangeSessionArtifacts,
 	filterArtifactGroups,
 	groupArtifactsByProject,
-	sharedArtifactGroup,
-	sharedArtifactRow,
 	withKeptArtifacts,
-	withShareAccess,
 	type ArtifactGroup,
 	type ArtifactLocation,
 	type ArtifactOwner,
 	type ArtifactRow,
-	type ArtifactSharing,
 	type ArtifactType,
 } from "../lib/artifacts";
 import { formatTimeCompact } from "../lib/format-time";
@@ -48,11 +41,7 @@ import { useArtifactsViewStore, type ArtifactSort, type ArtifactViewMode } from 
 import { useUiStore } from "../stores/ui-store";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
 import { DeferredArtifactActionsMenu } from "./ArtifactActionsMenu";
-import { useArtifactShareFile, useReconciledShareLinks, useShareAccess } from "./ShareArtifactPopover";
-import { combinePublishedChecks, deleteTargets, prepareUnpublish, publishedCheck, warnLinksStillLive } from "../lib/unpublish-artifacts";
-import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
 import { ArtifactGalleryCard, type ArtifactCardSelection } from "./ArtifactGalleryCard";
-import { ArtifactShareMark } from "./ArtifactShareMark";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Checkbox } from "./ui/checkbox";
 import { ArtifactPreviewModal } from "./ArtifactPreviewModal";
@@ -112,38 +101,22 @@ export function ArtifactsView() {
 	const workspaceQuery = useWorkspaceQuery({ includeCloud: cloudArtifacts });
 	const workspaces = workspaceQuery.data;
 	const orchestratorTitle = t("shell.orchestrator");
-	// Published marks and the Sharing filter read each file's shareUrl; bring
-	// the publish records behind it up to date first.
-	const shareAccess = useReconciledShareLinks();
 	// Artifacts kept after their session was deleted or their project removed.
 	const kept = useKeptArtifacts().data;
 	const noProjectName = t("artifacts.noProject");
-	// Links other people published that open for this person, listed under Cloud.
-	const sharedQuery = useSharedArtifacts();
-	const sharedWithMe = sharedQuery.data;
-	const sharedGroupName = t("artifacts.owner.shared");
-	const groups = useMemo(() => {
-		const own = withShareAccess(withKeptArtifacts(groupArtifactsByProject(workspaces ?? [], orchestratorTitle), kept, workspaces ?? [], noProjectName), shareAccess);
-		const shared = sharedArtifactGroup(sharedWithMe, sharedGroupName);
-		return shared ? [...own, shared] : own;
-	}, [workspaces, orchestratorTitle, kept, noProjectName, shareAccess, sharedWithMe, sharedGroupName]);
+	const groups = useMemo(
+		() => withKeptArtifacts(groupArtifactsByProject(workspaces ?? [], orchestratorTitle), kept, workspaces ?? [], noProjectName),
+		[workspaces, orchestratorTitle, kept, noProjectName],
+	);
 	const [query, setQuery] = useState("");
 	// Each filter keeps several values at once; an empty list shows every artifact.
 	const [projectIds, setProjectIds] = useState<readonly string[]>([]);
 	const [location, setLocation] = useState<ArtifactLocation | undefined>();
 	const [types, setTypes] = useState<readonly ArtifactType[]>([]);
-	const [sharings, setSharings] = useState<readonly ArtifactSharing[]>([]);
 	const [owner, setOwner] = useState<ArtifactOwner | undefined>();
 	const [pinnedOnly, setPinnedOnly] = useState(false);
 	const [preview, setPreview] = useState<{ row: ArtifactRow; projectName: string } | null>(null);
 	const openPreview = useCallback((row: ArtifactRow, projectName: string) => setPreview({ row, projectName }), []);
-	// A shared link opened from outside the app (ao-app://shared-artifact) opens here once.
-	const openSharedArtifact = useArtifactsViewStore((state) => state.openSharedArtifact);
-	useEffect(() => {
-		if (!openSharedArtifact) return;
-		setPreview({ row: sharedArtifactRow(openSharedArtifact), projectName: t("artifacts.owner.shared") });
-		useArtifactsViewStore.getState().requestOpenSharedArtifact(null);
-	}, [openSharedArtifact, t]);
 	// The open preview follows its row as the list refreshes, so a file an
 	// agent rewrites shows its new content.
 	const previewRow = useMemo(() => {
@@ -161,8 +134,8 @@ export function ArtifactsView() {
 	const cloudUserId = useCloudMeUserId(cloudArtifacts);
 	const pinnedKeys = useMemo(() => pinnedOnly ? new Set(pinnedArtifactIds) : undefined, [pinnedOnly, pinnedArtifactIds]);
 	const filters = useMemo(
-		() => ({ query, projectIds, location, types, sharings, owner, cloudUserId, onlyKeys: pinnedKeys }),
-		[query, projectIds, location, types, sharings, owner, cloudUserId, pinnedKeys],
+		() => ({ query, projectIds, location, types, owner, cloudUserId, onlyKeys: pinnedKeys }),
+		[query, projectIds, location, types, owner, cloudUserId, pinnedKeys],
 	);
 	const visibleGroups = useMemo(() => filterArtifactGroups(groups, filters, scratchpadName), [groups, filters, scratchpadName]);
 	// Each location chip counts what choosing it would show under the other filters.
@@ -207,19 +180,18 @@ export function ArtifactsView() {
 		setProjectIds([]);
 		setLocation(undefined);
 		setTypes([]);
-		setSharings([]);
 		setOwner(undefined);
 		setPinnedOnly(false);
 	};
 	const locationOptions: { value: ArtifactLocation | undefined; label: string }[] = [
 		{ value: undefined, label: t("artifacts.locationAll") },
 		{ value: "local", label: t("artifacts.locationLocal") },
-		// Cloud artifacts show only where the control plane keeps them, or where links are shared with this person.
-		...(cloudArtifacts || groups.some((group) => group.id === SHARED_WITH_ME_GROUP_ID) ? [{ value: "cloud" as const, label: t("artifacts.locationCloud") }] : []),
+		// Cloud artifacts show only where the control plane keeps them.
+		...(cloudArtifacts ? [{ value: "cloud" as const, label: t("artifacts.locationCloud") }] : []),
 	];
 	const projectName = (group: ArtifactGroup) => group.isScratchpad ? scratchpadName : group.name;
 	const selectedProjects = groups.filter((group) => projectIds.includes(group.id));
-	const filtering = projectIds.length > 0 || types.length > 0 || sharings.length > 0 || owner !== undefined || pinnedOnly;
+	const filtering = projectIds.length > 0 || types.length > 0 || owner !== undefined || pinnedOnly;
 	// A submenu row's current value: "Any" for none, the values when few, else their count.
 	const chosen = (values: readonly string[], none: string) => values.length === 0
 		? none
@@ -231,7 +203,7 @@ export function ArtifactsView() {
 	// rest of the bundle behind; it has no Delete in its menu either.
 	const deleteBlockedReason = (row: ArtifactRow) => row.bundle
 		? t("artifacts.bundleNotDeletable")
-		: row.shared ? t("artifacts.viewOnly") : canChangeSessionArtifacts(row.cloud, cloudUserId) ? undefined : t("artifacts.viewOnly");
+		: canChangeSessionArtifacts(row.cloud, cloudUserId) ? undefined : t("artifacts.viewOnly");
 	const [selecting, setSelecting] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
@@ -271,24 +243,11 @@ export function ArtifactsView() {
 	};
 	// Each file is deleted on its own; the ones that fail stay selected so
 	// the person can retry them.
-	// A published file's link is looked up before its delete and unpublished
-	// once that file is gone; a file that failed to delete keeps its link.
-	const { baseUrl: shareBaseUrl } = useShareAccess();
-	const selectedPublished = usePublishedLinkCount(
-		shareBaseUrl,
-		combinePublishedChecks(selectedRows.map((row) => publishedCheck(rowSession(row), [row]))),
-		confirmingBulkDelete,
-	);
 	const bulkDelete = useMutation({
 		mutationFn: async (rows: readonly ArtifactRow[]) => {
-			const links = await Promise.all(rows.map(async (row) => prepareUnpublish(shareBaseUrl, await deleteTargets(shareBaseUrl, rowSession(row), [row]), {
-				deleting: [{ sessionId: row.sessionId, path: row.path }],
-			})));
 			const results = await Promise.allSettled(rows.map((row) => row.cloud
 				? cloudClient.deleteSessionArtifact(row.cloud.orgId, row.sessionId, row.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
 				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId })));
-			const linksLive = await Promise.all(links.map((link, index) => results[index]?.status === "fulfilled" ? link.unpublish() : 0));
-			warnLinksStillLive(t, linksLive.reduce((sum, count) => sum + count, 0));
 			const deleted = rows.filter((_, index) => results[index]?.status === "fulfilled").map(artifactKey);
 			const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
 			const { unpinArtifact } = useArtifactsViewStore.getState();
@@ -424,16 +383,6 @@ export function ArtifactsView() {
 												))}
 											</DropdownMenuSubContent>
 										</DropdownMenuSub>
-										<DropdownMenuSub>
-											<FilterMenuRow label={t("artifacts.filterSharing")} value={chosen(sharings.map((value) => t(`artifacts.sharing.${value}`)), t("artifacts.allSharing"))} />
-											<DropdownMenuSubContent className="min-w-48" data-browser-native-overlay="true">
-												<FilterOption checked={sharings.length === 0} onToggle={() => setSharings([])}>{t("artifacts.allSharing")}</FilterOption>
-												<DropdownMenuSeparator />
-												{ARTIFACT_SHARINGS.map((value) => (
-													<FilterOption key={value} checked={sharings.includes(value)} onToggle={() => setSharings(toggled(sharings, value))}>{t(`artifacts.sharing.${value}`)}</FilterOption>
-												))}
-											</DropdownMenuSubContent>
-										</DropdownMenuSub>
 										<DropdownMenuSeparator />
 										<FilterOption checked={pinnedOnly} onToggle={() => setPinnedOnly(!pinnedOnly)}>{t("artifacts.pinned")}</FilterOption>
 										{filtering ? (
@@ -500,20 +449,12 @@ export function ArtifactsView() {
 						)}
 					</div>
 				</div>
-				{/* A failed shared list is said so, with a retry; the rest still shows. */}
-				{sharedQuery.isError && (location === undefined || location === "cloud") ? (
-					<div role="alert" className="mt-2 flex items-center gap-2 text-xs text-destructive">
-						<span className="min-w-0 truncate">{t("artifacts.sharedLoadFailed")}</span>
-						<Button type="button" size="sm" variant="quiet" onClick={() => void sharedQuery.refetch()}>{t("artifacts.hostLoadRetry")}</Button>
-					</div>
-				) : null}
 				{hasArtifacts && filtering ? (
 					<div className="mt-2 flex flex-wrap items-center gap-1.5">
 						{([
 							[t("artifacts.filterOwner"), owner ? [ownerLabel(owner)] : [], () => setOwner(undefined)],
 							[t("artifacts.filterProject"), selectedProjects.map(projectName), () => setProjectIds([])],
 							[t("artifacts.filterType"), types.map((value) => t(`artifacts.type.${value}`)), () => setTypes([])],
-							[t("artifacts.filterSharing"), sharings.map((value) => t(`artifacts.sharing.${value}`)), () => setSharings([])],
 						] as const).map(([label, values, clear]) => values.length > 0 ? (
 							<FilterChip
 								key={label}
@@ -573,9 +514,7 @@ export function ArtifactsView() {
 			<ConfirmDialog
 				busy={bulkDelete.isPending}
 				confirmLabel={t("artifacts.bulkDeleteConfirm", { count: selectedRows.length })}
-				description={selectedPublished > 0
-					? `${t("artifacts.bulkDeleteDescription")} ${t("artifacts.bulkDeletePublished", { count: selectedPublished })}`
-					: t("artifacts.bulkDeleteDescription")}
+				description={t("artifacts.bulkDeleteDescription")}
 				destructive
 				error={bulkDelete.error?.message ?? null}
 				onConfirm={() => bulkDelete.mutate(selectedRows)}
@@ -623,7 +562,7 @@ function FilterOption({ checked, onToggle, children }: { checked: boolean; onTog
 
 /**
  * One artifact in the list or the gallery: its name, project and session,
- * Published mark and last change, with Pin, Open in session and its menu.
+ * Last change, with Pin, Open in session and its menu.
  * Opening it previews the file on this page; while selecting it toggles.
  */
 // Memoized: a row scrolling into view re-renders the list, and only the new cards need to render.
@@ -631,7 +570,6 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 	const { t } = useTranslation();
 	const id = artifactKey(row);
 	const togglePinnedArtifact = useArtifactsViewStore((state) => state.togglePinnedArtifact);
-	const share = useArtifactShareFile(row);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
 	const navigateToSession = useNavigateToSession();
 	const startSession = useStartSessionFromArtifact();
@@ -656,7 +594,7 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 		const toggle = selection && !selection.disabledReason ? selection.onToggle : undefined;
 		return (
 			<li>
-				{/* Name and context truncate; the Published mark, the time and the
+				{/* Name and context truncate; the time and the
 				    actions never shrink, so the time stays visible in a narrow
 				    panel. The actions keep their space while hidden, so hovering
 				    a row moves nothing. Below @3xl the context drops under the
@@ -703,10 +641,6 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 						</span>
 					</Pressable>
 					<div className="relative z-[2] flex shrink-0 items-center gap-3">
-						{/* Empty for an unshared artifact, so every row's time lines up. */}
-						<span className="inline-flex size-icon-sm items-center justify-center">
-							<ArtifactShareMark row={row} iconClassName="size-icon-sm" />
-						</span>
 						{/* "14h ago", and "Updated 14h ago" while the row is hovered or focused.
 						    A title, not a Tooltip: one per row costs too much to mount in a long list. */}
 						<time dateTime={row.updatedAt} title={new Date(row.updatedAt).toLocaleString()} className="min-w-14 whitespace-nowrap text-right text-xs tabular-nums text-passive group-hover/artifact:text-foreground group-focus-within/artifact:text-foreground">
@@ -715,11 +649,10 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 						</time>
 					</div>
 					{selection ? null : <div className="relative z-[2] flex shrink-0 items-center gap-1 @max-lg:[&>button]:hidden">
-						{row.bundle || row.shared ? null : <DeferredArtifactActionsMenu
+						{row.bundle ? null : <DeferredArtifactActionsMenu
 							artifact={row}
 							session={{ id: row.sessionId, cloud: row.cloud }}
 							iconOnly
-							share={share}
 							onOpenInSession={openInSession}
 							startsSession={Boolean(row.kept)}
 							pinned={pinned}
@@ -739,12 +672,11 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 			context={context}
 			onPreview={open}
 			selection={selection}
-			actions={selection || row.bundle || row.shared ? null : (
+			actions={selection || row.bundle ? null : (
 				<DeferredArtifactActionsMenu
 					artifact={row}
 					session={{ id: row.sessionId, cloud: row.cloud }}
 					iconOnly
-					share={share}
 					onOpenInSession={openInSession}
 					startsSession={Boolean(row.kept)}
 					pinned={pinned}
@@ -891,9 +823,4 @@ function CreateArtifactMenu({
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
-}
-
-/** The session of a row, as unpublishing names it. */
-function rowSession(row: ArtifactRow) {
-	return { id: row.sessionId, cloud: row.cloud, workspaceId: row.projectId };
 }

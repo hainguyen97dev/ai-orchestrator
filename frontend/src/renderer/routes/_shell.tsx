@@ -21,15 +21,12 @@ import { DaemonStartupLoader } from "../components/DaemonStartupLoader";
 import { NotificationRuntime } from "../components/NotificationCenter";
 import { HarnessUpdateNotice } from "../components/HarnessUpdateNotice";
 import { TrayRuntime } from "../components/TrayRuntime";
-import { SharedWithYouNotifier } from "../components/teams/SharedWithYouNotifier";
 import { NewTaskNavigator } from "../components/NewTaskNavigator";
 import { FirstRunOnboarding } from "../components/onboarding/FirstRunOnboarding";
 import { GuidedTour } from "../components/onboarding/GuidedTour";
 import { ArchiveModalHost } from "../components/ArchiveModalHost";
 import { GlobalToast } from "../components/GlobalToast";
 import { SettingsPane, SettingsProvider, useSettingsPage } from "../components/SettingsDialog";
-import { ShareLinkHost } from "../components/OpenShareLinkDialog";
-import { SharedArtifactLinkHost } from "../components/SharedArtifactLinkHost";
 import { KeyboardShortcutsDialog } from "../components/KeyboardShortcutsDialog";
 import { QuitConfirmDialog } from "../components/QuitConfirmDialog";
 import { PageTopbar } from "../components/PageTopbar";
@@ -173,9 +170,6 @@ function ShellLayoutWithSettings() {
 	return (
 		<SettingsProvider>
 			<ShellLayout />
-			{/* Outside ShellLayout, so links it holds survive every route and the
-			    startup loader that replaces the shell while the daemon restarts. */}
-			<SharedArtifactLinkHost />
 		</SettingsProvider>
 	);
 }
@@ -196,7 +190,6 @@ function ShellOutlet({ startingChat }: { startingChat: ReactNode }) {
 				{startingChat}
 			</div>
 			<SettingsPane />
-			<ShareLinkHost />
 		</>
 	);
 }
@@ -1486,7 +1479,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				<NotificationRuntime />
 				{firstRunOnboardingOpen ? null : <HarnessUpdateNotice enabled={daemonIsReady && harnessUpdateChecksDue} />}
 				<TrayRuntime />
-				<SharedWithYouNotifier />
 				{isDragActive ? (
 					<div
 						aria-hidden="true"

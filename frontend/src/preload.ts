@@ -59,19 +59,6 @@ import type { MigrationState } from "./main/app-state";
 import type { PrivacyGuideRequest, PrivacyGuideTarget, PrivacyPane } from "./main/privacy-guide";
 import type { UpdateSettings, UpdateStatus, UpdateInstallResult } from "./main/update-settings";
 import type { CloudAccount, CloudPendingSignIn } from "./shared/cloud-account";
-import {
-	CLOUD_SHARE_PROGRESS_CHANNEL,
-	type CloudShareAccess,
-	type CloudShareFile,
-	type CloudShareGrants,
-	type CloudShareInvite,
-	type CloudShareInspection,
-	type CloudShareLink,
-	type CloudShareLinks,
-	type CloudShareProgress,
-	type CloudSharePublishResult,
-	type HostShareLink,
-} from "./shared/cloud-share";
 import type { LocalLoginInput, LocalRegisterInput } from "./main/cloud-auth-local";
 import type { PushFolderInput, PushFolderPreview, PushFolderResult } from "./main/cloud-folder-push";
 export type { PushFolderInput, PushFolderPreview, PushFolderResult };
@@ -546,42 +533,6 @@ const api = {
 	artifactSnapshot: {
 		/** Renders a missing preview; true once it is cached. */
 		request: (job: unknown) => ipcRenderer.invoke("artifactSnapshot:request", job) as Promise<boolean>,
-	},
-	// Session and project share links this device made (main/session-share-urls.ts).
-	sessionShareUrls: {
-		remember: (baseUrl: string, linkId: string, url: string) =>
-			ipcRenderer.invoke("sessionShareUrls:remember", { baseUrl, linkId, url }) as Promise<void>,
-		recall: (baseUrl: string, linkIds: readonly string[]) =>
-			ipcRenderer.invoke("sessionShareUrls:recall", { baseUrl, linkIds }) as Promise<Record<string, string>>,
-		forget: (baseUrl: string, linkIds: readonly string[]) =>
-			ipcRenderer.invoke("sessionShareUrls:forget", { baseUrl, linkIds }) as Promise<void>,
-	},
-	// Share links, published from the share popover's Publish button.
-	// The main process reads and uploads the file; the renderer never sees
-	// the file or the token. See shared/cloud-share.ts.
-	cloudShare: {
-		inspect: (file: CloudShareFile) => ipcRenderer.invoke("cloudShare:inspect", file) as Promise<CloudShareInspection>,
-		available: (baseUrl: string) => ipcRenderer.invoke("cloudShare:available", { baseUrl }) as Promise<boolean | null>,
-		list: (baseUrl: string) => ipcRenderer.invoke("cloudShare:list", { baseUrl }) as Promise<CloudShareLinks>,
-		/** The links this computer published remote hosts' files to; their daemons list none. */
-		hostLinks: (baseUrl: string) => ipcRenderer.invoke("cloudShare:hostLinks", { baseUrl }) as Promise<HostShareLink[]>,
-		publish: (file: CloudShareFile) => ipcRenderer.invoke("cloudShare:publish", file) as Promise<CloudSharePublishResult>,
-		cancel: () => ipcRenderer.invoke("cloudShare:cancel") as Promise<void>,
-		unpublish: (baseUrl: string, shareId: string) => ipcRenderer.invoke("cloudShare:unpublish", { baseUrl, shareId }) as Promise<void>,
-		setAccess: (baseUrl: string, shareId: string, access: CloudShareAccess) =>
-			ipcRenderer.invoke("cloudShare:setAccess", { baseUrl, shareId, access }) as Promise<CloudShareLink>,
-		grants: (baseUrl: string, shareId: string) => ipcRenderer.invoke("cloudShare:grants", { baseUrl, shareId }) as Promise<CloudShareGrants>,
-		invite: (baseUrl: string, shareId: string, invite: CloudShareInvite) =>
-			ipcRenderer.invoke("cloudShare:invite", { baseUrl, shareId, ...invite }) as Promise<CloudShareGrants>,
-		removeGrant: (baseUrl: string, shareId: string, grantId: string) =>
-			ipcRenderer.invoke("cloudShare:removeGrant", { baseUrl, shareId, grantId }) as Promise<void>,
-		onProgress: (listener: (progress: CloudShareProgress) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, progress: CloudShareProgress) => listener(progress);
-			ipcRenderer.on(CLOUD_SHARE_PROGRESS_CHANNEL, wrapped);
-			return () => {
-				ipcRenderer.off(CLOUD_SHARE_PROGRESS_CHANNEL, wrapped);
-			};
-		},
 	},
 	cloudArtifact: {
 		fetch: (url: string) => ipcRenderer.invoke("cloudArtifact:fetch", url) as Promise<Uint8Array>,
@@ -1063,30 +1014,6 @@ const api = {
 				ipcRenderer.off("cloud:sessionChanged", wrapped);
 			};
 		},
-		// A shared session's link opened while the app runs (ao-app://share/...).
-		onOpenShareLink: (listener: (url: string) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, url: string) => listener(url);
-			ipcRenderer.on("cloud:openShareLink", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:openShareLink", wrapped);
-			};
-		},
-		// One that arrived before the window was ready, taken once.
-		takePendingShareLink: () => ipcRenderer.invoke("cloud:takePendingShareLink") as Promise<string | null>,
-		// A published artifact's viewer URL, from "Open on orchestrator" on its web page
-		// (ao-app://shared-artifact): the Artifacts page opens it.
-		onOpenSharedArtifact: (listener: (viewerUrl: string) => void) => {
-			const wrapped = (_event: Electron.IpcRendererEvent, viewerUrl: string) => listener(viewerUrl);
-			ipcRenderer.on("cloud:openSharedArtifact", wrapped);
-			return () => {
-				ipcRenderer.off("cloud:openSharedArtifact", wrapped);
-			};
-		},
-		// One that arrived before the window was ready, taken once.
-		takePendingSharedArtifact: () => ipcRenderer.invoke("cloud:takePendingSharedArtifact") as Promise<string | null>,
-		// Shows it in its own isolated window when the Artifacts page cannot: signed
-		// out of Cloud, or it does not open for this account.
-		openSharedArtifactWindow: (viewerUrl: string) => ipcRenderer.invoke("cloud:openSharedArtifactWindow", viewerUrl) as Promise<void>,
 		// Uploads a local folder into the empty repository AO Cloud made for it
 		// (main/cloud-folder-push.ts); the token stays in main.
 		pushFolderToRepository: (input: PushFolderInput) =>

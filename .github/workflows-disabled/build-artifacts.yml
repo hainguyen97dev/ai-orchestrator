@@ -32,10 +32,6 @@ env:
   # sign-in. A malformed URL stops the build.
   VITE_AO_LDAP_URL: ${{ vars.VITE_AO_LDAP_URL }}
   VITE_AO_LDAP_BASE_DN: ${{ vars.VITE_AO_LDAP_BASE_DN }}
-  # Teams: unset (the default) gives it to nightly builds only; the repository
-  # variable set to "on" gives it to stable builds too, "off" to none. Any other
-  # value stops the build (frontend/src/shared/teams-flag.ts).
-  VITE_AO_TEAMS: ${{ vars.VITE_AO_TEAMS }}
 
 jobs:
   build:

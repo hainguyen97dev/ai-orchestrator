@@ -11,14 +11,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { ARTIFACT_SNAPSHOT_SCHEME } from "./src/shared/artifact-snapshot";
 import { DEFAULT_POSTHOG_HOST } from "./src/shared/posthog-config";
 import { parseLdapSignInConfig } from "./src/shared/ldap-config";
-import { parseTeamsFlag } from "./src/shared/teams-flag";
 import { sentrySourceMaps } from "./vite.sentry";
 
-// Read once, when the renderer is built or served: a value that is neither
-// "on" nor "off" stops here instead of shipping a build that guessed.
-const TEAMS_FLAG = parseTeamsFlag(process.env.VITE_AO_TEAMS);
-// A malformed LDAP URL stops the build the same way, instead of shipping a
-// sign-in that points nowhere.
+// Read once, when the renderer is built or served: a malformed LDAP URL stops
+// the build here, instead of shipping a sign-in that points nowhere.
 parseLdapSignInConfig(process.env.VITE_AO_LDAP_URL, process.env.VITE_AO_LDAP_BASE_DN);
 
 const POSTHOG_ORIGINS = (() => {
@@ -233,7 +229,6 @@ export default defineConfig({
 		"import.meta.env.VITE_AO_GIT_COMMIT": JSON.stringify(DEV_BUILD_INFO.commit),
 		"import.meta.env.VITE_AO_GIT_WORKTREE": JSON.stringify(DEV_BUILD_INFO.worktree),
 		"import.meta.env.VITE_AO_GIT_DIRTY": JSON.stringify(String(DEV_BUILD_INFO.isDirty)),
-		"import.meta.env.VITE_AO_TEAMS": JSON.stringify(TEAMS_FLAG),
 	},
 	// "@/" → the renderer root (src/renderer), the shadcn/ui import convention.
 	resolve: {

@@ -6,8 +6,7 @@ import {
 	type WorkspaceSession,
 	type WorkspaceSummary,
 } from "../types/workspace";
-import type { CloudCpSharedArtifact } from "./cloud-cp/types";
-import { artifactChangeError, artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, sharedArtifactGroup, SHARED_WITH_ME_GROUP_ID, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactSharing, artifactType, canChangeSessionArtifacts, filterArtifactGroups, groupArtifactsByProject, withShareAccess } from "./artifacts";
+import { artifactChangeError, artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactType, canChangeSessionArtifacts, filterArtifactGroups, groupArtifactsByProject } from "./artifacts";
 import { CloudCpError } from "./cloud-cp/errors";
 
 function artifact(name: string, updatedAt: string, kind: SessionArtifact["kind"] = "markdown"): SessionArtifact {
@@ -162,36 +161,6 @@ describe("groupArtifactsByProject", () => {
 
 });
 
-describe("sharedArtifactGroup", () => {
-	const item = (linkId: string, name: string, updatedAt: string, extra: Partial<CloudCpSharedArtifact> = {}): CloudCpSharedArtifact => ({
-		linkId, name, contentType: "text/html", size: 1, updatedAt, access: "anyone", via: "direct", teams: [], sharedAt: updatedAt, viewerUrl: `https://orchestrator.inc/artifact/${linkId}`, ...extra,
-	});
-
-	it("lists links shared with this person as one Cloud group, newest first", () => {
-		const group = sharedArtifactGroup([
-			item("old", "old.html", "2026-10-01T00:00:00Z"),
-			item("new", "notes.md", "2026-10-02T00:00:00Z", { contentType: "text/markdown; charset=utf-8", access: "restricted", via: "team", teams: [{ id: "t-1", name: "Design" }] }),
-		], "Shared with you");
-		expect(group).toMatchObject({ id: SHARED_WITH_ME_GROUP_ID, name: "Shared with you", cloud: true });
-		expect(group?.rows.map((row) => [row.name, row.kind, row.shared?.linkId])).toEqual([["notes.md", "markdown", "new"], ["old.html", "html", "old"]]);
-		const [privateLink, publicLink] = group!.rows;
-		expect(artifactOwner(privateLink!, "me")).toBe("shared");
-		expect(artifactLocation(privateLink!, group!)).toBe("cloud");
-		expect(artifactSharing(privateLink!)).toBe("shared");
-		expect(artifactSharing(publicLink!)).toBe("public");
-		expect(sharedArtifactGroup([], "Shared with you")).toBeUndefined();
-		expect(sharedArtifactGroup(undefined, "Shared with you")).toBeUndefined();
-	});
-
-	it("names the team or workspace a link came through, and nothing for one shared with their email", () => {
-		const group = sharedArtifactGroup([
-			item("a", "a.html", "2026-10-03T00:00:00Z", { via: "team", teams: [{ id: "t-1", name: "Design" }], workspaces: [{ id: "o-1", name: "Acme" }] }),
-			item("b", "b.html", "2026-10-02T00:00:00Z", { via: "workspace", workspaces: [{ id: "o-1", name: "Acme" }] }),
-			item("c", "c.html", "2026-10-01T00:00:00Z", { teams: [{ id: "t-1", name: "Design" }] }),
-		], "Shared with you");
-		expect(group?.rows.map((row) => row.sessionTitle)).toEqual(["Design", "Acme", ""]);
-	});
-});
 
 describe("artifactOwner", () => {
 	it("counts a cloud session started by someone else as shared, everything else as mine", () => {
@@ -258,38 +227,12 @@ describe("filterArtifactGroups", () => {
 		expect(filterArtifactGroups(groups, { query: "", location: "local", types: ["video"] })).toEqual([]);
 	});
 
-	it("keeps only public artifacts, or only ones not shared", () => {
-		const shared = groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.name === "notes.md" || row.name === "chart.png" ? { ...row, shareUrl: `https://share.test/${row.name}`, shareAccess: "anyone" as const } : row) }));
-		expect(names(filterArtifactGroups(shared, { query: "", sharings: ["public"] }))).toEqual(["notes.md", "chart.png"]);
-		expect(names(filterArtifactGroups(shared, { query: "", sharings: ["private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html"]);
-		expect(names(filterArtifactGroups(shared, { query: "", projectIds: ["ao"], sharings: ["public"] }))).toEqual(["notes.md"]);
-	});
 
-	it("tells a private link apart from a public one, once the link list says who it opens for", () => {
-		const shared = groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.name === "notes.md" || row.name === "chart.png" ? { ...row, shareUrl: `https://share.test/${row.name}` } : row) }));
-		const withAccess = withShareAccess(shared, new Map([["https://share.test/notes.md", "restricted" as const], ["https://share.test/chart.png", "anyone" as const]]));
-		expect(names(filterArtifactGroups(withAccess, { query: "", sharings: ["shared"] }))).toEqual(["notes.md"]);
-		expect(names(filterArtifactGroups(withAccess, { query: "", sharings: ["public"] }))).toEqual(["chart.png"]);
-		expect(names(filterArtifactGroups(withAccess, { query: "", sharings: ["public", "shared"] }))).toEqual(["notes.md", "chart.png"]);
-		// Before the list is read, who a published file's link opens for is not
-		// known: it counts under neither Public nor Shared privately.
-		expect(withShareAccess(shared, new Map())).toEqual(shared);
-		expect(filterArtifactGroups(shared, { query: "", sharings: ["public", "shared"] })).toEqual([]);
-		expect(artifactSharing({ shareUrl: "https://share.test/x" })).toBeUndefined();
-		expect(artifactSharing({ shareUrl: "https://share.test/x", shareAccess: "anyone" })).toBe("public");
-		expect(artifactSharing({ shareUrl: "https://share.test/x", shareAccess: "restricted" })).toBe("shared");
-	});
 
 	it("keeps a project's rows of the chosen type when the query names the project", () => {
 		expect(names(filterArtifactGroups(groups, { query: "agent-orch", types: ["document"] }))).toEqual(["artifacts-user-flow.html", "notes.md"]);
 	});
 
-	it("keeps cloud artifacts, whose publishing is unknown, out of both Public and Not shared", () => {
-		// The cloud file list carries no public link, so chart.png may well be published.
-		expect(names(filterArtifactGroups(groups, { query: "", sharings: ["private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html", "notes.md"]);
-		expect(names(filterArtifactGroups(groups, { query: "", sharings: ["public", "private"] }))).toEqual(["metrics.html", "artifacts-user-flow.html", "notes.md"]);
-		expect(names(filterArtifactGroups(groups, { query: "", location: "cloud" }))).toEqual(["report.pdf", "chart.png", "demo.mp4"]);
-	});
 
 	it("keeps rows matching any value chosen in a filter, and every filter together", () => {
 		expect(filterArtifactGroups(groups, { query: "", projectIds: ["px0", "ao"] }).map((group) => group.id)).toEqual(["px0", "ao"]);
@@ -303,18 +246,6 @@ describe("filterArtifactGroups", () => {
 	});
 });
 
-describe("groupArtifactsByProject share access", () => {
-	it("keeps the access recorded with a published file's link", () => {
-		const [group] = groupArtifactsByProject([
-			workspace("ao", "agent-orchestrator", [session("ao-1", [
-				{ ...artifact("a.html", "2026-10-11T10:00:00Z", "html"), shareUrl: "https://viewer.test/artifact/a", shareAccess: "restricted" },
-				{ ...artifact("b.html", "2026-10-10T10:00:00Z", "html"), shareAccess: "anyone" },
-			])]),
-		]);
-		expect(group.rows.map((row) => [row.name, row.shareAccess])).toEqual([["a.html", "restricted"], ["b.html", undefined]]);
-		expect(artifactSharing(group.rows[0])).toBe("shared");
-	});
-});
 
 describe("artifactType", () => {
 	it("sorts images and videos by extension, and everything else into documents", () => {

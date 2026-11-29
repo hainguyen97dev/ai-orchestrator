@@ -7,14 +7,12 @@ import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
 import { ArtifactsView } from "./ArtifactsView";
 import type { KeptArtifactSet } from "../hooks/useKeptArtifacts";
-import type { CloudCpSharedArtifact } from "../lib/cloud-cp";
 import { newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "../lib/chat-drafts";
 import { TooltipProvider } from "./ui/tooltip";
 
 // The signed-in person's control-plane user ID: only a cloud session's creator shares its files.
 vi.mock("../hooks/useCloudMeUserId", () => ({ useCloudMeUserId: () => "me-1" }));
 
-// Share is offered only where the control plane serves share links.
 vi.mock("../hooks/useSettings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../hooks/useSettings")>();
 	return {
@@ -51,29 +49,11 @@ const mocks = vi.hoisted(() => ({
 	hideShellTopbar: true,
 	/** Overrides whether the control plane keeps artifacts; undefined keeps the real hook's answer. */
 	cloudArtifacts: undefined as boolean | undefined,
-	/** Who each published link opens for, as the link list says. */
-	shareAccess: new Map<string, "restricted" | "anyone">(),
 	kept: [] as KeptArtifactSet[],
-	/** Links other people published that open for this person. */
-	shared: [] as CloudCpSharedArtifact[],
-	sharedFailed: false,
-	refetchShared: vi.fn(),
-}));
-vi.mock("../hooks/useSharedArtifacts", () => ({
-	sharedArtifactsQueryKey: ["shared-artifacts"],
-	useSharedArtifacts: () => ({ data: mocks.sharedFailed ? undefined : mocks.shared, isError: mocks.sharedFailed, refetch: mocks.refetchShared }),
-}));
-vi.mock("./SharedArtifactFrame", () => ({
-	SharedArtifactFrame: ({ linkId, title }: { linkId: string; title: string }) => <iframe data-link-id={linkId} data-testid="shared-artifact-preview" title={title} />,
 }));
 vi.mock("../hooks/useKeptArtifacts", () => ({
 	keptArtifactsQueryKey: ["kept-artifacts"],
 	useKeptArtifacts: () => ({ data: mocks.kept }),
-}));
-
-vi.mock("./ShareArtifactPopover", async (importOriginal) => ({
-	...await importOriginal<typeof import("./ShareArtifactPopover")>(),
-	useReconciledShareLinks: () => mocks.shareAccess,
 }));
 
 // These tests are about the live preview a card falls back to; the cached image path has its own tests.
@@ -230,11 +210,7 @@ function expectMenuItems(names: string[]) {
 describe("ArtifactsView", () => {
 	afterEach(() => vi.unstubAllGlobals());
 	beforeEach(() => {
-		mocks.shareAccess = new Map();
 		mocks.kept = [];
-		mocks.shared = [];
-		mocks.sharedFailed = false;
-		mocks.refetchShared.mockReset();
 		window.localStorage.removeItem("ao.artifacts.view");
 		useArtifactsViewStore.setState({ view: "gallery", collapsedSections: [], pinnedArtifactIds: [] });
 		vi.stubGlobal("IntersectionObserver", class {
@@ -334,7 +310,7 @@ describe("ArtifactsView", () => {
 		await user.click(screen.getByRole("button", { name: "Filter" }));
 		// Sort by, then one row per filter with its current value, then Pinned.
 		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-			"Sort byLast updated", "OwnerAnyone", "ProjectAll projects", "TypeAll types", "SharingAll",
+			"Sort byLast updated", "OwnerAnyone", "ProjectAll projects", "TypeAll types",
 		]);
 		expect(screen.getByRole("menuitemcheckbox", { name: "Pinned" })).toHaveAttribute("aria-checked", "false");
 		const typeMenu = await openFilterMenu(user, "Type");
@@ -620,62 +596,6 @@ describe("ArtifactsView", () => {
 		useArtifactsViewStore.setState({ sort: "updated" });
 	});
 
-	it("lists links shared with this person under Cloud, view only, and previews them from their link", async () => {
-		const user = userEvent.setup();
-		mocks.cloudArtifacts = false;
-		mocks.shared = [{
-			linkId: "q3-report", name: "q3-report.html", contentType: "text/html", size: 10, updatedAt: "2030-01-01T00:00:00Z",
-			access: "restricted", via: "direct", teams: [], sharedAt: "2030-01-01T00:00:00Z", viewerUrl: "https://orchestrator.inc/artifact/q3-report",
-		}];
-		renderView();
-		// Cloud is offered for them even where the control plane keeps no session artifacts.
-		const location = within(screen.getByRole("group", { name: "Artifact location" }));
-		expect(location.getAllByRole("button").map((button) => button.textContent)).toEqual(["All4", "On this machine3", "Cloud1"]);
-		await user.click(location.getByRole("button", { name: "Cloud" }));
-		const card = within(artifactList()).getByRole("listitem");
-		expect(card).toHaveTextContent("q3-report.html");
-		expect(card).toHaveTextContent("Cloud · Shared with you");
-		// Someone else's link has no actions of its own here.
-		expect(within(card).queryByRole("button", { name: "More actions: q3-report.html" })).not.toBeInTheDocument();
-
-		await user.click(within(card).getByRole("button", { name: /^q3-report\.html/ }));
-		const dialog = within(screen.getByRole("dialog", { name: "q3-report.html" }));
-		expect(dialog.getByTestId("shared-artifact-preview")).toHaveAttribute("data-link-id", "q3-report");
-		expect(dialog.getByRole("link", { name: "Open in browser" })).toHaveAttribute("href", "https://orchestrator.inc/artifact/q3-report");
-		expect(dialog.queryByRole("button", { name: "Open in session" })).not.toBeInTheDocument();
-		await user.keyboard("{Escape}");
-
-		// The owner filter keeps them with what is shared; selecting skips them.
-		await user.click(location.getByRole("button", { name: "All" }));
-		await user.click((await openFilterMenu(user, "Owner")).getByRole("menuitemradio", { name: "Me" }));
-		expect(screen.queryByText("q3-report.html")).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Remove filter Owner: Me" }));
-		await user.click(screen.getByRole("button", { name: "Select" }));
-		expect(screen.getByRole("checkbox", { name: "Select q3-report.html" })).toBeDisabled();
-	});
-
-	it("says when the links shared with this person did not load, keeping the rest listed", async () => {
-		const user = userEvent.setup();
-		mocks.sharedFailed = true;
-		renderView();
-		const alert = within(screen.getByRole("alert"));
-		expect(alert.getByText("Couldn't load artifacts shared with you.")).toBeInTheDocument();
-		expect(within(artifactList()).getAllByRole("listitem").length).toBeGreaterThan(0);
-		await user.click(alert.getByRole("button", { name: "Retry" }));
-		expect(mocks.refetchShared).toHaveBeenCalledTimes(1);
-	});
-
-	it("opens a shared link sent from its web page in the preview", async () => {
-		renderView();
-		act(() => useArtifactsViewStore.getState().requestOpenSharedArtifact({
-			linkId: "roadmap", name: "roadmap.md", contentType: "text/markdown", updatedAt: "2030-01-01T00:00:00Z",
-			access: "anyone", viewerUrl: "https://orchestrator.inc/artifact/roadmap",
-		}));
-		const dialog = within(await screen.findByRole("dialog", { name: "roadmap.md" }));
-		expect(dialog.getByTestId("shared-artifact-preview")).toHaveAttribute("data-link-id", "roadmap");
-		expect(useArtifactsViewStore.getState().openSharedArtifact).toBeNull();
-	});
-
 	it("does not let a bundle be selected, since deleting it would remove only one of its files", async () => {
 		const user = userEvent.setup();
 		mocks.workspaces = [{ id: "ao", name: "agent-orchestrator", path: "/code/ao", sessions: [
@@ -748,8 +668,6 @@ describe("ArtifactsView", () => {
 		renderView();
 		await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
 		const dialog = screen.getByRole("dialog", { name });
-		// A cloud session's file is shared as a local one is.
-		expect(within(dialog).getByRole("button", { name: `Publish: ${name}` })).toBeInTheDocument();
 		if (kind === "html") {
 			expect(within(dialog).getByTestId("cloud-artifact-preview")).toHaveAttribute("src", `https://cp.test/artifact-files/token/${name}?v=2026-10-11T10%3A00%3A00Z`);
 		} else {
@@ -758,140 +676,6 @@ describe("ArtifactsView", () => {
 			expect(preview).toHaveAttribute("data-read-only", "true");
 			expect(preview).toHaveAttribute("data-raw-url", `https://cp.test/artifact-files/token/${name}?v=2026-10-11T10%3A00%3A00Z`);
 		}
-	});
-
-	it("offers no Share on another member's cloud session file", async () => {
-		const cloud = session("cloud-1", "Cloud notes", [{ name: "notes.md", kind: "markdown", updatedAt: "2026-10-11T10:00:00Z" }]);
-		cloud.cloud = { orgId: "org-1", createdByUserId: "someone-else" };
-		mocks.workspaces = [{ id: "cloud-project", name: "Cloud project", path: "", kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1", sessions: [cloud] }];
-		renderView();
-		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
-		const dialog = await screen.findByRole("dialog", { name: "notes.md" });
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(within(dialog).queryByRole("button", { name: "Publish: notes.md" })).toBeNull();
-	});
-
-	it("offers Publish on a Scratchpad file, which belongs to the Scratchpad workspace", async () => {
-		renderView();
-		await userEvent.click(within(artifactList()).getByRole("button", { name: /^caching-options\.md/ }));
-		const dialog = screen.getByRole("dialog", { name: "caching-options.md" });
-		expect(await within(dialog).findByRole("button", { name: "Publish: caching-options.md" })).toBeInTheDocument();
-	});
-
-	it("marks a published artifact with the globe, and offers Copy link and Unpublish instead of Publish", async () => {
-		const user = userEvent.setup();
-		const published = session("ao-2", "Review pricing", [{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [withArtifacts[0].sessions[0], published] }, withArtifacts[1]];
-		useArtifactsViewStore.setState({ view: "list" });
-		renderView();
-		const row = (name: string) => within(artifactList()).getByRole("button", { name: new RegExp(`^${name.replace(".", "\\.")}`) }).closest("li")!;
-		expect(within(row("pricing.md")).getByRole("img", { name: "Published" })).toBeInTheDocument();
-		expect(within(row("caching-options.md")).queryByRole("img", { name: "Published" })).not.toBeInTheDocument();
-
-		await user.click(within(row("pricing.md")).getByRole("button", { name: "More actions: pricing.md" }));
-		expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
-		expect(screen.getByRole("menuitem", { name: "Unpublish" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Publish" })).not.toBeInTheDocument();
-		await user.keyboard("{Escape}");
-
-		await user.click(within(row("caching-options.md")).getByRole("button", { name: "More actions: caching-options.md" }));
-		expect(await screen.findByRole("menuitem", { name: "Publish" })).toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Unpublish" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("menuitem", { name: "Copy link" })).not.toBeInTheDocument();
-	});
-
-	it.each(["list", "gallery"] as const)("names the globe Published on hover in %s view", async (view) => {
-		const published = session("ao-2", "Review pricing", [{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [published] }];
-		useArtifactsViewStore.setState({ view });
-		renderView();
-		const globe = within(artifactList()).getByRole("img", { name: "Published" });
-		fireEvent.pointerMove(globe, { pointerType: "mouse" });
-		expect(await screen.findByRole("tooltip")).toHaveTextContent("Published");
-	});
-
-	it.each(["list", "gallery"] as const)("marks a private link with an amber link, not the globe, in %s view", async (view) => {
-		const published = session("ao-2", "Review pricing", [
-			{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" },
-			{ name: "roadmap.md", updatedAt: "2026-10-09T10:00:00Z" },
-		]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		published.artifactFiles![1].shareUrl = "https://share.test/roadmap";
-		mocks.shareAccess = new Map([["https://share.test/pricing", "restricted"], ["https://share.test/roadmap", "anyone"]]);
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [published] }];
-		useArtifactsViewStore.setState({ view });
-		renderView();
-		const item = (name: string) => within(artifactList()).getByRole("button", { name: new RegExp(`^${name.replace(".", "\\.")}`) }).closest("li")!;
-		const shared = within(item("pricing.md")).getByRole("img", { name: "Shared privately" });
-		expect(shared).toHaveClass("text-status-in-review");
-		expect(shared.querySelector("svg")).toHaveClass("icon-link");
-		expect(within(item("pricing.md")).queryByRole("img", { name: "Published" })).toBeNull();
-		expect(within(item("roadmap.md")).getByRole("img", { name: "Published" })).toHaveClass("text-success");
-		expect(within(item("roadmap.md")).getByRole("img", { name: "Published" }).querySelector("svg")).toHaveClass("icon-globe");
-		fireEvent.pointerMove(shared, { pointerType: "mouse" });
-		expect(await screen.findByRole("tooltip")).toHaveTextContent("Shared privately");
-	});
-
-	it("marks a published artifact with a muted link until the link list says who it opens for", async () => {
-		const published = session("ao-2", "Review pricing", [{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [published] }];
-		useArtifactsViewStore.setState({ view: "list" });
-		renderView();
-		const mark = within(artifactList()).getByRole("img", { name: "Published" });
-		expect(mark).toHaveAttribute("data-artifact-share-mark", "published");
-		expect(mark).toHaveClass("text-muted-foreground");
-		expect(mark).not.toHaveClass("text-success");
-	});
-
-	it("filters to privately shared artifacts", async () => {
-		const user = userEvent.setup();
-		const published = session("ao-2", "Review pricing", [
-			{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" },
-			{ name: "roadmap.md", updatedAt: "2026-10-09T10:00:00Z" },
-		]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		published.artifactFiles![1].shareUrl = "https://share.test/roadmap";
-		mocks.shareAccess = new Map([["https://share.test/pricing", "restricted"], ["https://share.test/roadmap", "anyone"]]);
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [withArtifacts[0].sessions[0], published] }, withArtifacts[1]];
-		renderView();
-		const rows = () => within(artifactList()).getAllByRole("listitem").map((row) => row.textContent ?? "");
-
-		const sharing = await openFilterMenu(user, "Sharing");
-		await user.click(sharing.getByRole("menuitemcheckbox", { name: "Shared privately" }));
-		expect(rows()).toEqual([expect.stringContaining("pricing.md")]);
-		await user.click(sharing.getByRole("menuitemcheckbox", { name: "Public" }));
-		expect(rows()).toEqual([expect.stringContaining("pricing.md"), expect.stringContaining("roadmap.md")]);
-	});
-
-	it("filters to public artifacts, or ones not shared, and removes the filter from its chip", async () => {
-		const user = userEvent.setup();
-		const published = session("ao-2", "Review pricing", [{ name: "pricing.md", updatedAt: "2026-10-10T10:00:00Z" }]);
-		published.artifactFiles![0].shareUrl = "https://share.test/pricing";
-		mocks.shareAccess = new Map([["https://share.test/pricing", "anyone"]]);
-		mocks.workspaces = [{ ...withArtifacts[0], sessions: [withArtifacts[0].sessions[0], published] }, withArtifacts[1]];
-		renderView();
-		const rows = () => within(artifactList()).getAllByRole("listitem").map((row) => row.textContent ?? "");
-
-		const sharing = await openFilterMenu(user, "Sharing");
-		await user.click(sharing.getByRole("menuitemcheckbox", { name: "Public" }));
-		expect(rows()).toEqual([expect.stringContaining("pricing.md")]);
-		expect(screen.getByRole("button", { name: "Filter" })).toHaveAttribute("data-active", "true");
-		await user.click(sharing.getByRole("menuitemcheckbox", { name: "Public" }));
-		await user.click(sharing.getByRole("menuitemcheckbox", { name: "Not shared" }));
-		expect(rows()).toEqual([expect.stringContaining("artifacts-user-flow.html"), expect.stringContaining("caching-options.md")]);
-		// Filters narrow together: unshared artifacts of the Scratchpad.
-		await user.click((await openFilterMenu(user, "Project")).getByRole("menuitemcheckbox", { name: "Sessions" }));
-		expect(rows()).toEqual([expect.stringContaining("caching-options.md")]);
-		await user.keyboard("{Escape}");
-		expect(screen.getByRole("button", { name: "Remove filter Project: Sessions" })).toBeInTheDocument();
-
-		await user.click(screen.getByRole("button", { name: "Remove filter Sharing: Not shared" }));
-		await user.click(screen.getByRole("button", { name: "Remove filter Project: Sessions" }));
-		expect(rows()).toHaveLength(3);
-		expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute("data-active");
 	});
 
 	it.each(["{Enter}", "[Space]"])("opens a card's menu with %s before the pointer has visited the card, and Escape returns focus", async (key) => {
@@ -1280,9 +1064,7 @@ describe("ArtifactsView", () => {
 		const modal = within(screen.getByRole("dialog", { name: "pricing.md" }));
 		expect(modal.queryByRole("button", { name: "Pin artifact: pricing.md" })).not.toBeInTheDocument();
 		expect(modal.getByRole("button", { name: "Open in session" })).toBeInTheDocument();
-		expect(await modal.findByRole("button", { name: "Publish: pricing.md" })).toBeInTheDocument();
 		await user.click(modal.getByRole("button", { name: "More actions: pricing.md" }));
-		expect(screen.getByRole("menuitem", { name: "Publish" })).toBeInTheDocument();
 		expect(screen.queryByRole("menuitem", { name: "Open in session" })).not.toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: "Delete artifact" })).toBeInTheDocument();
 		await user.click(screen.getByRole("menuitem", { name: "Pin artifact" }));

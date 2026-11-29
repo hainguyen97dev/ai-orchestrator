@@ -6,8 +6,7 @@ import { useUiStore } from "../stores/ui-store";
 import { appShortcutBus } from "../test/app-shortcut-bus";
 import type { ProjectSettingsSaveState } from "./ProjectSettingsForm";
 import { SettingsDialog } from "./SettingsPageTestHarness";
-import { globalSettingsItemsFor, teamsPageFor, type TeamsPage, visibleGlobalSettings } from "./settings/settingsCatalog";
-import { CloudCpError } from "../lib/cloud-cp";
+import { globalSettingsItemsFor, visibleGlobalSettings } from "./settings/settingsCatalog";
 
 vi.mock("./NotificationCenter", () => ({ NotificationCenter: () => <button type="button" aria-label="Notifications" /> }));
 
@@ -117,8 +116,8 @@ vi.mock("./ProjectScriptsSettings", () => ({
 
 // The dialog reads the cloud gate to decide whether the Cloud nav page exists;
 // mocked so these tests need no QueryClientProvider (same pattern as Sidebar).
-// Cloud is off unless a test turns it on (then the org can share, as for Teams).
-const teamsGate = vi.hoisted(() => ({ cloudEnabled: false, teams: true, myTeamsAsked: [] as boolean[] }));
+// Cloud is off unless a test turns it on.
+const teamsGate = vi.hoisted(() => ({ cloudEnabled: false }));
 vi.mock("../hooks/useCloudGate", () => ({
 	useCloudGate: () => ({ cloudEnabled: teamsGate.cloudEnabled, localEnabled: true }),
 }));
@@ -127,14 +126,6 @@ vi.mock("../hooks/useCloudGate", () => ({
 // Nothing resolved here (signed out), so neither page is visible.
 vi.mock("../hooks/useCloudOffering", () => ({
 	useCloudOffering: () => ({ customCoder: false, selfServeBilling: false, ...(teamsGate.cloudEnabled ? { features: ["share"], org: { id: "org-1" } } : {}) }),
-}));
-vi.mock("../hooks/useTeamsEnabled", () => ({ useTeamsEnabled: () => teamsGate.teams }));
-vi.mock("../hooks/useTeams", async (importOriginal) => ({
-	...await importOriginal<typeof import("../hooks/useTeams")>(),
-	useMyTeams: (enabled: boolean) => {
-		teamsGate.myTeamsAsked.push(enabled);
-		return { isPending: false, error: null, data: [] };
-	},
 }));
 vi.mock("../lib/cloud-session", () => ({
 	useCloudSession: () => ({ status: "unauthenticated", session: null }),
@@ -153,29 +144,9 @@ describe("SettingsDialog", () => {
 		cloudProjectsState.refetch.mockReset();
 		localWorkspacesState.ids = [];
 		teamsGate.cloudEnabled = false;
-		teamsGate.teams = true;
-		teamsGate.myTeamsAsked = [];
 	});
 
-	it("lists Teams where the workspace can share, in a build with Teams", async () => {
-		teamsGate.cloudEnabled = true;
-		useUiStore.getState().openGlobalSettings();
-		renderSettingsDialog();
-		const nav = await screen.findByRole("navigation", { name: "Settings sections" });
-		expect(within(nav).getByRole("button", { name: "Teams" })).toBeInTheDocument();
-		expect(teamsGate.myTeamsAsked).toContain(true);
-	});
 
-	it("has no Teams page in a build without Teams, and never asks for the person's teams", async () => {
-		teamsGate.cloudEnabled = true;
-		teamsGate.teams = false;
-		useUiStore.getState().openGlobalSettings();
-		renderSettingsDialog();
-		const nav = await screen.findByRole("navigation", { name: "Settings sections" });
-		expect(within(nav).queryByRole("button", { name: "Teams" })).toBeNull();
-		expect(teamsGate.myTeamsAsked.length).toBeGreaterThan(0);
-		expect(teamsGate.myTeamsAsked).not.toContain(true);
-	});
 
 	afterEach(() => vi.restoreAllMocks());
 
@@ -356,21 +327,6 @@ describe("SettingsDialog", () => {
 		expect(screen.queryByTestId("project-scripts-settings")).not.toBeInTheDocument();
 	});
 
-	it("offers Sharing in a cloud project's settings, with the project's sharing on the page", async () => {
-		teamsGate.cloudEnabled = true;
-		cloudProjectsState.data = [{ id: "cloud-1", orgId: "org-1", displayName: "ao-landing" }];
-		useUiStore.getState().openProjectSettings("cloud-1");
-		renderSettingsDialog();
-
-		const nav = await screen.findByRole("navigation", { name: "Settings sections" });
-		await userEvent.click(within(nav).getByRole("button", { name: "Sharing" }));
-		// The whole project, in a build with Teams: people and links, on the page.
-		const panel = await screen.findByTestId("project-share-panel");
-		expect(panel.dataset).toMatchObject({ org: "org-1", project: "cloud-1", people: "true" });
-		// Project settings is the window; sharing opens no second one in it.
-		expect(screen.queryByTestId("share-dialog")).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
-	});
 
 	it("has no Sharing page where the project's organization can't share it", async () => {
 		// Sharing is off for the organization (or Cloud is), as for a session's Share.
@@ -550,23 +506,6 @@ describe("SettingsDialog", () => {
 			expect(ids).not.toContain("billing");
 		});
 
-		it("shows Teams only where sharing is on, or for teams the person is in elsewhere", () => {
-			const withTeams = (teams: TeamsPage, cloudEnabled = true) =>
-				visibleGlobalSettings({ cloudEnabled, diagnostics: false, customCoder: false, selfServeBilling: false, teams }).map((item) => item.id);
-			expect(withTeams("manage")).toContain("teams");
-			expect(withTeams("member")).toContain("teams");
-			expect(withTeams("none")).not.toContain("teams");
-			expect(withTeams("manage", false)).not.toContain("teams");
-
-			const elsewhere = { isPending: false, error: null, data: [{ orgId: "org-acme" }] };
-			const here = { isPending: false, error: null, data: [{ orgId: "org-north" }] };
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: here })).toBe("manage");
-			expect(teamsPageFor({ share: false, orgId: "org-north", mine: elsewhere })).toBe("member");
-			expect(teamsPageFor({ share: false, orgId: "org-north", mine: here })).toBe("none");
-			// Not shown until the person's teams are known, nor by a control plane from before teams.
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: { isPending: true, error: null } })).toBe("none");
-			expect(teamsPageFor({ share: true, orgId: "org-north", mine: { isPending: false, error: new CloudCpError("404 page not found", { status: 404 }) } })).toBe("none");
-		});
 	});
 
 	it("falls back to General when the Coder page is unavailable", async () => {

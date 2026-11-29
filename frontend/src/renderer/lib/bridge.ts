@@ -127,54 +127,6 @@ export const aoBridge: AoBridge =
 				return true;
 			},
 		},
-		// Outside the desktop app a made link is remembered for this page only.
-		sessionShareUrls: (() => {
-			const urls = new Map<string, string>();
-			return {
-				remember: async (baseUrl: string, linkId: string, url: string) => {
-					urls.set(`${baseUrl} ${linkId}`, url);
-				},
-				recall: async (baseUrl: string, linkIds: readonly string[]) =>
-					Object.fromEntries(linkIds.flatMap((id) => {
-						const url = urls.get(`${baseUrl} ${id}`);
-						return url ? [[id, url]] : [];
-					})),
-				forget: async (baseUrl: string, linkIds: readonly string[]) => {
-					for (const id of linkIds) urls.delete(`${baseUrl} ${id}`);
-				},
-			};
-		})(),
-		// Publishing reads local files in the main process: desktop only.
-		cloudShare: {
-			available: async () => false,
-			inspect: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			list: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			hostLinks: async () => [],
-			publish: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			cancel: async () => undefined,
-			setAccess: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			grants: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			invite: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			removeGrant: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			unpublish: async () => {
-				throw new Error("Sharing needs the Orchestrator desktop app.");
-			},
-			onProgress: () => () => undefined,
-		},
 		cloudArtifact: {
 			fetch: async (url: string) => {
 				const response = await fetch(url);
@@ -484,11 +436,6 @@ export const aoBridge: AoBridge =
 				throw new Error("Orchestrator Cloud sign-in requires the desktop app.");
 			},
 			onSessionChanged: () => () => undefined,
-			onOpenShareLink: () => () => undefined,
-			takePendingShareLink: async () => null,
-			onOpenSharedArtifact: () => () => undefined,
-			takePendingSharedArtifact: async () => null,
-			openSharedArtifactWindow: async () => undefined,
 			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "Uploading folders requires the desktop app." }),
 			previewFolderUpload: async () => ({ status: "error", code: "invalid_request", message: "Uploading folders requires the desktop app." }),
 			takePendingSignIn: async () => null,

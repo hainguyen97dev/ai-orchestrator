@@ -1,9 +1,6 @@
 import { type ReactElement, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionArtifacts, sessionDeliverables, type WorkspaceSession } from "../types/workspace";
-import { sessionPublishedCheck, type PublishedCheck } from "../lib/unpublish-artifacts";
-import { usePublishedLinkCount } from "../hooks/usePublishedLinkCount";
-import { useSettings } from "../hooks/useSettings";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Checkbox } from "./ui/checkbox";
 
@@ -21,8 +18,7 @@ export type SessionArchiveChoice = { deleteArtifacts: boolean };
 //
 // A session with artifact files also offers an unchecked "Delete N
 // artifacts" box. Checking it turns Confirm destructive, since the delete
-// cannot be undone and a restored session comes back without the files. It
-// says how many are published: their links stop working with the files.
+// cannot be undone and a restored session comes back without the files.
 export function SessionArchiveDialog({
 	onConfirm,
 	onOpenChange,
@@ -53,7 +49,6 @@ export function SessionArchiveDialog({
 	const deliverables = session ? sessionDeliverables(session) : [];
 	const artifactCount = deliverables.length;
 	const otherFiles = session ? sessionArtifacts(session).length > deliverables.reduce((sum, artifact) => sum + (artifact.bundle?.fileCount ?? 1), 0) : false;
-	const published = sessionPublishedCheck(session);
 	const deleting = artifactCount > 0 && deleteArtifacts;
 	return (
 		<>
@@ -84,7 +79,6 @@ export function SessionArchiveDialog({
 							<p className="text-settings-muted">
 								{t("archive.deleteArtifactsHint", { count: artifactCount })}
 								{otherFiles ? ` ${t("archive.deleteArtifactsFiles")}` : null}
-								{published.lookup.length > 0 ? <LookedUpPublishedNote check={published} /> : <PublishedNote count={published.known} />}
 							</p>
 						</div>
 					</div>
@@ -92,18 +86,4 @@ export function SessionArchiveDialog({
 			</ConfirmDialog>
 		</>
 	);
-}
-
-function PublishedNote({ count }: { count: number }) {
-	const { t } = useTranslation();
-	return count > 0 ? <>{` ${t("archive.deleteArtifactsPublished", { count })}`}</> : null;
-}
-
-/**
- * The note for a cloud session, whose files' links are recorded on this
- * computer only and so are looked up; mounted only then, while the confirm is open.
- */
-function LookedUpPublishedNote({ check }: { check: PublishedCheck }) {
-	const baseUrl = useSettings().settings?.cloudControlPlaneUrl ?? "";
-	return <PublishedNote count={usePublishedLinkCount(baseUrl, check, true)} />;
 }

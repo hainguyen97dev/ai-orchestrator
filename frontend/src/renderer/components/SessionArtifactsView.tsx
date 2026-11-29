@@ -27,7 +27,6 @@ import type { SessionArtifact, WorkspaceSession } from "../types/workspace";
 import { AppBrowserLinkContext } from "./AppLink";
 import { ArtifactActionsMenu, openCloudArtifactsFolder } from "./ArtifactActionsMenu";
 import { artifactAtPath, deliverableArtifacts } from "../../../../packages/shared/artifacts/deliverables";
-import { ShareArtifactButton, useReconciledShareLinks } from "./ShareArtifactPopover";
 import { ArtifactGalleryCard } from "./ArtifactGalleryCard";
 import { ArtifactFileView } from "./ArtifactFileView";
 import { CloudArtifactFrame } from "./CloudArtifactFrame";
@@ -682,8 +681,6 @@ export function SessionArtifactsView({
 	// later (deleted here or by the agent) is gone, not on its way.
 	const [awaitedPath, setAwaitedPath] = useState<string | null>(null);
 	const [editingPath, setEditingPath] = useState<string | null>(null);
-	// Share hides while the open file is being edited.
-	const [editingFile, setEditingFile] = useState(false);
 	const [htmlSourcePath, setHtmlSourcePath] = useState<string | null>(null);
 	const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
 	const [fullscreen, setFullscreen] = useState(false);
@@ -693,19 +690,14 @@ export function SessionArtifactsView({
 	const fileMenuActions = useRef<ArtifactMenuAction[]>([]);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const uiKey = sessionUiKey(session.id);
-	// Who each published card's link opens for, so it is marked as on the Artifacts page.
-	const shareAccess = useReconciledShareLinks();
-	// A remote host's daemon lists no links: this computer's records mark its files.
 	const { client: cloudClient } = useCloudCp(cloud);
-	// Only the person who started a cloud session shares its files.
 	const cloudUserId = useCloudMeUserId(cloud);
-	const cloudOwner = Boolean(cloudUserId) && session.cloud?.createdByUserId === cloudUserId;
 	const cloudOrgId = session.cloud?.orgId;
 	// Another member's cloud session files open view only: no edit, restore,
 	// delete or copy of them (the control plane refuses the changes too).
 	const owner = canChangeSessionArtifacts(session.cloud, cloudUserId);
 	// An archived session's files are view only too: they can still be
-	// previewed, shared, downloaded or deleted, but not edited, restored to an
+	// previewed, downloaded or deleted, but not edited, restored to an
 	// older version, or sent to a worker that is no longer running.
 	const archived = isArchivedSession(session);
 	const queryClient = useQueryClient();
@@ -789,15 +781,11 @@ export function SessionArtifactsView({
 	const pinned = usePinnedArtifactUrl(cloud ? cloudRoot : undefined, cloud ? listed?.path : undefined, listed?.updatedAt);
 	const selected = listed && cloud ? { ...listed, rawUrl: pinned.url } : listed;
 	const artifactRow = (artifact: SessionArtifact): ArtifactRow => {
-		const shareUrl = artifact.shareUrl;
-		const access = shareUrl ? shareAccess.get(shareUrl) : undefined;
 		return {
 			...artifact,
 			sessionId: session.id,
 			sessionTitle: session.title ?? "",
 			cloud: session.cloud,
-			...(shareUrl ? { shareUrl } : {}),
-			...(access ? { shareAccess: access } : {}),
 		};
 	};
 	const openArtifact = (artifact: Pick<SessionArtifact, "path">) => {
@@ -863,7 +851,7 @@ export function SessionArtifactsView({
 		const browserUrl = openInBrowser && !cloud && previewVersion === null ? selected.previewUrl : undefined;
 		return (
 			<ArtifactViewerFrame fullscreen={fullscreen} label={selected.name} onEngagedChange={onViewerEngagedChange} onExitFullscreen={exitFullscreen} onKeyDown={onViewerKeyDown}>
-				{/* One header row: back, the file's name menu (its view and file actions), an edit's Save, Share, and full screen. */}
+				{/* One header row: back, the file's name menu (its view and file actions), an edit's Save, and full screen. */}
 				<div className={cn("flex min-h-9 shrink-0 items-center gap-1 border-b border-border bg-background px-1", fullscreen && isMacPlatform() && FULLSCREEN_MAC_HEADER_CLASS)}>
 					<Button
 						aria-label={t("artifacts.back")}
@@ -888,23 +876,6 @@ export function SessionArtifactsView({
 					<div aria-hidden="true" className="min-w-0 flex-1" />
 					<div className="flex shrink-0 items-center gap-0.5">
 						<div className="flex shrink-0 items-center" ref={setToolbarHost} />
-						{/* The artifact's public link. Only the person who started a cloud
-						    session publishes its files. */}
-						{editingFile || session.cloud?.shared ? null : session.cloud ? (!cloudOwner ? null : (
-							<ShareArtifactButton
-								file={{ source: "cloud", orgId: session.cloud.orgId, sessionId: session.id, path: selected.path, projectId: "", ...(selected.id ? { artifactId: selected.id } : {}), ...(selected.sha256 ? { fingerprint: selected.sha256 } : {}) }}
-								name={selected.name}
-								published={Boolean(selected.shareUrl)}
-								revision={listed?.updatedAt}
-							/>
-						)) : (
-							<ShareArtifactButton
-								file={{ sessionId: session.id, path: selected.path, projectId: session.workspaceId, ...(selected.id ? { artifactId: selected.id } : {}) }}
-								name={selected.name}
-								published={Boolean(selected.shareUrl)}
-								revision={listed?.updatedAt}
-							/>
-						)}
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button
@@ -963,7 +934,6 @@ export function SessionArtifactsView({
 							sendMessage={cloud ? sendCloudFeedback : undefined}
 							sessionId={session.id}
 							toolbarHost={toolbarHost}
-							onEditingChange={setEditingFile}
 							zoomController={zoomController}
 							menuActions={fileMenuActions}
 						/>

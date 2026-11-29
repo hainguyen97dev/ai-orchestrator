@@ -53,7 +53,6 @@ import { MAX_CLOUD_CP_BINARY_BYTES } from "../../../shared/cloud-binary";
 import { CloudAttachmentSourceProvider } from "./CloudMessageAttachments";
 import { cloudAttachmentReference, cloudMessageAttachments, uploadCloudAttachment, type CloudAttachment } from "../../lib/cloud-attachments";
 import type { ApprovalModeLimits } from "./TurnSettingsBar";
-import { SharedComposerNotice } from "./SharedComposerNotice";
 import { Button } from "../ui/button";
 import { artifactAtPath } from "../../../../../packages/shared/artifacts/deliverables";
 
@@ -2571,11 +2570,8 @@ export function CloudSessionChatSurface({
 					message={apiErrorMessage(switchError)}
 					onDismiss={() => setSwitchError(undefined)}
 				/>
-			) : planRefusal?.key === refusalKey || live ? (
-				<>
-					{planRefusal?.key === refusalKey && <PlanLimitNotice code={planRefusal.code} shared={cloud?.shared === true} onDismiss={() => setPlanRefusal(undefined)} />}
-					{live && <SharedComposerNotice live={live} lease={lease} userId={me} />}
-				</>
+			) : planRefusal?.key === refusalKey ? (
+				<PlanLimitNotice code={planRefusal.code} shared={cloud?.shared === true} onDismiss={() => setPlanRefusal(undefined)} />
 			) : undefined}
 			// Only the sharer's organization can restore it, and a message to an archived
 			// session would wait unanswered, so a guest cannot send one whatever their role.

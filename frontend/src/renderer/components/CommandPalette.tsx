@@ -95,7 +95,6 @@ import { useUiStore } from "../stores/ui-store";
 import { useSessionImportStore } from "../stores/session-import-store";
 import { runAppShortcut, useAppShortcut } from "../hooks/useAppShortcut";
 import { CreateProjectFlow } from "./CreateProjectFlow";
-import { requestOpenShareLink } from "./OpenShareLinkDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandEmpty, CommandFooter, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "./ui/command";
@@ -993,10 +992,6 @@ export const CommandPalette = memo(function CommandPalette() {
 						if (!isCurrentRun()) break;
 						closePalette();
 						break;
-					case "open-shared-link":
-						closePalette();
-						requestOpenShareLink();
-						break;
 					case "report-problem": {
 						const failure = await startProblemReport(daemonStatus.state);
 						if (failure) throw new Error(failure);
@@ -1531,7 +1526,6 @@ function opensModal(action: NonNullable<CommandItemModel["action"]>, taskOpensMo
 		case "open-new-project":
 		case "open-session-import":
 		case "open-archive":
-		case "open-shared-link":
 		case "open-settings-section":
 			return true;
 		case "navigate":

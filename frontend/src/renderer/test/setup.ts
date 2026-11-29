@@ -233,27 +233,6 @@ if (typeof window !== "undefined") {
 			fetch: async () => ({ bytes: new Uint8Array(), mimeType: "image/png" }),
 			save: async () => true,
 		},
-		sessionShareUrls: {
-			remember: async () => undefined,
-			recall: async () => ({}),
-			forget: async () => undefined,
-		},
-		cloudShare: {
-			available: async () => true,
-			inspect: async () => ({ name: "", size: 0, unsupported: false, fingerprint: "" }),
-			list: async () => ({ shares: [], limit: 3, used: 0, unlimited: false, privateLinks: false }),
-			hostLinks: async () => [],
-			publish: async () => ({ status: "cancelled" as const }),
-			cancel: async () => undefined,
-			unpublish: async () => undefined,
-			setAccess: async () => {
-				throw new Error("not stubbed");
-			},
-			grants: async () => ({ people: [], teams: [], workspaces: [] }),
-			invite: async () => ({ people: [], teams: [], workspaces: [] }),
-			removeGrant: async () => undefined,
-			onProgress: () => () => undefined,
-		},
 		cloudArtifact: {
 			fetch: async () => new Uint8Array(),
 			openFolder: async () => undefined,
@@ -532,11 +511,6 @@ if (typeof window !== "undefined") {
 				throw new Error("not available in tests");
 			},
 			onSessionChanged: () => () => undefined,
-			onOpenShareLink: () => () => undefined,
-			takePendingShareLink: async () => null,
-			onOpenSharedArtifact: () => () => undefined,
-			takePendingSharedArtifact: async () => null,
-			openSharedArtifactWindow: async () => undefined,
 			pushFolderToRepository: async () => ({ status: "error", code: "invalid_request", message: "not available in tests" }),
 			previewFolderUpload: async () => ({ status: "ok", source: "import", leftOut: [] }),
 			takePendingSignIn: async () => null,

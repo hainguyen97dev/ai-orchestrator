@@ -1,5 +1,3 @@
-import { parseSharedArtifactLink } from "../../packages/shared/artifacts/shared-artifact-link";
-import { openSharedArtifact, SHARED_ARTIFACT_VIEWER_ORIGINS } from "./main/shared-artifact-window";
 import type { SideCloseRequest, SideCloseState } from "./shared/side-close";
 import { SideCloseRecovery, type SideSnapshotCoverage } from "./main/side-close";
 import { SideCloseController } from "./main/side-close-controller";
@@ -27,7 +25,6 @@ import {
 	Notification as ElectronNotification,
 	powerMonitor,
 	protocol,
-	safeStorage,
 	screen,
 	shell,
 	session,
@@ -188,17 +185,12 @@ import {
 	installCloudIPC,
 	registerCloudProtocol,
 	resolveCloudAuthDir,
-	protectedStorageAvailable,
 	isSavedSignInHidden,
 	readAuthStore,
 	recheckSavedSignIn,
 } from "./main/cloud-auth";
 import { createPendingCloudSignIn } from "./main/pending-cloud-sign-in";
 import { installCloudLocalAuthIPC } from "./main/cloud-auth-local";
-import { clearShareSnapshots } from "./main/cloud-share";
-import { registerCloudShareIpc } from "./main/cloud-share-ipc";
-import { ShareLinkRecords } from "./main/cloud-share-links";
-import { registerSessionShareUrlsIpc, SessionShareUrls } from "./main/session-share-urls";
 import { createCloudAgentProxy } from "./main/cloud-agent-proxy";
 import { clearFolderImports, isChosenFolder, registerCloudFolderPushIpc, rememberChosenFolder } from "./main/cloud-folder-push";
 import { createControlPlaneUrlResolver } from "./main/cloud-control-plane-url";
@@ -4001,30 +3993,6 @@ registerCloudArtifactIpc({
 // Copies made for "Show in" pile up under ~/.ao/cloud-artifacts; drop stale ones.
 void pruneCloudArtifactFolders().catch((error) => console.warn("AO: unable to prune old cloud artifact copies", error));
 
-// Share links: publishing reads the file and holds the token here, in the main
-// process; the renderer asks for it when the person presses Publish.
-const shareSnapshotDir = path.join(desktopDataDir, "tmp", "share-uploads");
-void clearShareSnapshots(shareSnapshotDir).catch(() => undefined);
-registerCloudShareIpc({
-	ipcMain,
-	daemonDataDir: resolvedDaemonDataDir,
-	snapshotDir: () => shareSnapshotDir,
-	getToken: () => getCloudAccessToken(cloudDataDir()),
-	fetch: (url, init) => net.fetch(url, init),
-	records: new ShareLinkRecords(path.join(desktopDataDir, "share-links.json")),
-	// A remote host's file is read through its loopback proxy, which adds the
-	// host's credential; Node's fetch sends no Origin, as the proxy requires.
-	hostApiBase: (_hostId) => undefined,
-	fetchHost: (url, init) => fetch(url, init),
-});
-// Session and project share links this device made, so Copy link works again
-// later; only the signed-in account's, which the file names.
-const sessionShareUrls = new SessionShareUrls(path.join(desktopDataDir, "session-share-links.bin"), {
-	available: protectedStorageAvailable,
-	encrypt: (text) => safeStorage.encryptString(text),
-	decrypt: (value) => safeStorage.decryptString(value),
-}, async () => (await readAuthStore(cloudDataDir())).session?.user.id);
-registerSessionShareUrlsIpc(ipcMain, sessionShareUrls);
 registerAgentLoginIpc({
 	ipcMain,
 	daemonPort: () => (daemonStatus.state === "ready" ? daemonStatus.port : undefined),
@@ -4379,9 +4347,6 @@ const pendingCloudSignIn = createPendingCloudSignIn();
 
 ipcMain.handle("cloud:takePendingSignIn", () => pendingCloudSignIn.take());
 
-// The account this run last told the renderer about, to notice another one signing in.
-let notifiedCloudUserId: string | undefined;
-
 // Whether anything has bound the Cloud artifact previews to an account yet this run.
 let artifactSnapshotsBound = false;
 
@@ -4398,14 +4363,6 @@ function notifyRenderersOfCloudSession(
 	signIn?: import("./shared/cloud-account").CloudSignInContext,
 ): void {
 	pendingCloudSignIn.note(account, signIn);
-	// Share URLs belong to the account that made them: they go when it signs
-	// out or someone else signs in. The first notice of a run has no account
-	// to compare with; the store itself never shows another account's (its
-	// file names the owner), so one who signed in since the last run never sees them.
-	if (!account || (notifiedCloudUserId !== undefined && account.user.id !== notifiedCloudUserId)) {
-		void sessionShareUrls.clear().catch(() => undefined);
-	}
-	notifiedCloudUserId = account?.user.id;
 	// The Cloud artifact previews on disk belong to one account: another one signing in, or this one
 	// being lost (a sign-out, or a refresh that failed for good), clears them.
 	bindArtifactSnapshotsToCloudAccount(account?.user.id ?? null);
@@ -4467,79 +4424,7 @@ function focusCloudWindow(): void {
 	window.focus();
 }
 
-// A shared session's link (ao-app://share/<code>, or ao-app://share/<orgId>/<token>
-// from before codes) the renderer has not taken yet: one that arrived before
-// the window was ready waits here. The renderer parses and checks it.
-let pendingShareLink: string | undefined;
-
-ipcMain.handle("cloud:takePendingShareLink", () => {
-	const link = pendingShareLink;
-	pendingShareLink = undefined;
-	return link ?? null;
-});
-
-// Published artifacts' viewer URLs from ao-app://shared-artifact, already
-// checked by parseSharedArtifactLink, kept in arrival order until the renderer
-// takes them one by one. Bounded, so a flood of links cannot grow it forever.
-const MAX_PENDING_SHARED_ARTIFACTS = 20;
-const pendingSharedArtifacts: string[] = [];
-
-ipcMain.handle("cloud:takePendingSharedArtifact", () => pendingSharedArtifacts.shift() ?? null);
-
-// The renderer's fallback: openSharedArtifact accepts only a published
-// artifact's page on a known viewer origin, and its window has no preload or
-// credentials.
-ipcMain.handle("cloud:openSharedArtifactWindow", (_event, viewerUrl: unknown) => {
-	if (typeof viewerUrl === "string") openSharedArtifact(viewerUrl);
-});
-
-function isShareDeepLink(raw: string): boolean {
-	try {
-		const url = new URL(raw);
-		return url.protocol === "ao-app:" && url.hostname === "share";
-	} catch {
-		return false;
-	}
-}
-
 async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
-	// A published artifact's "Open on orchestrator": the Artifacts page opens it,
-	// or hands it back to openSharedArtifact's isolated window when it cannot.
-	// Only a page on a known viewer: any other site is not an Orchestrator artifact.
-	const artifact = parseSharedArtifactLink(url, SHARED_ARTIFACT_VIEWER_ORIGINS);
-	if (artifact) {
-		await app.whenReady();
-		if (getShellWebContents()) {
-			// Focused by name: a shared-artifact window left open would otherwise
-			// be the first window and take focus. A shell still loading shows
-			// itself once ready, so it is left hidden until then.
-			if (!mainWindow || !windowsAwaitingFirstShow.has(mainWindow)) focusMainWindow();
-		} else {
-			// A replacement shell shows itself, and so takes focus, once its
-			// renderer has loaded (showWhenRendererLoaded).
-			try {
-				await createWindow();
-			} catch (error) {
-				// With no shell to take it, the link opens in its own window.
-				console.error("AO: could not reopen the window for a shared artifact", error);
-				openSharedArtifact(artifact);
-				return;
-			}
-		}
-		// Held until the renderer takes it: a page that has loaded may not have
-		// subscribed yet, so the send only tells a listening host to take it now.
-		if (!pendingSharedArtifacts.includes(artifact)) {
-			// Past the bound, a new link opens in its own window rather than being lost.
-			if (pendingSharedArtifacts.length >= MAX_PENDING_SHARED_ARTIFACTS) {
-				openSharedArtifact(artifact);
-				return;
-			}
-			pendingSharedArtifacts.push(artifact);
-		}
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) contents.send("cloud:openSharedArtifact", artifact);
-		return;
-	}
 	// macOS keeps the app (and tray) alive after the close button —
 	// window-all-closed does not quit — and a link clicked then fires open-url
 	// without activate, so nothing else recreates the shell. Hidden utility
@@ -4549,13 +4434,6 @@ async function handleCloudDeepLinkAndFocus(url: string): Promise<void> {
 	// this never fires there.
 	if (!getShellWebContents()) void createWindow();
 	focusCloudWindow();
-	// A shared cloud session: the renderer redeems it and opens the session.
-	if (isShareDeepLink(url)) {
-		const contents = getShellWebContents();
-		if (contents && !contents.isDestroyed() && !contents.isLoading()) contents.send("cloud:openShareLink", url);
-		else pendingShareLink = url;
-		return;
-	}
 	// Stripe Checkout and the Customer Portal return here (via the control
 	// plane's /billing/return page): open Settings on Billing, which re-reads
 	// the plan when it mounts. Queue while the shell is missing or still

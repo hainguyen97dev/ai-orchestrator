@@ -114,16 +114,14 @@ import { useSessionInterfaceTransitionStatus } from "../hooks/useSessionInterfac
 import { conversationQueryKey, conversationSettled } from "../hooks/useConversation";
 import { discardCapturedPendingFileAttachments } from "../hooks/useFileAttachments";
 import { useCloudCp } from "../hooks/useCloudCp";
-import { useCloudOffering } from "../hooks/useCloudOffering";
 import { CloudCpError, type CloudCpAOReviewRun, type CloudCpClientEvent, type CloudCpSessionReviewState } from "../lib/cloud-cp";
 import { useCloudOrg } from "../hooks/useCloudOrg";
-import { sessionWasSharedWithYou } from "../lib/shared-session-memory";
 import { refetchCloudProjectsForUnknownSessions, refreshCloudSessionLifecycle, toCloudWorkspaceSession, useCloudSessionQuery, useWorkspaceQuery, useWorkspaceSession, workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { withOptimisticSessionTitle } from "../hooks/optimistic-session-titles";
 import { subscribeChatReveal } from "../lib/chat-context-bus";
 import { cloudChatStartingInPlace, cloudLifecycleStage, cloudStartupProblem, isCloudPausedStage, isWorkspaceStartupError, requestCloudWorkspaceCheckout, resumeCloudSession } from "../lib/cloud-lifecycle";
 import { cloudWorkerStartingWait, recordCloudWorkspaceStartupEvent } from "../lib/cloud-worker-starting";
-import { FREESTYLE_PROVIDER, SHARE_FEATURE } from "../lib/cloud-offering";
+import { FREESTYLE_PROVIDER } from "../lib/cloud-offering";
 import { useCloudSessionEventStream } from "../hooks/useCloudSessionEvents";
 import { latestScriptRun } from "../lib/cloud-script-runs";
 import { cloudChatEventsQueryKey, recordCloudScriptStepEvents, useCachedQueryData, useCloudScriptRuns } from "../hooks/useCloudScriptRuns";
@@ -155,9 +153,6 @@ import { usesPreviewWorkspaceData } from "../lib/preview-mode";
 import { canArchiveWorkerSession, isOrchestratorSession, sessionAgentExited, sessionIsActive, type SessionArtifact, type WorkspaceSummary } from "../types/workspace";
 import { terminalTargetBelongsToSession, type TerminalTarget } from "../types/terminal";
 import { useCloudSessionPresence } from "../hooks/useCloudSessionPresence";
-import { SessionPeopleControl } from "./SessionPeople";
-import { SessionAccessTag } from "./teams/SessionAccessTag";
-import { SharedProjectPanel } from "./SharedProjectPanel";
 import { useSessionMenuAvailable } from "../hooks/useAppMenuCommand";
 import { focusAfterPaint, useSessionShortcut } from "../hooks/useAppShortcut";
 import { queryShown } from "../lib/dom-selectors";
@@ -583,9 +578,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId }: SessionViewPro
 		() => () => aoBridge.app.setChatDraftRisk?.([]),
 		[sessionId],
 	);
-	const { client: cloudCpClient, ready: cloudCpReady, baseUrl: cloudCpBaseUrl, userId: cloudCpUserId } = useCloudCp();
-	// The session's own organization decides whether it can be shared (feature=share).
-	const sessionOffering = useCloudOffering(Boolean(session?.cloud), session?.cloud?.orgId);
+	const { client: cloudCpClient, ready: cloudCpReady, baseUrl: cloudCpBaseUrl } = useCloudCp();
 	const theme = useResolvedTheme();
 	const browserOnly = Boolean(session && isOrchestratorSession(session));
 	const isInspectorOpen = useUiStore((state) => inspectorIsOpen(state.inspectorSessions, uiSessionId));
@@ -2360,28 +2353,6 @@ export function SessionView({ sessionId, cloudOrgId, projectId }: SessionViewPro
 			className="session-topbar-session-chrome workspace-topbar-actions flex shrink-0 items-center"
 			data-compact-session-chrome="false"
 		>
-			{/* On a session shared with this person: what they can do in it, and through which team. */}
-			{session ? <SessionAccessTag session={session} /> : null}
-			{/* A shared project's pull requests and merge requests, on its orchestrator. */}
-			{isOrchestrator && session?.cloud && routedWorkspace ? (
-				<SharedProjectPanel orchestrator={session} sessions={routedWorkspace.sessions} />
-			) : null}
-			{/* Who else is here, or Share; only the session's own organization can share it, and only once WorkOS enables sharing for it. */}
-			{session?.cloud && session.isTerminated !== true ? (
-				<SessionPeopleControl
-					orgId={session.cloud.orgId}
-					projectId={session.workspaceId}
-					sessionId={session.id}
-					// A standalone agent shared with this person is its owner's to share.
-					canShare={session.cloud.orgId === cloudOrgId && sessionOffering.features.includes(SHARE_FEATURE) &&
-						!(sessionWorkspace?.standaloneAgent && sessionWorkspace.shared)}
-					sessionName={session.title}
-					projectName={sessionWorkspace?.name}
-					standaloneAgent={sessionWorkspace?.standaloneAgent}
-					// The orchestrator is the project's: sharing it shares the whole project.
-					shareProject={isOrchestrator && !sessionWorkspace?.standaloneAgent}
-				/>
-			) : null}
 			<SessionTopbarActions route={sessionTopbarRoute} />
 		</div>
 	);
@@ -2849,16 +2820,10 @@ export function SessionView({ sessionId, cloudOrgId, projectId }: SessionViewPro
 	// both sources have settled.
 	if (!session && (!workspaceQuery.isLoading && !workspaceSessionQuery.isLoading && !cloudSessionResolving)) {
 		const remoteError = undefined;
-		// A shared session's route names no organization, and once its sharing
-		// ends it is gone from the shared list too: it reads as shared because
-		// the list showed it earlier in this run.
 		const routeError = cloudRouteSession.error;
-		const noLongerShared = (
-			sessionWasSharedWithYou(cloudCpBaseUrl, cloudCpUserId, sessionId) ||
-			(Boolean(routeCloudOrgId) && (
-				(ownCloudOrg !== undefined && routeCloudOrgId !== ownCloudOrg.id) ||
-				(routeError instanceof CloudCpError && routeError.status === 403)
-			))
+		const noLongerShared = Boolean(routeCloudOrgId) && (
+			(ownCloudOrg !== undefined && routeCloudOrgId !== ownCloudOrg.id) ||
+			(routeError instanceof CloudCpError && routeError.status === 403)
 		);
 		return (
 			<div className="flex h-full min-h-0 flex-col bg-background" data-testid="session-missing">

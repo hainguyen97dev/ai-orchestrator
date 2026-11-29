@@ -17,7 +17,6 @@ import { settingsQueryKey, type Settings } from "./useSettings";
 import type { CloudCpSession } from "../lib/cloud-cp";
 import { LOCAL_HOST, refKey, sessionUiKey } from "../lib/session-keys";
 import { recordDirectWorkerInteraction } from "../lib/session-management-telemetry";
-import { prepareUnpublish, sessionDeleteTargets, warnLinksStillLive } from "../lib/unpublish-artifacts";
 import { useUiStore } from "../stores/ui-store";
 
 type TerminateSessionOptions = {
@@ -39,22 +38,11 @@ export type TerminateSessionRequest = WorkspaceSession & { deleteArtifacts?: boo
 type TerminateResult = {
 	/** Whether the daemon or control plane confirmed it deleted the artifacts. */
 	artifactsDeleted: boolean;
-	/** How many of the deleted artifacts' public links could not be unpublished. */
-	linksLive: number;
 };
 
-/**
- * Archives the session. With deleteArtifacts, its published links are looked
- * up first and unpublished once the files are confirmed deleted: an archive
- * that keeps the files keeps their links too.
- */
+/** Archives the session. With deleteArtifacts, its artifact files are deleted too. */
 async function terminateSession(queryClient: QueryClient, session: TerminateSessionRequest): Promise<TerminateResult> {
-	const baseUrl = session.deleteArtifacts ? queryClient.getQueryData<Settings>(settingsQueryKey)?.cloudControlPlaneUrl ?? "" : "";
-	const links = session.deleteArtifacts
-		? await prepareUnpublish(baseUrl, await sessionDeleteTargets(baseUrl, session), { deleting: [{ sessionId: session.id }] })
-		: undefined;
-	const artifactsDeleted = await archiveSession(queryClient, session);
-	return { artifactsDeleted, linksLive: artifactsDeleted && links ? await links.unpublish() : 0 };
+	return { artifactsDeleted: await archiveSession(queryClient, session) };
 }
 
 /** Resolves to whether the daemon or control plane confirmed it deleted the artifacts. */
@@ -185,14 +173,13 @@ export function useTerminateSession(options: TerminateSessionOptions = {}) {
 			}
 			return { workspace, cloud };
 		},
-		onSuccess: async ({ artifactsDeleted, linksLive }, session) => {
+		onSuccess: async ({ artifactsDeleted }, session) => {
 			useUiStore.getState().resetFilesSelection(sessionUiKey(session.id));
 			void captureRendererEvent("ao.sessions.killed", { project_id: session.workspaceId });
 			// The archive stands either way. A failed delete leaves the files on disk, so say so.
 			if (session.deleteArtifacts && !artifactsDeleted) {
 				useUiStore.getState().showGlobalToast(t("archive.artifactsNotDeleted"), t("archive.artifactsNotDeletedBody"), "error");
 			}
-			warnLinksStillLive(t, linksLive);
 			// Reinforce before refresh; keep the optimistic id until this refetch finishes.
 			const queryKey = workspaceQueryKey;
 			queryClient.setQueryData<WorkspaceSummary[]>(queryKey, (workspaces) =>

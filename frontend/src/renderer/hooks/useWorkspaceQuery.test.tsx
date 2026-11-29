@@ -52,7 +52,6 @@ vi.mock("./useCloudOrg", () => ({
 
 import { CloudCpError } from "../lib/cloud-cp";
 import { SHARED_ARTIFACT_RETRY_MS, UNKNOWN_CLOUD_PROJECT_REFETCH_DEBOUNCE_MS, cloudProjectsQueryKey, cloudSessionsQueryKey, refetchCloudProjectsForUnknownSessions, refreshCloudSessionLifecycle, toCloudWorkspace, sharedCloudWorkspacesQueryKey, useCloudSessionQuery, useSharedCloudWorkspacesQuery, useWorkspacePolling, useWorkspaceQuery, useWorkspaceScope, useWorkspaceSession, useWorkspaceTraySessions, workspaceQueryKey } from "./useWorkspaceQuery";
-import { forgetSharedSessions, sessionWasSharedWithYou } from "../lib/shared-session-memory";
 
 function wrapper({ children }: { children: ReactNode }) {
 	// The hook pins its own retry policy; retryDelay 0 keeps the error tests fast.
@@ -119,17 +118,6 @@ describe("cloud sessions shared with this person", () => {
 		expect(listSessionArtifactsMock).toHaveBeenCalledWith("org-owner", "with-files", expect.anything());
 	});
 
-	it("remembers each session it listed as shared, for this account only", async () => {
-		forgetSharedSessions();
-		listSharedProjectSessionsMock.mockResolvedValue({ sessions: [sharedSession("listed")] });
-
-		const { result } = renderHook(() => useSharedCloudWorkspacesQuery(), { wrapper });
-
-		await waitFor(() => expect(result.current.data).toBeDefined());
-		expect(sessionWasSharedWithYou("https://cp.example.com", "guest-user", "listed")).toBe(true);
-		expect(sessionWasSharedWithYou("https://cp.example.com", "someone-else", "listed")).toBe(false);
-		expect(sessionWasSharedWithYou("https://cp.example.com", "guest-user", "never-listed")).toBe(false);
-	});
 
 	it("reads a session's failing files again a minute later, not on every refresh", async () => {
 		listSharedProjectSessionsMock.mockResolvedValue({ sessions: [sharedSession("with-files", 1)] });
