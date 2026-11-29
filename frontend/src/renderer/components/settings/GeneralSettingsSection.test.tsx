@@ -50,8 +50,6 @@ function settings(overrides: Partial<Settings>): Settings {
 		chatHarnesses: [],
 		client: "",
 		localEnabled: true,
-		cloudEnabled: false,
-		cloudControlPlaneUrl: "",
 		trackerIntakeEnabled: false,
 		...overrides,
 	};

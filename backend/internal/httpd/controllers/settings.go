@@ -220,9 +220,7 @@ func (c *SettingsController) response(snapshot settingssvc.Snapshot) SettingsRes
 		ComputerUse:            snapshot.ComputerUse,
 		CommitAttribution:      snapshot.CommitAttribution,
 		SessionRetentionDays:   snapshot.SessionRetentionDays,
-		CloudEnabled:           offering.CloudEnabled(),
 		AccountHandoff:         snapshot.AccountHandoff,
-		CloudControlPlaneURL:   offering.CloudControlPlaneURL,
 		TrackerIntakeEnabled:   offering.TrackerIntakeEnabled,
 	}
 }

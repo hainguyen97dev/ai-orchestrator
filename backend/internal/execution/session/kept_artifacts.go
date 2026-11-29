@@ -166,7 +166,6 @@ func (s *Service) keptFiles(ctx context.Context, keeper keptArtifactStore, id do
 		return nil, err
 	}
 	files := observation.Apply(rows)
-	s.shareLinks.Apply(id, files)
 	return files, nil
 }
 
