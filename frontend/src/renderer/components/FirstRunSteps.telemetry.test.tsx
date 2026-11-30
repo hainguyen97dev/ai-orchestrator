@@ -4,13 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const capture = vi.hoisted(() => vi.fn(async (_event: string, _props?: unknown) => true));
 const auth = vi.hoisted(() => ({ current: { isSuccess: true, isError: false, data: { satisfied: false } as { satisfied: boolean } | undefined, refetch: vi.fn() } }));
 const login = vi.hoisted(() => ({ isError: false }));
-const sentryFailure = vi.hoisted(() => vi.fn());
 
 vi.mock("../lib/telemetry", () => ({ captureRendererEvent: capture, captureRendererEventOnUnload: vi.fn() }));
-vi.mock("../lib/sentry", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../lib/sentry")>()),
-	captureOnboardingFailureToSentry: sentryFailure,
-}));
 vi.mock("../hooks/useSystemRequirementsGate", () => ({
 	useSystemRequirementsGate: () => ({ query: { refetch: vi.fn(), isSuccess: true, isError: false }, requirements: [{ id: "gh", satisfied: true }] }),
 	useGitHubAuthRequirement: () => auth.current,
@@ -31,7 +26,6 @@ import { GitHubSetupPanel } from "./FirstRunSteps";
 describe("GitHub onboarding step telemetry", () => {
 	beforeEach(() => {
 		capture.mockClear();
-		sentryFailure.mockClear();
 		login.isError = false;
 		window.localStorage.clear();
 		resetOnboardingTelemetryForTests();
@@ -86,7 +80,6 @@ describe("GitHub onboarding step telemetry", () => {
 		fireEvent.click(screen.getByRole("button"));
 		login.isError = true;
 		rerender(<GitHubSetupPanel onReady={vi.fn()} />);
-		expect(sentryFailure).not.toHaveBeenCalled();
 		expect(onboardingActionWatched("gh_sign_in", "gh")).toBe(true);
 		expect(capture.mock.calls.map((call) => call[0])).not.toContain("ao.onboarding.action_finished");
 	});
@@ -98,7 +91,6 @@ describe("GitHub onboarding step telemetry", () => {
 		fireEvent.click(screen.getByRole("button"));
 		login.isError = true;
 		rerender(<GitHubSetupPanel onReady={vi.fn()} />);
-		expect(sentryFailure.mock.calls).toEqual([["gh_sign_in", "start_failed", "gh"]]);
 		expect(capture).toHaveBeenLastCalledWith("ao.onboarding.action_finished", expect.objectContaining({ action: "gh_sign_in", outcome: "failed", reason: "start_failed" }));
 	});
 

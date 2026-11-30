@@ -1,27 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
-import { PostHog } from "posthog-js/dist/module.full.no-external";
+import { describe, expect, it } from "vitest";
 import {
 	automationPromptLengthBucket,
-	buildPostHogConfig,
-	resumePostHogAfterOptIn,
-	stopPostHogForOptOut,
 	buildTelemetryContext,
+	captureRendererEvent,
+	captureRendererException,
 	clearCheckUpdateFailures,
 	clearUpdateFailures,
-	isDeniedEvent,
-	postHogEventName,
 	reserveCapture,
 	reserveDailyActiveCapture,
 	claimUpdateFailure,
 	reserveRouteViewCapture,
 	routeSurface,
-	sanitizePostHogEvent,
 	sanitizeReplayRequestName,
 	sanitizeRendererExceptionProperties,
 	sanitizeRendererProperties,
 
 	startDailyActiveHeartbeat,
-	withTelemetryContext,
 	releaseChannelFrom,
 	versionChannelFrom,
 } from "./telemetry";
@@ -43,11 +37,6 @@ describe("telemetry sanitizers", () => {
 		expect(await sanitizeRendererProperties("ao.onboarding.first_run_experiment_exposed", { variant: "prompt", path: "/private/repo" })).toEqual({});
 		expect(await sanitizeRendererProperties("ao.onboarding.first_run_prompt_action", { action: "clone", url: "https://private/repo" })).toEqual({});
 	});
-	it("keeps the v2 aliases for api errors and the session summary", () => {
-		expect(postHogEventName("ao.requests.failed")).toBe("ao.requests.failed");
-		expect(postHogEventName("ao.renderer.session_management_summary")).toBe("ao.v2.renderer.session_management_summary");
-	});
-
 	it("keeps one updater streak until download and reports the previous UTC day once", () => {
 		const storage = memoryStorage();
 		const failure = { phase: "download", error_category: "network", to_version: "2.0.0" };
@@ -122,45 +111,6 @@ describe("telemetry sanitizers", () => {
 			});
 			expect(await sanitizeRendererProperties(event, { step: "/Users/x/secret" })).toEqual({});
 		}
-	});
-
-	it("exports the session management summary under the v2 name", () => {
-		expect(postHogEventName("ao.renderer.session_management_summary")).toBe(
-			"ao.v2.renderer.session_management_summary",
-		);
-	});
-
-	it("isolates anonymous AO installation identity from persisted PostHog person state", () => {
-		const config = buildPostHogConfig("ins_stable-install-id");
-
-		expect(config.persistence).toBe("memory");
-		expect(config.person_profiles).toBe("identified_only");
-		expect(config.autocapture).toBe(false);
-		expect(config.capture_performance).toBe(false);
-		expect(config.disable_session_recording).toBe(true);
-		expect(config.bootstrap).toEqual({
-			distinctID: "ins_stable-install-id",
-			isIdentifiedID: false,
-		});
-	});
-
-	// The daemon enforces the same list on its own sink, but renderer events go
-	// straight to PostHog, so the policy has to be honoured here too or the kill
-	// switch only covers half the producers.
-	it("honours the supervisor deny list, by either internal or exported name", () => {
-		expect(isDeniedEvent("ao.app.active", ["ao.app.active"])).toBe(true);
-		expect(isDeniedEvent("ao.app.active", ["ao.app.active"])).toBe(true);
-		expect(isDeniedEvent("ao.app.active", ["  AO.V2.APP.ACTIVE  "])).toBe(true);
-		expect(isDeniedEvent("ao.routes.viewed", ["ao.renderer.*"])).toBe(true);
-		expect(isDeniedEvent("ao.requests.failed", ["ao.v2.renderer.api_error"])).toBe(true);
-		expect(isDeniedEvent("ao.updates.failed", ["ao.renderer.update_failed"])).toBe(true);
-		expect(isDeniedEvent("ao.updates.failed", ["ao.requests.failed"])).toBe(false);
-		expect(isDeniedEvent("$exception", ["$exception"])).toBe(true);
-
-		expect(isDeniedEvent("ao.session.spawned", ["ao.renderer.*"])).toBe(false);
-		expect(isDeniedEvent("ao.app.active", [])).toBe(false);
-		// A bare "*" must not silence everything by accident.
-		expect(isDeniedEvent("ao.app.active", ["", "  ", "*"])).toBe(false);
 	});
 
 	it("keeps setup signals and bounded inventory details", async () => {
@@ -310,88 +260,7 @@ describe("telemetry sanitizers", () => {
 		expect(safe).toEqual({ enabled: false });
 	});
 
-	it("disables every billable PostHog product AO does not consume", () => {
-		const config = buildPostHogConfig("ins_stable-install-id");
-
-		// Replay is billed per recording, so it escapes the per-name rate limits
-		// in this module entirely. Disabling it client-side means the project-side
-		// toggle cannot switch it back on for shipped builds.
-		expect(config.disable_session_recording).toBe(true);
-		// Feature flags load (experiments); AO ships no surveys.
-		// Left out so an in-session opt-out can turn flags off through set_config.
-		expect(config).not.toHaveProperty("advanced_disable_flags");
-		expect(config.disable_surveys).toBe(true);
-		// Already-disabled capture paths that would otherwise autocapture volume.
-		expect(config.autocapture).toBe(false);
-		expect(config.capture_pageview).toBe(false);
-		expect(config.capture_exceptions).toBe(false);
-		expect(config.capture_performance).toBe(false);
-		// No window-wide scroll listener measuring scroll depth for pageviews AO never sends.
-		expect(config.disable_scroll_properties).toBe(true);
-	});
-
-	it("emits the stable AO installation id without creating a person profile", () => {
-		const client = new PostHog();
-		client.init("phc_test", {
-			...buildPostHogConfig("ins_stable-install-id"),
-			advanced_disable_decide: true,
-			advanced_disable_flags: true,
-			disable_session_recording: true,
-			disable_surveys: true,
-		});
-		try {
-			const captured = client.capture("ao.app.active", withTelemetryContext({ channel: "renderer" }));
-
-			expect(captured?.properties).toMatchObject({
-				distinct_id: "ins_stable-install-id",
-				$device_id: "ins_stable-install-id",
-				$is_identified: false,
-				$process_person_profile: false,
-			});
-		} finally {
-			const queue = client._requestQueue as unknown as
-				{ _queue: unknown[]; _clearFlushTimeout: () => void } | undefined;
-			if (queue) {
-				queue._queue.length = 0;
-				queue._clearFlushTimeout();
-			}
-		}
-	});
-
-	it("identify aliases the install id into the WorkOS user and sets email once as a person property", () => {
-		const events: { event: string; properties: Record<string, unknown>; $set?: Record<string, unknown> }[] = [];
-		const client = new PostHog();
-		client.init("phc_test", {
-			...buildPostHogConfig("ins_stable-install-id"),
-			advanced_disable_flags: true,
-			disable_session_recording: true,
-			disable_surveys: true,
-			// Observe what would be sent; nothing leaves the test.
-			before_send: (event) => {
-				if (event) events.push(event as never);
-				return null;
-			},
-		});
-		client.identify("user_01H", { email: "dev@example.com", ao_cloud_user_id: "user_01H", github_login: "octocat" });
-		expect(client.get_distinct_id()).toBe("user_01H");
-		const identify = events.find((e) => e.event === "$identify");
-		expect(identify).toBeTruthy();
-		expect(identify!.properties.$anon_distinct_id).toBe("ins_stable-install-id");
-		expect(identify!.properties.distinct_id ?? client.get_distinct_id()).toBe("user_01H");
-		expect(identify!.$set ?? identify!.properties.$set).toEqual({
-			email: "dev@example.com",
-			ao_cloud_user_id: "user_01H",
-			github_login: "octocat",
-		});
-
-		// After identify, ordinary events carry the user and never the email.
-		client.capture("ao.support.opened", withTelemetryContext({}));
-		const after = events.find((e) => e.event === "ao.support.opened");
-		expect(after?.properties).toMatchObject({ distinct_id: "user_01H", $is_identified: true });
-		expect(JSON.stringify(after)).not.toContain("dev@example.com");
-	});
-
-	it("builds stable AO version context for PostHog events", () => {
+	it("builds stable AO renderer telemetry context", () => {
 		expect(buildTelemetryContext(" 1.2.3-nightly.20260707 ", "linux")).toMatchObject({
 			app_version: "1.2.3-nightly.20260707",
 			ao_version: "1.2.3-nightly.20260707",
@@ -438,19 +307,6 @@ describe("telemetry sanitizers", () => {
 		expect(buildTelemetryContext("1.2.3", "darwin", "stable", undefined, 0)).toMatchObject({ experiment_cohort: 0 });
 		expect(buildTelemetryContext("1.2.3", "darwin", "stable", undefined, 57)).toMatchObject({ experiment_cohort: 57 });
 		expect(buildTelemetryContext("1.2.3", "darwin")).not.toHaveProperty("experiment_cohort");
-	});
-
-	it("uses v2 PostHog event names for streams that have noisy legacy producers", () => {
-		expect(postHogEventName("ao.app.active")).toBe("ao.app.active");
-		expect(postHogEventName("ao.routes.viewed")).toBe("ao.routes.viewed");
-		expect(postHogEventName("ao.requests.failed")).toBe("ao.requests.failed");
-		expect(postHogEventName("ao.session.spawned")).toBe("ao.session.spawned");
-	});
-
-	it("forces renderer events to stay anonymous until an AO Cloud sign-in", () => {
-		expect(withTelemetryContext({ $process_person_profile: true })).toMatchObject({
-			$process_person_profile: false,
-		});
 	});
 
 	it("categorizes routes without exporting raw paths", () => {
@@ -571,47 +427,6 @@ describe("telemetry sanitizers", () => {
 		expect(props).toHaveProperty("project_id_hash");
 	});
 
-	it("redacts local urls and filesystem paths from outgoing PostHog payloads", () => {
-		const event = sanitizePostHogEvent({
-			event: "$exception",
-			properties: {
-				$current_url: "app://renderer/index.html?token=secret",
-				$initial_current_url: "file:///Users/alice/private/index.html",
-				$referrer: "https://app.localhost:5173/private?token=secret",
-				message:
-					"failed to fetch http://localhost:3037/api/v1/projects?token=secret from app://renderer/index.html?token=secret and open /Users/alice/reverb/file.txt",
-				$exception_list: [
-					{
-						type: "TypeError",
-						value:
-							"failed to load /home/alice/.config/reverb/settings.json via http://127.0.0.1:3037/api/v1/projects?token=secret",
-						stacktrace: {
-							frames: [
-								{ filename: "file:///Users/alice/reverb/dist/main.js" },
-								{ filename: "http://[::1]:3037/api/v1/projects?token=secret" },
-							],
-						},
-					},
-				],
-			},
-		});
-		const props = event.properties as Record<string, unknown>;
-		expect(props.$current_url).toBe("[redacted-local-url]");
-		expect(props.$initial_current_url).toBe("[redacted-local-url]");
-		expect(props.$referrer).toBe("[redacted-local-url]");
-		expect(props.message).toBe(
-			"failed to fetch [redacted-local-url] from [redacted-local-url] and open [redacted-local-path]",
-		);
-		const exceptionList = props.$exception_list as Array<Record<string, unknown>>;
-		expect(exceptionList[0].value).toBe("failed to load [redacted-local-path] via [redacted-local-url]");
-		expect((exceptionList[0].stacktrace as { frames: Array<{ filename: string }> }).frames[0].filename).toBe(
-			"[redacted-local-url]",
-		);
-		expect((exceptionList[0].stacktrace as { frames: Array<{ filename: string }> }).frames[1].filename).toBe(
-			"[redacted-local-url]",
-		);
-	});
-
 	it("redacts replay request names before they leave the renderer", () => {
 		expect(sanitizeReplayRequestName("file:///Users/alice/private/index.html?token=secret")).toBe(
 			"[redacted-local-url]",
@@ -687,12 +502,6 @@ describe("telemetry sanitizers", () => {
 		expect(await sanitizeRendererProperties("ao.artifacts.link_copied", { surface: "email" })).toEqual({});
 		expect(await sanitizeRendererProperties("ao.artifacts.published", { reason: "refused", scope: "project" })).toEqual({});
 		expect(await sanitizeRendererProperties("ao.artifacts.unpublished", { is_republish: true, surface: "panel" })).toEqual({});
-	});
-
-	it("silences the renamed artifact session events by their old names", () => {
-		expect(isDeniedEvent("ao.artifacts.session_started", ["ao.renderer.artifact_create_succeeded"])).toBe(true);
-		expect(isDeniedEvent("ao.artifacts.session_start_failed", ["ao.renderer.artifact_create_*"])).toBe(true);
-		expect(isDeniedEvent("ao.artifacts.published", ["ao.renderer.artifact_create_*"])).toBe(false);
 	});
 
 	it("keeps bounded spawn source and typed failure fields", async () => {
@@ -1024,7 +833,7 @@ describe("daily active heartbeat", () => {
 		}
 	});
 
-	it("retries the same UTC day when PostHog rejects the first capture", async () => {
+	it("retains the daily reservation after a heartbeat capture attempt", async () => {
 		const storage = memoryStorage();
 		let attempts = 0;
 		const dayTime = new Date("2026-07-23T08:00:00.000Z");
@@ -1062,58 +871,10 @@ describe("route view reservation", () => {
 	});
 });
 
-// Uses the real SDK: reset() reloads feature flags, and opt_out_capturing does
-// not stop /flags, so an opt-out has to disable flags through configuration.
-describe("feature flags across an in-session analytics opt-out", () => {
-	it("sends no /flags request after opting out and loads flags again on opt-in", async () => {
-		vi.useFakeTimers();
-		const client = new PostHog();
-		const urls: string[] = [];
-		try {
-			client.init("phc_test", buildPostHogConfig("ins_flags-test"));
-			(client as unknown as { _send_request: (options: { url: string }) => void })._send_request = (options) => {
-				urls.push(options.url);
-			};
-			await vi.advanceTimersByTimeAsync(2_000);
-			urls.length = 0;
 
-			stopPostHogForOptOut(client);
-			await vi.advanceTimersByTimeAsync(2_000);
-			expect(urls.filter((url) => url.includes("/flags"))).toEqual([]);
-
-			resumePostHogAfterOptIn(client);
-			await vi.advanceTimersByTimeAsync(2_000);
-			expect(urls.some((url) => url.includes("/flags"))).toBe(true);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-});
-
-// /flags requests bypass before_send, so nothing the SDK stores from the page
-// may ride along: the raw route names projects and sessions.
-describe("feature flag requests carry no page route", () => {
-	it("sends no initial URL or referrer in /flags after a capture and identify", async () => {
-		vi.useFakeTimers();
-		const original = window.location.href;
-		window.history.replaceState(null, "", "/#/projects/private-project/sessions/secret-session?ref=private");
-		const client = new PostHog();
-		const bodies: string[] = [];
-		try {
-			client.init("phc_test", buildPostHogConfig("ins_route-test"));
-			(client as unknown as { _send_request: (options: { url: string; data?: unknown }) => void })._send_request = (options) => {
-				if (options.url.includes("/flags")) bodies.push(JSON.stringify(options.data ?? {}));
-			};
-			client.capture("ao.app.loaded", withTelemetryContext({}));
-			client.identify("user_A", { ao_cloud_user_id: "user_A" });
-			await vi.advanceTimersByTimeAsync(2_000);
-			expect(bodies.length).toBeGreaterThan(0);
-			for (const body of bodies) {
-				expect(body).not.toMatch(/private-project|secret-session|\$initial_current_url|\$initial_referrer/);
-			}
-		} finally {
-			window.history.replaceState(null, "", original);
-			vi.useRealTimers();
-		}
+describe("renderer telemetry transport", () => {
+	it("does not send events or exceptions", async () => {
+		await expect(captureRendererEvent("x")).resolves.toBe(false);
+		await expect(captureRendererException(new Error("x"))).resolves.toBeUndefined();
 	});
 });

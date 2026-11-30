@@ -52,10 +52,7 @@ import {
 	type UpdateCheckOptions,
 } from "./main/auto-updater";
 import { listFeatureBuilds, getActiveFeatureBuild } from "./main/feature-builds";
-import { clearMainSentryCache, initMainSentry, sanitizeRendererCapture } from "./main/sentry-main";
-import { TelemetryPolicyAuthority, resolveDesktopDataDir } from "./main/telemetry-policy-file";
-import { DesktopTelemetryController } from "./main/desktop-telemetry-controller";
-import { TelemetryIdentityController } from "./main/telemetry-identity";
+import { resolveDesktopDataDir } from "./main/telemetry-policy-file";
 import { readUpdateSettings, type UpdateSettings, type UpdateStatus } from "./main/update-settings";
 import { readKeybindingOverrides, writeKeybindingOverrides } from "./main/keybinding-settings";
 import { readEditorSettings, writeEditorPreference } from "./main/editor-settings";
@@ -68,8 +65,6 @@ import { cliShadowEnabled } from "./shared/cli-shadow";
 import { registerDictationIpc } from "./main/dictation";
 import { launchCommand } from "./main/launch-command";
 import { createLaunchTiming } from "./main/launch-timing";
-import { createResourceSampler } from "./main/resource-sampler";
-import type { LaunchSteps, LaunchTimingStart, ResourceSummary } from "./shared/performance-telemetry";
 import { readNativeAppIcon } from "./main/native-app-icon";
 import { blocksRenderFrameNavigation } from "./main/render-frame-guard";
 import { agentPageRequestAllowed } from "./main/render-frame-network";
@@ -179,18 +174,8 @@ import {
 import { DEFAULT_TERMINAL_SHELL, type TerminalShellPreference } from "./shared/ui-locale";
 import { bundledTmuxBinaryPath, stableBundledTmuxBinaryPath } from "./shared/bundled-tmux";
 import { registerAppProtocol } from "./main/app-protocol";
-import { DEFAULT_POSTHOG_HOST, DEFAULT_POSTHOG_PROJECT_KEY } from "./shared/posthog-config";
-import { daemonSentryDsn } from "./shared/sentry-config";
-import { buildTelemetryBootstrap, claimFirstOpen, loadOrAssignExperimentCohort, readTelemetryInstallContext, rendererTelemetryEnabled } from "./shared/telemetry";
 import { detectInstallSource } from "./shared/install-environment";
-import {
-	TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL,
-	TELEMETRY_POLICY_CHANGED_CHANNEL,
-	TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL,
-	telemetryPolicyRetryable,
-	type RendererTelemetryCapture,
-	type TelemetryPolicyView,
-} from "./shared/telemetry-policy";
+import { loadOrAssignExperimentCohort } from "./shared/telemetry";
 import {
 	createBrowserViewHost,
 	shouldHandleAppShortcutInBrowserContext,
@@ -257,10 +242,6 @@ import {
 import { buildLinuxAppMenuTemplate, buildMacAppMenuTemplate, buildWindowsAppMenuTemplate, coerceAppMenuAvailability, type AppMenuCommands } from "./main/menu";
 import { ancestorRepositorySetupWarning, resolveCheckedOutBranch, scanImportFolder } from "./main/import-folder-scan";
 import { parseOpenFolderPathArg } from "./main/open-folder-arg";
-import { captureMainError, reportDaemonFailure, installIpcErrorCapture, setMainErrorSink } from "./main/main-error-capture";
-
-// Every ipcMain.handle registered from here on reports unexpected throws.
-installIpcErrorCapture(ipcMain);
 
 // Globals injected at compile time by @electron-forge/plugin-vite.
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -344,73 +325,11 @@ const desktopLaunchWorkingDirectory = process.cwd();
 const processStartedAt = process.getCreationTime() ?? performance.timeOrigin;
 const launchTiming = createLaunchTiming(processStartedAt);
 const desktopDataDir = resolveDesktopDataDir(process.env, os.homedir(), desktopLaunchWorkingDirectory, app.isPackaged);
-// Read before the daemon can create it: no database means this launch is the
-// first run on this data directory, which ao.launches.timed reports apart.
-const firstRunAtLaunch = !existsSync(path.join(desktopDataDir, "ao.db"));
 initializeDesktopLog(desktopDataDir);
-let telemetryPolicyController: DesktopTelemetryController | null = null;
-// PostHog identity: the user-facing analytics opt-out (marker file shared with the
-// daemon).
-const ANALYTICS_OPT_OUT_CHANGED_CHANNEL = "telemetry:analyticsOptOutChanged";
-const telemetryIdentity = new TelemetryIdentityController(
-	desktopDataDir,
-	() => (daemonStatus.state === "ready" && daemonStatus.port ? `http://127.0.0.1:${daemonStatus.port}` : null),
-	// Electron net.fetch adds browser metadata without Origin, which the daemon rejects.
-	(url, init) => fetch(url, init),
-	(optedOut) => {
-		for (const shellContents of trustedShellWebContents.values()) if (!shellContents.isDestroyed()) shellContents.send(ANALYTICS_OPT_OUT_CHANGED_CHANNEL, optedOut);
-	},
-);
 const trustedShellWebContents = new Map<number, WebContents>();
 // Launch start per shell page for ao.launches.timed, handed out once so a reload
 // does not report a launch. The first shell window is a cold launch; later
 // ones (reopened from the Dock) start when the window was requested.
-const shellLaunchStarts = new Map<number, LaunchTimingStart>();
-let shellWindowsCreated = 0;
-let windowRequestedAt = 0;
-const resourceSampler = createResourceSampler(
-	() => app.getAppMetrics(),
-	() => {
-		const contents = getShellWebContents();
-		return contents && !contents.isDestroyed() ? contents.getOSProcessId() : undefined;
-	},
-);
-const pendingRendererQueuePurges = new Map<string, {
-	senderId: number;
-	contents: WebContents;
-	resolve: () => void;
-	reject: (error: Error) => void;
-	timeout: ReturnType<typeof setTimeout>;
-	onDestroyed: () => void;
-}>();
-
-function finishRendererQueuePurge(requestId: string, error?: Error): void {
-	const pending = pendingRendererQueuePurges.get(requestId);
-	if (!pending) return;
-	pendingRendererQueuePurges.delete(requestId);
-	clearTimeout(pending.timeout);
-	pending.contents.removeListener("destroyed", pending.onDestroyed);
-	if (error) pending.reject(error);
-	else pending.resolve();
-}
-
-function requestRendererQueuePurge(contents: WebContents): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const requestId = randomUUID();
-		const onDestroyed = () => finishRendererQueuePurge(requestId, new Error("renderer destroyed before telemetry queue purge"));
-		const timeout = setTimeout(() => finishRendererQueuePurge(requestId, new Error("renderer telemetry queue purge timed out")), 5_000);
-		pendingRendererQueuePurges.set(requestId, { senderId: contents.id, contents, resolve, reject, timeout, onDestroyed });
-		contents.once("destroyed", onDestroyed);
-		try { contents.send(TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL, { requestId }); }
-		catch (error) { finishRendererQueuePurge(requestId, error instanceof Error ? error : new Error("renderer telemetry queue purge failed")); }
-	});
-}
-
-async function clearRendererTelemetryQueues(): Promise<void> {
-	const liveShells = [...trustedShellWebContents.values()].filter((contents) => !contents.isDestroyed());
-	await Promise.all(liveShells.map(requestRendererQueuePurge));
-}
-
 let mainWindow: BaseWindow | null = null;
 let trayController: TrayController | null = null;
 const trayLifecycle = createTrayLifecycle({
@@ -805,11 +724,6 @@ function showWhenRendererLoaded(window: BaseWindow, contents: WebContents): void
 	const fallback = setTimeout(show, WINDOW_SHOW_FALLBACK_MS);
 	contents.once("did-finish-load", show);
 	contents.once("did-fail-load", show);
-	// -3 (ERR_ABORTED) is a navigation replaced by another, not a failure.
-	contents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
-		if (isMainFrame && errorCode !== -3) captureMainError({ category: "window", reason: "did_fail_load", detail: `code:${errorCode}` });
-	});
-	contents.on("unresponsive", () => captureMainError({ category: "window", reason: "unresponsive" }));
 }
 
 function focusMainWindow(): void {
@@ -868,7 +782,6 @@ app.once("will-quit", () => {
 });
 
 function setDaemonStatus(nextStatus: DaemonStatus): void {
-	reportDaemonFailure(daemonStatus, nextStatus);
 	if (nextStatus.state !== "ready" || daemonStatus.state !== "ready" || nextStatus.port !== daemonStatus.port || nextStatus.pid !== daemonStatus.pid) daemonAttachmentGeneration++;
 	if (nextStatus.state !== "ready") disposeBrowserRuntimeLink();
 	if (nextStatus.state !== "ready") {
@@ -878,8 +791,6 @@ function setDaemonStatus(nextStatus: DaemonStatus): void {
 	}
 	daemonStatus = nextStatus;
 	if (nextStatus.state === "ready") launchTiming.mark("daemonReady");
-	if (nextStatus.state === "ready") void telemetryIdentity.flush();
-	else telemetryIdentity.invalidate();
 	getShellWebContents()?.send("daemon:status", daemonStatus);
 	if (nextStatus.state === "ready" && browserViewHost) {
 		establishBrowserRuntimeLink();
@@ -1116,22 +1027,9 @@ async function createWindowInternal(): Promise<void> {
 	const shellWebContents = getShellWebContents();
 	if (!shellWebContents) throw new Error("Orchestrator shell WebContents was not created");
 	trustedShellWebContents.set(shellWebContents.id, shellWebContents);
-	shellLaunchStarts.set(
-		shellWebContents.id,
-		shellWindowsCreated++ === 0
-			? { kind: "cold", startedAtMs: processStartedAt, ...(firstRunAtLaunch ? { firstRun: true } : {}) }
-			: { kind: "warm", startedAtMs: windowRequestedAt },
-	);
-	// The start belongs to the first document. A reload that lands before that
-	// page read it must not report a launch, so later documents get none.
-	let shellDocuments = 0;
-	shellWebContents.on("did-navigate", () => {
-		if (++shellDocuments > 1) shellLaunchStarts.delete(shellWebContents.id);
-	});
 	relayScrollPhases(shellWebContents);
 	shellWebContents.once("destroyed", () => {
 		trustedShellWebContents.delete(shellWebContents.id);
-		shellLaunchStarts.delete(shellWebContents.id);
 		quitConfirm.reset();
 		applyAppMenuAvailability({});
 	});
@@ -1432,7 +1330,6 @@ function createWindow(): Promise<void> {
 	if (createWindowPromise) return createWindowPromise;
 	// A background quit hid the Dock icon; bring it back with the window.
 	void app.dock?.show();
-	windowRequestedAt = Date.now();
 	const pending = createWindowInternal();
 	createWindowPromise = pending;
 	void pending.then(
@@ -1604,32 +1501,11 @@ let shellEnvPromise: Promise<void> | null = null;
 let terminalShellPreference: TerminalShellPreference = { ...DEFAULT_TERMINAL_SHELL };
 const configuredLoginShell = process.platform === "darwin" ? (os.userInfo().shell ?? undefined) : undefined;
 
-// Telemetry defaults stamped on the daemon env on every platform; explicit env
-// always wins.
-//
-// Unpackaged builds keep local event recording but never export to PostHog: a
-// dev loop or a CI job driving the real app would otherwise bill production
-// events and inflate install/DAU counts. Set AO_TELEMETRY_REMOTE explicitly to
-// exercise the export path from a dev build.
+// Local telemetry settings passed to the daemon.
 function telemetryOverrides(): Record<string, string> {
 	return {
 		AO_TELEMETRY_EVENTS: process.env.AO_TELEMETRY_EVENTS ?? "on",
-		AO_TELEMETRY_REMOTE: process.env.AO_TELEMETRY_REMOTE ?? (isDev ? "off" : "posthog"),
-		AO_TELEMETRY_POSTHOG_KEY: process.env.AO_TELEMETRY_POSTHOG_KEY ?? DEFAULT_POSTHOG_PROJECT_KEY,
-		AO_TELEMETRY_POSTHOG_HOST: process.env.AO_TELEMETRY_POSTHOG_HOST ?? DEFAULT_POSTHOG_HOST,
-		// Daemon-side Sentry (5xx + panics with Go stacks). Stamped on the daemon
-		// env so the spawned daemon inherits the DSN; off in dev and in any copy
-		// that is not a published stable or nightly build, and an explicit env
-		// always wins. A blank value leaves the daemon's Sentry a no-op.
-		AO_SENTRY_DSN: daemonSentryDsn(process.env.AO_SENTRY_DSN, process.env.AO_TELEMETRY_APP_VERSION ?? app.getVersion(), isDev),
-		// The daemon binary has no version of its own that release tooling sets,
-		// so without this every daemon event lands unattributable to a release.
 		AO_TELEMETRY_APP_VERSION: process.env.AO_TELEMETRY_APP_VERSION ?? app.getVersion(),
-		// Kill switch: forwarded so a noisy stream can be silenced by env on an
-		// install that already exists, without shipping a new build.
-		...(process.env.AO_TELEMETRY_DISABLED_EVENTS
-			? { AO_TELEMETRY_DISABLED_EVENTS: process.env.AO_TELEMETRY_DISABLED_EVENTS }
-			: {}),
 	};
 }
 
@@ -2282,13 +2158,11 @@ async function repairDevAcpRuntime(): Promise<void> {
 		});
 		child.once("error", (err) => {
 			console.error("[ao] ACP runtime rebuild failed to start:", err);
-			captureMainError({ category: "acp_runtime", reason: "rebuild", error: err });
 			resolve();
 		});
 		child.once("exit", (code) => {
 			if (code !== 0) {
 				console.error(`[ao] ACP runtime rebuild exited with ${code}`);
-				captureMainError({ category: "acp_runtime", reason: "rebuild", ...(typeof code === "number" ? { detail: `code:${code}` } : {}) });
 			}
 			resolve();
 		});
@@ -3599,127 +3473,6 @@ ipcMain.handle("menu:action", (event, action: string) => {
 			return;
 	}
 });
-/** The daemon's durable lifetime session count, or null while it is unreachable. */
-async function daemonLifetimeSessions(): Promise<number | null> {
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return null;
-	try {
-		const response = await fetch(`http://127.0.0.1:${daemonStatus.port}/api/v1/telemetry/identity`, { signal: AbortSignal.timeout(1500) });
-		const identity = response.ok ? await response.json() as { lifetimeSessions?: unknown } : {};
-		return typeof identity.lifetimeSessions === "number" && Number.isSafeInteger(identity.lifetimeSessions) && identity.lifetimeSessions >= 0 ? identity.lifetimeSessions : null;
-	} catch {
-		return null;
-	}
-}
-ipcMain.handle("telemetry:getBootstrap", async () => {
-	if (!telemetryPolicyController) return null;
-	// Opted out: no bootstrap, so the renderer never constructs a PostHog client.
-	if (telemetryIdentity.isOptedOut()) return null;
-	const runFile = runFilePath();
-	const install = await readTelemetryInstallContext({
-		stateDir: runFile ? path.dirname(runFile) : null,
-		arch: process.arch,
-		osVersion: process.getSystemVersion(),
-		env: process.env,
-		exists: existsSync,
-	});
-	const bootstrap = await buildTelemetryBootstrap({ ...process.env, AO_DATA_DIR: desktopDataDir }, app.getVersion(), process.platform, os.homedir(), app.isPackaged, telemetryPolicyController.snapshot(), install);
-	if (!bootstrap) return bootstrap;
-	const lifetimeSessions = await daemonLifetimeSessions();
-	if (lifetimeSessions !== null) bootstrap.lifetimeSessions = lifetimeSessions;
-	return bootstrap;
-});
-ipcMain.handle("telemetry:getAnalyticsOptOut", () => telemetryIdentity.isOptedOut());
-async function flushDaemonUsage(): Promise<void> {
-	if (daemonStatus.state !== "ready" || !daemonStatus.port) return;
-	try {
-		await fetch(`http://127.0.0.1:${daemonStatus.port}/internal/telemetry/usage-flush`, {
-			method: "POST", signal: AbortSignal.timeout(3000),
-		});
-	} catch (error) { console.warn("AO: usage telemetry flush failed", error); }
-}
-
-ipcMain.handle("telemetry:setAnalyticsOptOut", async (event, optedOut: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (trustedSender !== event.sender || typeof optedOut !== "boolean") throw new Error("invalid analytics opt-out request");
-	const result = await telemetryIdentity.setOptedOut(optedOut);
-	if (optedOut) {
-		void flushDaemonUsage();
-		resourceSampler.clear();
-	}
-	return result;
-});
-ipcMain.handle("telemetry:setCloudUser", (event, userId: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (trustedSender !== event.sender || (userId !== null && typeof userId !== "string")) throw new Error("invalid cloud user request");
-	return telemetryIdentity.setCloudUser(userId);
-});
-ipcMain.handle("telemetry:getGithubLogin", () => telemetryIdentity.githubLogin());
-ipcMain.handle("telemetry:getLifetimeSessions", () => daemonLifetimeSessions());
-// Performance telemetry: the launch start (once per shell page) and the
-// resource use since the previous read. Neither carries an identifier.
-ipcMain.handle("telemetry:takeLaunchStart", (event): LaunchTimingStart | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	const start = shellLaunchStarts.get(event.sender.id) ?? null;
-	shellLaunchStarts.delete(event.sender.id);
-	return start;
-});
-// The cold launch's main-process steps, read when the renderer sends
-// ao.launches.timed. Marks keep their first time, so a later daemon restart
-// does not move them.
-ipcMain.handle("telemetry:launchSteps", (event): LaunchSteps | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	const marks = launchTiming.marks();
-	const spawned = marks.daemonSpawned;
-	const ready = marks.daemonReady;
-	return {
-		appReadyMs: marks.appReady,
-		windowShownMs: marks.windowShown,
-		serverSpawnMs: spawned,
-		serverReadyMs: ready,
-		...(ready === undefined ? {} : { serverReused: spawned === undefined || spawned > ready }),
-	};
-});
-ipcMain.handle("telemetry:takeResourceSummary", (event): ResourceSummary | null => {
-	if (trustedShellWebContents.get(event.sender.id) !== event.sender) return null;
-	return resourceSampler.take();
-});
-// The renderer claims ao.app.first_opened only when it is about to send it,
-// so an opt-out or a kill-switch entry never spends the one-time marker.
-ipcMain.handle("telemetry:claimFirstOpen", async () => {
-	if (telemetryIdentity.isOptedOut()) return "ineligible";
-	let daysSinceInstall: number | undefined;
-	try {
-		const installedAt = (await stat(path.join(desktopDataDir, "telemetry_install_id"))).mtimeMs;
-		if (installedAt > 0 && installedAt <= Date.now()) daysSinceInstall = Math.floor((Date.now() - installedAt) / 86_400_000);
-	} catch {
-		return "ineligible";
-	}
-	const lifetimeSessions = await daemonLifetimeSessions();
-	return claimFirstOpen(desktopDataDir, { daysSinceInstall, lifetimeSessions: lifetimeSessions ?? undefined });
-});
-ipcMain.handle("telemetry:getPolicy", () => telemetryPolicyController?.snapshot() ?? failClosedTelemetryPolicyView());
-ipcMain.handle("telemetry:setEventsEnabled", (_event, input: { eventsEnabled?: unknown; expectedGeneration?: unknown }) => {
-	if (!telemetryPolicyController || typeof input?.eventsEnabled !== "boolean" || typeof input.expectedGeneration !== "string") throw new Error("invalid telemetry policy request");
-	return telemetryPolicyController.setEventsEnabled(input.eventsEnabled, input.expectedGeneration);
-});
-ipcMain.on(TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL, (event, input: unknown) => {
-	const trustedSender = trustedShellWebContents.get(event.sender.id);
-	if (!trustedSender || trustedSender !== event.sender || trustedSender.isDestroyed()) return;
-	if (!input || typeof input !== "object" || Array.isArray(input)) return;
-	const result = input as Record<string, unknown>;
-	if (Object.keys(result).length !== 2 || typeof result.requestId !== "string" || typeof result.ok !== "boolean") return;
-	const pending = pendingRendererQueuePurges.get(result.requestId);
-	if (!pending || pending.senderId !== event.sender.id) return;
-	finishRendererQueuePurge(result.requestId, result.ok ? undefined : new Error("renderer telemetry queue purge failed"));
-});
-ipcMain.handle("telemetry:capture", (_event, request: RendererTelemetryCapture) => {
-	const sanitized = sanitizeRendererCapture(request);
-	if (!telemetryPolicyController || !sanitized) return false;
-	return telemetryPolicyController.capture(sanitized);
-});
-function failClosedTelemetryPolicyView(): TelemetryPolicyView {
-	return { eventsEnabled: false, consentGeneration: "unavailable", updatedAt: new Date(0).toISOString(), acknowledged: false, state: "cleanup_failed", environmentVeto: true, durabilitySupported: false, reason: "invalid_authority" };
-}
 async function chooseDirectory(title: string, defaultPath?: string): Promise<string | null> {
 	if (defaultPath) await mkdir(defaultPath, { recursive: true });
 	const options: OpenDialogOptions = {
@@ -4417,16 +4170,6 @@ async function writeAppStateOnLaunch(): Promise<void> {
 app.whenReady().then(async () => {
 	applyUserAgentFallback(app);
 	launchTiming.mark("appReady");
-	// Memory and CPU for ao.usage.ui_performance. getAppMetrics is cheap; the
-	// renderer reads the kept peaks and average when its window flushes. Nothing
-	// is kept during an analytics opt-out; the first sample after it only sets
-	// the CPU baseline, so the average leaves the opt-out out.
-	const sampleResources = () => {
-		if (telemetryIdentity.isOptedOut()) resourceSampler.clear();
-		else resourceSampler.sample();
-	};
-	sampleResources();
-	setInterval(sampleResources, 10 * 60_000).unref();
 	// Before any browser partition exists; both run in the background.
 	void sweepTemporaryBrowserPartitions(app.getPath("userData")).then(({ removed, failed }) => {
 		if (removed || failed) console.info(`browser storage: removed ${removed} leftover temporary profiles${failed ? `, ${failed} failed` : ""}`);
@@ -4437,24 +4180,6 @@ app.whenReady().then(async () => {
 	powerMonitor.on("suspend", () => recordUpdateDiagnostic("power-suspend"));
 	powerMonitor.on("resume", () => recordUpdateDiagnostic("power-resume"));
 	void refreshGitHubOwners();
-	const authority = new TelemetryPolicyAuthority({ dataDir: desktopDataDir, packagedDefault: app.isPackaged, platform: process.platform });
-	const policyController = new DesktopTelemetryController({
-		authority,
-		environmentAllowsEvents: rendererTelemetryEnabled(process.env, app.isPackaged),
-		transportFactory: () => initMainSentry(app.getVersion(), desktopDataDir, app.getPath("userData"), isDev),
-		clearTransportCache: () => clearMainSentryCache(app.getPath("userData")),
-		clearRendererQueues: clearRendererTelemetryQueues,
-		broadcast: (view) => {
-			for (const shellContents of trustedShellWebContents.values()) if (!shellContents.isDestroyed()) shellContents.send(TELEMETRY_POLICY_CHANGED_CHANNEL, view);
-		},
-	});
-	telemetryPolicyController = policyController;
-	try { await policyController.initialize(); }
-	catch (error) { console.error("telemetry policy bootstrap failed; reporting remains disabled:", error); }
-	// Handled main failures (including any held from before this point) go
-	// through the same consent check as renderer captures.
-	setMainErrorSink((capture) => { policyController.captureMain(capture); });
-	setInterval(() => { if (telemetryPolicyRetryable(policyController.snapshot())) void policyController.retryPendingCleanup(); }, 1_000).unref();
 	// Capture install provenance BEFORE relocation. moveToApplicationsFolder()
 	// relaunches from /Applications WITHOUT forwarding our --installed-via arg, and
 	// code past a successful move never runs in this instance, so a post-move-only
@@ -4706,9 +4431,7 @@ app.on("before-quit", (event) => {
 			};
 			const cleanup = Promise.all([
 				disposeAllBrowserViewHosts(),
-				telemetryPolicyController?.close() ?? Promise.resolve(),
 				retireSides(),
-				flushDaemonUsage(),
 			]);
 			const finishQuit = () => {
 				browserCleanupComplete = true;

@@ -173,7 +173,6 @@ var schemaNames = map[string]string{ //nolint:gosec // Public OpenAPI type names
 	"ControllersBackgroundTasksResponse":                   "BackgroundTasksResponse",
 	"ControllersBackgroundTaskOutputResponse":              "BackgroundTaskOutputResponse",
 	"ControllersListBackgroundTasksResponse":               "ListBackgroundTasksResponse",
-	"ControllersTelemetryIdentityResponse":                 "TelemetryIdentityResponse",
 	"ControllersAgentAccountIDParam":                       "AgentAccountIDParam",
 	"ControllersAgentLoginActionRequest":                   "AgentLoginActionRequest",
 	"ControllersAgentAccountLoginIDParam":                  "AgentAccountLoginIDParam",
@@ -868,7 +867,6 @@ func operations() []operation {
 	ops = append(ops, cueOperations()...)
 	ops = append(ops, systemOperations()...)
 	ops = append(ops, computerUseOperations()...)
-	ops = append(ops, telemetryIdentityOperations()...)
 	ops = append(ops, linkPreviewOperations()...)
 	ops = append(ops, prPreviewOperations()...)
 	ops = append(ops, sessionSearchOperations()...)
@@ -963,19 +961,6 @@ func prPreviewOperations() []operation {
 				{http.StatusBadRequest, envelope.APIError{}},
 				{http.StatusNotFound, envelope.APIError{}},
 				{http.StatusBadGateway, envelope.APIError{}},
-				{http.StatusNotImplemented, envelope.APIError{}},
-			},
-		},
-	}
-}
-
-func telemetryIdentityOperations() []operation {
-	return []operation{
-		{
-			method: http.MethodGet, path: "/api/v1/telemetry/identity", id: "getTelemetryIdentity", tag: "identity",
-			summary: "Report the desktop telemetry identity and opt-out to the local Electron process",
-			resps: []respUnit{
-				{http.StatusOK, controllers.TelemetryIdentityResponse{}},
 				{http.StatusNotImplemented, envelope.APIError{}},
 			},
 		},

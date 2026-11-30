@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from "react";
-import { aoBridge } from "./bridge";
 import { queryClient } from "./query-client";
 import { captureRendererEvent, isDeniedEvent, withTelemetryContext } from "./telemetry";
 import {
@@ -624,7 +623,6 @@ export function applyPerformanceOptOut(optedOut: boolean): void {
 	}
 	if (!started || runtime) return;
 	// Memory and CPU main kept during the opt-out start over too.
-	void aoBridge.telemetry.takeResourceSummary?.().catch(() => null);
 	startRuntime();
 }
 
@@ -636,7 +634,7 @@ function startRuntime(): void {
 		window.localStorage,
 		Date.now,
 		captureRendererEvent,
-		() => aoBridge.telemetry.takeResourceSummary?.() ?? Promise.resolve(null),
+		() => Promise.resolve(null),
 		countOpenSessions,
 	);
 	runtime = accumulator;

@@ -45,14 +45,7 @@ var faultCodes = map[string]struct{}{
 	"COMPUTER_USE_DAEMON_START_FAILED":            {},
 }
 
-func init() {
-	for code := range faultCodes {
-		safeErrorCodes[code] = struct{}{}
-	}
-}
-
-// IsFaultCode reports whether a 4xx or 503 error code is a daemon fault worth
-// a Sentry issue.
+// IsFaultCode reports whether a 4xx or 503 error code is a daemon fault.
 func IsFaultCode(code string) bool {
 	_, ok := faultCodes[code]
 	return ok
@@ -62,18 +55,4 @@ func IsFaultCode(code string) bool {
 // (a hung git, provider or exec call) rather than lock contention.
 func IsServerTimeout(status int, err error) bool {
 	return status == http.StatusServiceUnavailable && err != nil && errors.Is(err, context.DeadlineExceeded)
-}
-
-// spawnFailedSteps and spawnFailureCauses are the closed vocabularies spawn
-// telemetry reports as failed_step and cause (see the session service); only
-// these values may reach Sentry as tags.
-var spawnFailedSteps = map[string]struct{}{
-	"model_check": {}, "branch_fetch": {}, "worktree": {}, "setup": {},
-	"agent_start": {}, "prompt": {}, "other": {},
-}
-
-var spawnFailureCauses = map[string]struct{}{
-	"branch_exists": {}, "path_exists": {}, "locked": {}, "permission": {},
-	"path_too_long": {}, "not_a_repo": {}, "killed": {}, "exited": {},
-	"no_response": {}, "not_logged_in": {}, "timeout": {}, "other": {},
 }

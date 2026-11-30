@@ -1,25 +1,12 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sanitizeRendererProperties } from "./telemetry";
 import {
-	CONTROL_STAT_KEYS,
-	ERROR_CODES,
-	ERROR_KINDS,
-	ERROR_PRESENTATIONS,
 	sanitizeUiUsageProperties,
 	SHORTCUT_CONTROLS,
 	SHORTCUT_IDS,
-	SHORTCUT_STAT_KEYS,
-	SURFACE_OPENED_BY,
-	SURFACE_STAT_KEYS,
-	SWITCH_SOURCES,
 	UI_CONTROLS,
-	UI_FEATURES,
-	UI_USAGE_EVENTS,
-	USAGE_SUMMARY_COUNTERS,
 } from "./ui-usage-registry";
-import { surfaceOf, UI_SURFACES } from "./ui-surfaces";
+import { surfaceOf } from "./ui-surfaces";
 
 const WINDOW_ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -157,60 +144,3 @@ describe("sanitizeUiUsageProperties", () => {
 	});
 });
 
-describe("docs/telemetry.md", () => {
-	const docs = readFileSync(resolve(__dirname, "../../../../docs/telemetry.md"), "utf8");
-	const start = docs.indexOf("## UI usage");
-	const section = docs.slice(start, docs.indexOf("\n## ", start + 1));
-	const documented = (value: string) => section.includes(`\`${value}\``);
-
-	it("has a UI usage section", () => {
-		expect(section.length).toBeGreaterThan(100);
-	});
-
-	it("documents every event, surface, control, feature and enum value", () => {
-		const values = [
-			...UI_USAGE_EVENTS,
-			...UI_SURFACES,
-			...UI_CONTROLS,
-			...UI_FEATURES,
-			...SURFACE_OPENED_BY,
-			...SWITCH_SOURCES,
-			...ERROR_KINDS,
-			...ERROR_PRESENTATIONS,
-			...ERROR_CODES,
-			...SHORTCUT_IDS,
-		];
-		expect(values.filter((value) => !documented(value))).toEqual([]);
-	});
-
-	it("documents every summary property", () => {
-		const keys = [
-			"measurement_schema_version",
-			"window_id",
-			"window_duration_seconds",
-			"active_seconds",
-			"flush_reason",
-			"surfaces",
-			"controls",
-			"control_id",
-			"shortcuts",
-			"shortcut_id",
-			...SHORTCUT_STAT_KEYS,
-			...USAGE_SUMMARY_COUNTERS.filter((key) => !key.startsWith("switch_from_")),
-			...SURFACE_STAT_KEYS,
-			...CONTROL_STAT_KEYS,
-		];
-		expect(keys.filter((key) => !documented(key))).toEqual([]);
-		// The per-source switch counters are documented by their pattern.
-		expect(documented("switch_from_<source>_count")).toBe(true);
-	});
-
-	it("lists the events under Event names", () => {
-		const heading = docs.indexOf("## Event names");
-		expect(heading).toBeGreaterThanOrEqual(0);
-		// Only the Event names section itself, so a mention further down cannot stand in for it.
-		const next = docs.indexOf("\n## ", heading + 1);
-		const eventNames = docs.slice(heading, next === -1 ? undefined : next);
-		expect(UI_USAGE_EVENTS.filter((event) => !eventNames.includes(`\`${event}\``))).toEqual([]);
-	});
-});

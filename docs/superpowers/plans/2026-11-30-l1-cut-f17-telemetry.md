@@ -201,3 +201,6 @@
   - Các lệnh grep ở Review Focus 3.
 - [ ] **Step 3.** Commit `docs(fork): L1 F-17 telemetry cut recorded`.
 - [ ] **Step 4.** Báo cáo theo mẫu ở cuối prompt. Không push, không merge.
+
+
+**Kết quả F-17 (2026-11-30):** Usage counters giữ nguyên ở store/query; không gọi `SetUsageTelemetryAllowed`. Event `ao.app.installed` bị bỏ cùng Identity.
