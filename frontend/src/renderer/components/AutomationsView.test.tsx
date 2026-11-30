@@ -153,23 +153,6 @@ describe("AutomationsView", () => {
 		expect(screen.queryByRole("combobox", { name: "Session kind" })).not.toBeInTheDocument();
 	});
 
-	it("offers no Cloud project or Cloud standalone agent as an automation's project", async () => {
-		// The local daemon runs automations and answers "Unknown project" for a Cloud one.
-		mocks.workspaces = [
-			{ id: "demo", name: "Demo" },
-			{ id: "cloud-1", name: "Cloud app", kind: "cloud", cloudOrgId: "org-1", sessions: [] },
-			{ id: "agent-1", name: "Fix the flaky test", kind: "cloud", standaloneAgent: true, sessions: [] },
-		];
-		const user = userEvent.setup();
-		renderView();
-		await openBlankCreate(user);
-		const dialog = screen.getByRole("dialog", { name: "Create automation" });
-		await user.click(within(dialog).getByRole("combobox", { name: "Project" }));
-		expect(await screen.findByRole("option", { name: "Demo" })).toBeInTheDocument();
-		expect(screen.queryByRole("option", { name: "Fix the flaky test" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("option", { name: "Cloud app" })).not.toBeInTheDocument();
-	});
-
 	it("edits an automation from its card action", async () => {
 		const user = userEvent.setup();
 		mocks.automations = [{ id: "automation-1", projectId: "demo", displayName: "Morning triage", prompt: "Review", kind: "worker", harness: "codex", model: "gpt-5", effort: "high", rrule: "FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0", timezone: "UTC", enabled: true, nextRunAt: "2026-08-27T09:00:00Z", createdAt: "2026-08-26T09:00:00Z", updatedAt: "2026-08-26T09:00:00Z" }];

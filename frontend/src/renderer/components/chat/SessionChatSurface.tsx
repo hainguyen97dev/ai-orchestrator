@@ -220,7 +220,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const plansSetup = Boolean(session.provisionSteps?.some((step) => step.id === "setup"));
 	const projectScripts = useQuery({
 		queryKey: ["project", session.workspaceId],
-		enabled: plansSetup && !session.cloud,
+		enabled: plansSetup,
 		staleTime: 30_000,
 		queryFn: async () => {
 			const { data, error } = await apiClient.GET("/api/v1/projects/{id}", { params: { path: { id: session.workspaceId } } });
@@ -229,7 +229,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		},
 	});
 	const projectConfig = projectScripts.data && "config" in projectScripts.data ? projectScripts.data.config : undefined;
-	const showSetupStep = Boolean(session.cloud) || !projectScripts.isSuccess ||
+	const showSetupStep = !projectScripts.isSuccess ||
 		(projectConfig?.postCreate ?? []).some((command: string) => command.trim() !== "");
 	const launchSettings = launchSettingsFor(queryClient, session.id);
 	const openingStartedAt = openingStartFor(queryClient, session.id);
@@ -342,10 +342,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const accountSwitch = useSessionAccountSwitch(session);
 	const account = accountSwitch.choice;
 	const agentSwitch = useMemo(
-		() => currentHarness && !session.cloud && !newWorkDisabled
+		() => currentHarness && !newWorkDisabled
 			? { projectId: session.workspaceId, pending: pendingSwitch, pendingPermissionModes, chatPermissionMode, onPendingChange: choosePendingSwitch, disabled: switchBlocked, ultracode, autoCompact, account }
 			: undefined,
-		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, newWorkDisabled, pendingPermissionModes, pendingSwitch, session.cloud, session.workspaceId, switchBlocked, ultracode],
+		[account, autoCompact, chatPermissionMode, choosePendingSwitch, currentHarness, newWorkDisabled, pendingPermissionModes, pendingSwitch, session.workspaceId, switchBlocked, ultracode],
 	);
 	useEffect(() => {
 		if (acceptedLocalTurnObserved && pendingAcceptedTurnId) {
@@ -420,8 +420,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// and so does this chat while its agent starts, wakes or reattaches.
 	const skillsHarness = snapshot?.harness ?? session.provider;
 	const rememberedSkills = useMemo(
-		() => session.cloud ? [] : readChatSkills(skillsHarness ?? "", session.workspaceId),
-		[session.cloud, session.workspaceId, skillsHarness],
+		() => readChatSkills(skillsHarness ?? "", session.workspaceId),
+		[session.workspaceId, skillsHarness],
 	);
 	const { skills, settled: skillsSettled, loading: skillsLoading } = useConversationSkills(
 		session.id,

@@ -86,7 +86,7 @@ export function useRemoveProject({ findWorkspace, isViewing }: {
 
 	const remove = useLatestCallback((projectId: string): void => {
 		const workspace = findWorkspace(projectId);
-		if (!workspace || isOptimisticallyRemovedProject(projectId, false)) return;
+		if (!workspace || isOptimisticallyRemovedProject(projectId)) return;
 		void removeOptimistically(workspace);
 	});
 
@@ -130,7 +130,7 @@ export function useRemoveProject({ findWorkspace, isViewing }: {
 		const previous = queryClient.getQueryData<WorkspaceSummary[]>(target.cacheKey);
 		const snapshotIndex = previous?.findIndex((item) => item.id === projectId) ?? -1;
 		const snapshot = snapshotIndex >= 0 ? previous?.[snapshotIndex] : undefined;
-		trackOptimisticProjectRemoval(projectId, false);
+		trackOptimisticProjectRemoval(projectId);
 		queryClient.setQueryData<WorkspaceSummary[]>(target.cacheKey, (current) => current && applyOptimisticProjectRemovals(current));
 		showGlobalToast(t("shell.projectRemoved", { name }), undefined, { tone: "success", dedupeKey: toastKey });
 
@@ -145,7 +145,7 @@ export function useRemoveProject({ findWorkspace, isViewing }: {
 		} catch (cause) {
 			const failure = cause instanceof Error ? cause : new Error(t("shell.couldNotRemoveProject"));
 			void captureRendererException(failure, telemetryContext(projectId));
-			clearOptimisticProjectRemoval(projectId, false);
+			clearOptimisticProjectRemoval(projectId);
 			// The server decides: a teardown that finished after the request gave
 			// up has removed the project, and putting it back would be wrong.
 			const read = await refetchLists(queryClient, target);

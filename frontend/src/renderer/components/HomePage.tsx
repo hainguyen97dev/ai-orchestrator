@@ -161,7 +161,7 @@ function HomePageContent() {
 	const projects = workspaceQuery.data ?? [];
 	const recentProjects = useMemo(
 		() =>
-			sortProjectsByActivity(projects.filter((project) => project.kind !== STANDALONE_PROJECT_KIND && !project.standaloneAgent)).slice(
+			sortProjectsByActivity(projects.filter((project) => project.kind !== STANDALONE_PROJECT_KIND)).slice(
 				0,
 				RECENT_PROJECT_LIMIT,
 			),

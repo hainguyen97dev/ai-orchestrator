@@ -207,7 +207,7 @@ import { createAwakeDownloadBridge } from "./main/awake-download-bridge";
 import { createBrowserDownloadManager } from "./main/browser-download-manager";
 import { registerAgentLoginIpc } from "./main/agent-login-ipc";
 import { registerChatImageIpc } from "./main/chat-image-ipc";
-import { createArtifactSnapshotStore, registerArtifactSnapshotIpc, registerArtifactSnapshotProtocol } from "./main/artifact-snapshots";
+import { createArtifactSnapshotStore, registerArtifactSnapshotIpc, registerArtifactSnapshotProtocol, removeLegacyCloudSnapshots } from "./main/artifact-snapshots";
 import { ARTIFACT_SNAPSHOT_SCHEME } from "./shared/artifact-snapshot";
 import { createArtifactSnapshotRenderer } from "./main/artifact-snapshot-window";
 import { BrowserProfileImportService } from "./main/browser-profile-import";
@@ -3928,10 +3928,12 @@ const artifactSnapshotRenderer = createArtifactSnapshotRenderer({
 		return contents !== null && !contents.isDestroyed();
 	},
 });
+const artifactSnapshotDirectory = path.join(desktopDataDir, "artifact-previews");
 const artifactSnapshotStore = createArtifactSnapshotStore({
-	directory: path.join(desktopDataDir, "artifact-previews"),
+	directory: artifactSnapshotDirectory,
 	render: artifactSnapshotRenderer.render,
 });
+void removeLegacyCloudSnapshots(artifactSnapshotDirectory);
 registerArtifactSnapshotIpc({ ipcMain, store: artifactSnapshotStore });
 registerAgentLoginIpc({
 	ipcMain,

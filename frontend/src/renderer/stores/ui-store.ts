@@ -67,7 +67,6 @@ export type SettingsModal =
 			projectId: string;
 			/** Page to open on, so callers can deep-link a project setting. */
 			section?: ProjectSettingsSection;
-			cloudOrgId?: string;
 	};
 
 /** Worker detail view toggles — Changes (Git rail) is the default. */
@@ -367,7 +366,7 @@ export type UiState = {
 	closeUpdateInstallPrompt: () => void;
 	openGlobalSettings: (section?: GlobalSettingsSection, options?: { focusAgentId?: string; harnessView?: "local" | "cloud"; startLogin?: boolean; loginAccountId?: string; showDiagnostics?: HarnessDiagnosticsRequest; preserveProject?: boolean; focusSetting?: string }) => void;
 	/** `options` as a string is the owning daemon's host ID (remote projects). */
-	openProjectSettings: (projectId: string, options?: { section?: ProjectSettingsSection; cloudOrgId?: string }) => void;
+	openProjectSettings: (projectId: string, options?: { section?: ProjectSettingsSection }) => void;
 	closeSettings: () => void;
 	loginReturn: LoginReturn | null;
 	/** Remember a chat whose agent refused its login while that login is fixed. */
@@ -785,7 +784,6 @@ export const useUiStore = create<UiState>((set, get) => ({
 				scope: "project",
 				projectId,
 				...(options?.section ? { section: options.section } : {}),
-				...(options?.cloudOrgId !== undefined ? { cloudOrgId: options.cloudOrgId } : {}),
 			},
 		});
 	},

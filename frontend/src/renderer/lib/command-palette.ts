@@ -12,7 +12,6 @@ import {
 	type PullRequestFacts,
 	type WorkspaceSession,
 	type WorkspaceSummary,
-	CLOUD_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
 } from "../types/workspace";
 import {
@@ -61,7 +60,6 @@ export type NavigateTarget =
 export type WorkspaceFileSearchTarget = {
 	projectId: string;
 	sessionId: string;
-	cloudOrgId?: string;
 };
 
 export type WorkspaceFileSearchItem = {
@@ -232,7 +230,6 @@ export function workspaceFileSearchTarget(
 	return {
 		projectId: workspace.id,
 		sessionId: session.id,
-		...(session.cloud?.orgId ? { cloudOrgId: session.cloud.orgId } : {}),
 	};
 }
 
@@ -365,11 +362,6 @@ export function buildChatSearchCommands(
 	});
 }
 
-/** Where a row lives: its project, marked Cloud when it does not run on this machine. */
-function workspacePlace(workspace: WorkspaceSummary, t: TFunction): string {
-	return workspace.kind === CLOUD_PROJECT_KIND ? `${workspace.name} · ${t("shell.cloudProjectBadge")}` : workspace.name;
-}
-
 /** 0 when the sidebar flags a session's question or red alert (it needs you), 1 for a review turn, -1 otherwise. */
 function attentionMarkerRank(session: WorkspaceSession): number {
 	const marker = getSessionRowMarker(session);
@@ -386,13 +378,12 @@ function sessionCommand(
 	workspace: WorkspaceSummary,
 	session: WorkspaceSession,
 	group: SessionCommandGroup,
-	t: TFunction,
 ): CommandItem {
 	return {
 		id: `${SESSION_ID_PREFIX[group]}:${session.id}`,
 		group,
 		title: session.title,
-		subtitle: workspacePlace(workspace, t),
+		subtitle: workspace.name,
 		zone: attentionZone(session),
 		status: getSessionStatusDotView(session),
 		agent: session.provider,
@@ -498,18 +489,15 @@ export type ProjectActionContext = {
 /** A project's actions, as its sidebar ⋮ and right-click menu offer them. */
 export function buildProjectActions(workspace: WorkspaceSummary, ctx: ProjectActionContext, t: TFunction = appI18n.t): CommandItem[] {
 	const isStandalone = workspace.id === STANDALONE_WORKSPACE_ID;
-	const isAgent = Boolean(workspace.standaloneAgent);
 	const archivedCount = isStandalone ? 0 : workerSessions(workspace.sessions).filter(isArchivedSession).length;
 	const items: CommandItem[] = [];
 	const row = (id: string, title: string, action: CommandAction, extra: Partial<CommandItem> = {}) =>
 		items.push({ id: `project-action:${id}`, group: "current", title, action, ...extra });
-	if (!isAgent) {
-		row("new-task", t("shell.newTask"), { kind: "open-new-task", projectId: workspace.id }, { disabled: ctx.restarting, shortcut: "new-session" });
-	}
-	if (!isStandalone && !isAgent && (!workspace.shared || ctx.hasOrchestrator)) {
+	row("new-task", t("shell.newTask"), { kind: "open-new-task", projectId: workspace.id }, { disabled: ctx.restarting, shortcut: "new-session" });
+	if (!isStandalone) {
 		row("orchestrator", ctx.hasOrchestrator ? t("shell.openOrchestrator") : t("shell.spawnOrchestratorLower"), { kind: "open-orchestrator", projectId: workspace.id }, { disabled: ctx.restarting });
 	}
-	if (!isStandalone && !isAgent) {
+	if (!isStandalone) {
 		row("board", t("shell.openDashboard"), { kind: "navigate", target: { to: "/projects/$projectId", params: { projectId: workspace.id } } });
 	}
 	if (archivedCount > 0) {
@@ -519,13 +507,10 @@ export function buildProjectActions(workspace: WorkspaceSummary, ctx: ProjectAct
 	if (ctx.canPin) {
 		row("pin", ctx.isPinned ? t("shell.unpinProject") : t("shell.pinProject"), { kind: "run", run: () => ctx.setPinned(!ctx.isPinned) });
 	}
-	if (!isStandalone && !isAgent) {
+	if (!isStandalone) {
 		row("settings", t("shell.projectSettings"), { kind: "navigate", target: { to: "/projects/$projectId/settings", params: { projectId: workspace.id } } });
-		// Matches the sidebar: a Cloud project is deleted for good, and a project
-		// shared from another organization is its organization's to delete.
-		if (ctx.remove && !workspace.shared) {
-			const title = workspace.kind === CLOUD_PROJECT_KIND ? t("shell.deleteCloudProjectTitle") : t("shell.removeProjectTitle");
-			row("remove", title, { kind: "run", run: ctx.remove });
+		if (ctx.remove) {
+			row("remove", t("shell.removeProjectTitle"), { kind: "run", run: ctx.remove });
 		}
 	}
 	return items;
@@ -583,8 +568,7 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 				action: { kind: "open-session-import", projectId: currentProject.id },
 			});
 		}
-		// A Cloud standalone agent has no orchestrator either.
-		if (currentProject.id !== STANDALONE_WORKSPACE_ID && !currentProject.standaloneAgent) {
+		if (currentProject.id !== STANDALONE_WORKSPACE_ID) {
 			items.push({
 				id: "current-open-orchestrator",
 				group: "current",
@@ -665,16 +649,14 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 	const attentionIds = new Set(attentionSessions.map(({ session }) => session.id));
 
 	for (const { workspace, session } of attentionSessions) {
-		items.push(sessionCommand(workspace, session, "attention", t));
+		items.push(sessionCommand(workspace, session, "attention"));
 	}
 
-	// Cloud standalone agents belong to Sessions, not projects; their sessions are listed.
-	for (const workspace of workspaces.filter((candidate) => candidate.id !== STANDALONE_WORKSPACE_ID && !candidate.standaloneAgent)) {
+	for (const workspace of workspaces.filter((candidate) => candidate.id !== STANDALONE_WORKSPACE_ID)) {
 		items.push({
 			id: `project:${workspace.id}`,
 			group: "projects",
 			title: workspace.name,
-			...(workspace.kind === CLOUD_PROJECT_KIND ? { subtitle: t("shell.cloudProjectBadge") } : {}),
 			keywords: [workspace.path],
 			action: { kind: "navigate", target: { to: "/projects/$projectId", params: { projectId: workspace.id } } },
 			secondaryAction: { kind: "open-view", view: { mode: "project-actions", projectId: workspace.id } },
@@ -690,7 +672,7 @@ export function buildCommands(ctx: CommandPaletteContext, t: TFunction = appI18n
 		.map((entry, index) => ({ ...entry, index, at: lastInteraction(entry.session) }))
 		.sort((a, b) => b.at - a.at || a.index - b.index);
 	for (const { workspace, session } of sessionRows) {
-		items.push({ ...sessionCommand(workspace, session, "sessions", t), searchOnly: !sessionIsActive(session) });
+		items.push({ ...sessionCommand(workspace, session, "sessions"), searchOnly: !sessionIsActive(session) });
 	}
 
 	for (const workspace of workspaces) {

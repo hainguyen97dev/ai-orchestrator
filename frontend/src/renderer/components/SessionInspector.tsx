@@ -100,7 +100,6 @@ import { ReviewerPicker, type ReviewerModelConfig } from "./ReviewerPicker";
 import { agentLabel } from "../lib/agent-options";
 import { useAgentReadinessQuery, useEnsureAgentReadiness } from "../hooks/useAgentReadinessQuery";
 import { Switch } from "./ui/switch";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { appI18n } from "../i18n";
@@ -181,13 +180,10 @@ export const SessionInspector = memo(function SessionInspector({
 	subagentsView,
 	view: viewProp,
 	onViewChange,
-	standaloneAgent = false,
 }: {
 	/** An orchestrator's rail has Summary, Browser, and contextual Artifacts. */
 	orchestrator?: boolean;
 	session?: WorkspaceSession;
-	/** The session is a Cloud standalone agent's, alone in its own project. */
-	standaloneAgent?: boolean;
 	onOpenReviewerTerminal?: OpenReviewerTerminal;
 	browserPoppedOut?: boolean;
 	browserAnnotationQueue?: BrowserAnnotationQueueModel;
@@ -248,11 +244,11 @@ export const SessionInspector = memo(function SessionInspector({
 	const inspectorQueryClient = useQueryClient();
 	// An imported chat has no AO workspace until it is opened and resumes.
 	const localFilesChangedCount = useSessionWorkspaceFilesChangedCount(
-		orchestrator || session?.cloud || session?.needsResume || (session && !sessionWorkspaceReady(session)) ? undefined : session?.id,
+		orchestrator || session?.needsResume || (session && !sessionWorkspaceReady(session)) ? undefined : session?.id,
 	);
 	const localWorkspaceData = session ? inspectorQueryClient.getQueryData<{ files?: unknown[] }>(sessionWorkspaceFilesQueryKey(session.id)) : undefined;
-	const filesChangedCount = session?.cloud ? undefined : localFilesChangedCount;
-	const hasWorkspaceInventory = session?.cloud ? false : Boolean(localWorkspaceData?.files?.length);
+	const filesChangedCount = localFilesChangedCount;
+	const hasWorkspaceInventory = Boolean(localWorkspaceData?.files?.length);
 	// An artifact link can open the Artifacts tab before a session refresh lists
 	// the file. The request keeps the tab available until the file is listed or
 	// another tab is picked.
@@ -394,7 +390,6 @@ export const SessionInspector = memo(function SessionInspector({
 							onOpenReviewFile={onOpenReviewFile}
 							orchestrator={orchestrator}
 							session={session}
-							standaloneAgent={standaloneAgent}
 						/>
 					) : undefined
 				}
@@ -409,9 +404,6 @@ export const SessionInspector = memo(function SessionInspector({
 
 function reviewsTabVisible(session: WorkspaceSession | undefined): boolean {
 	if (!session) return true;
-	// Cloud PR facts are queried directly by CloudReviewsSection instead of
-	// piggybacking on the local daemon workspace projection.
-	if (session.cloud) return true;
 	const prs = sortedPRs(session);
 	// A worker that has not opened a PR yet shows where reviews will start; a
 	// session whose PRs all merged or closed has nothing left to review.
@@ -428,7 +420,6 @@ const SummaryView = memo(function SummaryView({
 	onOpenReviews,
 	orchestrator,
 	session,
-	standaloneAgent = false,
 }: {
 	canOpenReviews: boolean;
 	onOpenArtifact?: (target: { feedback?: boolean; path: string }) => void;
@@ -440,14 +431,13 @@ const SummaryView = memo(function SummaryView({
 	onOpenReviews: () => void;
 	orchestrator: boolean;
 	session: WorkspaceSession;
-	standaloneAgent?: boolean;
 }) {
 	const { t } = useTranslation();
 	const query = useSessionScmSummary(session.id, true);
 	const linkedPRs = query.data?.linkedPrs ?? [];
 	const projectQuery = useQuery({
 		queryKey: ["project", session.workspaceId],
-		enabled: linkedPRs.length > 0 && !session.cloud,
+		enabled: linkedPRs.length > 0,
 		queryFn: async () => {
 			const { data, error } = await apiClient.GET("/api/v1/projects/{id}", {
 				params: { path: { id: session.workspaceId } },
@@ -483,21 +473,16 @@ const SummaryView = memo(function SummaryView({
 	};
 	const focusedIsBranchPR = Boolean(branchPR && focusedPR && prFocusKey(focusedPR) === prFocusKey(branchPR));
 	// Another PR of the session that conflicts: its card hands that to the agent.
-	// A Cloud session has no local branch rows to plan from, so its focused PR,
-	// the branch's own included, takes the same step; a guest leaves it to the owner.
-	const conflictStepPR = session.cloud ? (session.cloud.shared ? undefined : focusedPR) : focusedIsBranchPR ? undefined : focusedPR;
+	const conflictStepPR = focusedIsBranchPR ? undefined : focusedPR;
 	const otherPRConflict = useOtherPRConflictStep(session, conflictStepPR);
-	// CI, review, and merge policies act on a PR. Standalone sessions, local or
-	// a Cloud standalone agent, keep the row for Archive.
-	const scratchpadSession = session.workspaceId === STANDALONE_WORKSPACE_ID || standaloneAgent;
+	// CI, review, and merge policies act on a PR. Standalone sessions keep the
+	// row for Archive.
+	const scratchpadSession = session.workspaceId === STANDALONE_WORKSPACE_ID;
 	const stopEligible = canStopTurn(session);
 	const agentsQuery = useAgentReadinessQuery(stopEligible);
 	const stopTurn = stopEligible && agentsQuery.data?.agents.some((agent) => agent.id === session.provider && agent.canStopTurn) === true;
 	// Stop turn needs no PR, so a busy worker without one still gets the section.
 	const showSessionControls = hasPRs || scratchpadSession || stopTurn;
-	// Reached through a share: this person sees the session's pull requests but
-	// leaves managing them, and the session's policies, to its owner.
-	const guest = session.cloud?.shared === true;
 	const prView = usePRViewEnabled();
 	return (
 		<SessionInspectorSummaryView
@@ -554,7 +539,7 @@ const SummaryView = memo(function SummaryView({
 										pr={focusedPR}
 										sessionId={session.id}
 										showRepository={prsSpanRepositories(prSummaries)}
-										work={focusedIsBranchPR && !session.cloud ? work : otherPRConflict ? { content: null, hasRows: false, git: otherPRConflict } : undefined}
+										work={focusedIsBranchPR ? work : otherPRConflict ? { content: null, hasRows: false, git: otherPRConflict } : undefined}
 									/>
 								</div>
 							) : null}
@@ -588,7 +573,7 @@ const SummaryView = memo(function SummaryView({
 					title={prSectionTitle}
 				/>
 			)}
-			completion={showSessionControls && !guest ? <SessionControls policies={hasPRs} scratchpad={scratchpadSession} session={session} stopTurn={stopTurn} /> : undefined}
+			completion={showSessionControls ? <SessionControls policies={hasPRs} scratchpad={scratchpadSession} session={session} stopTurn={stopTurn} /> : undefined}
 			workers={<SessionForksSection session={session} />}
 		/>
 	);
@@ -834,7 +819,7 @@ function updateSessionAutoInjectCI(
 }
 
 function canStopTurn(session: WorkspaceSession): boolean {
-	return !session.isTerminated && !session.cloud && session.mode !== "chat" && session.activity?.state === "active";
+	return !session.isTerminated && session.mode !== "chat" && session.activity?.state === "active";
 }
 
 function SessionControls({ session, policies, scratchpad, stopTurn }: { session: WorkspaceSession; policies: boolean; scratchpad: boolean; stopTurn: boolean }) {
@@ -1336,7 +1321,7 @@ function ArtifactPreviewTile({
 	previewLive: boolean;
 	session: WorkspaceSession;
 }) {
-	const row: ArtifactRow = { ...artifact, sessionId: session.id, sessionTitle: session.title ?? "", cloud: session.cloud };
+	const row: ArtifactRow = { ...artifact, sessionId: session.id, sessionTitle: session.title ?? "" };
 	return (
 		<Pressable
 			className="group flex min-w-0 flex-col gap-1.5 rounded-md focus-visible:ring-1 focus-visible:ring-ring"
@@ -1410,7 +1395,7 @@ export function ActivityTimeline({ prs, session }: { prs: SessionPRSummary[]; se
 		queryFn: sessionWorkspaceHistoryQueryOptions(session.id, undefined).queryFn,
 		staleTime: Infinity,
 		placeholderData: (previous) => previous,
-		enabled: !session.cloud && session.kind !== "orchestrator" && !session.needsResume && sessionWorkspaceReady(session),
+		enabled: session.kind !== "orchestrator" && !session.needsResume && sessionWorkspaceReady(session),
 	});
 	const commits = history.data?.commits;
 	const events: SortableTimelineEvent[] = [];
@@ -1492,8 +1477,7 @@ export function ActivityTimeline({ prs, session }: { prs: SessionPRSummary[]; se
 
 	// An account move stops the old agent before the new one starts. That stop
 	// is not the session ending, so the move stands in for "Exited" meanwhile.
-	// The session's own host: a remote session's id means nothing to the local daemon.
-	const { transition } = useSessionInterfaceTransitionStatus(session.cloud ? undefined : session.id);
+	const { transition } = useSessionInterfaceTransitionStatus(session.id);
 	const accountMoving = Boolean(transition?.targetAccountId) && interfaceTransitionIsActive(transition);
 	const activityView = accountMoving
 		? { ...getAgentActivityView({ state: "active", lastActivityAt: transition?.updatedAt ?? "" }), label: appI18n.t("settings.agentAccounts.switchingAccount") }
@@ -1946,27 +1930,18 @@ function LocalReviewsSection({
  */
 function MergedReviewsSection({
 	githubPRs,
-	readOnly = false,
 	isLoading,
 	onOpenReviewFile,
 	onWorkerMessageSent,
-	prsLoaded = true,
 	reviewStates,
 	runs,
 	session,
 }: {
-	/**
-	 * The provider's PR summaries. Cloud passes none: its provider threads are not
-	 * read here, since Reply, Resolve and the details load go to the local daemon.
-	 */
+	/** The provider's PR summaries. */
 	githubPRs: SessionPRSummary[];
-	/** Reached through a share: the reviews show, but only the owner acts on them. */
-	readOnly?: boolean;
 	isLoading: boolean;
 	onOpenReviewFile?: (target: { line?: number; path: string }) => void;
 	onWorkerMessageSent?: () => void;
-	/** Whether the session's PR list is known; Cloud fetches it, so "no PR" waits for it. */
-	prsLoaded?: boolean;
 	reviewStates: PRReviewState[];
 	runs: ReviewRunFacts[];
 	session: WorkspaceSession;
@@ -2037,8 +2012,7 @@ function MergedReviewsSection({
 			actions={actions}
 			blocks={blocks}
 			loading={isLoading}
-			noPR={prsLoaded && blocks.length === 0}
-			readOnly={readOnly}
+			noPR={blocks.length === 0}
 			sessionId={session.id}
 		/>
 	);
@@ -2140,16 +2114,6 @@ function mockProjectConfig(): ProjectConfig {
 }
 
 function ReviewPanel({
-	cloud = false,
-	readOnly = false,
-	notice,
-	cloudReviewerHarnesses = [],
-	cloudReviewerHarness = "",
-	cloudHarnessStatuses = [],
-	cloudReviewerReady = true,
-	isInstallingCloudHarness = false,
-	onCloudReviewerHarnessChange,
-	onCloudInstallHarness,
 	autoReviewEnabled,
 	session,
 	config,
@@ -2206,24 +2170,9 @@ function ReviewPanel({
 	onAutoReviewChange: (enabled: boolean) => void;
 	isAutoReviewSaving: boolean;
 	onKill: () => void;
-	/** Cloud sessions choose from only credentials connected for the session owner. */
-	cloud?: boolean;
-	/** Reached through a share: the reviews show, but only the owner runs them. */
-	readOnly?: boolean;
-	/** Cloud-only: the trigger declined to run and says why. */
-	notice?: string | null;
-	cloudReviewerHarnesses?: string[];
-	cloudReviewerHarness?: string;
-	cloudHarnessStatuses?: Array<{ harness: string; status: string; error?: string }>;
-	cloudReviewerReady?: boolean;
-	isInstallingCloudHarness?: boolean;
-	onCloudReviewerHarnessChange?: (harness: string) => void;
-	onCloudInstallHarness?: () => void;
 }) {
 	const { t } = useTranslation();
-	// Cloud learns of a session's PRs from the control plane, so it counts as having one
-	// while that list loads; once loaded, the list says.
-	const hasOpenPR = sortedPRs(session).some((pr) => pr.state === "open" || pr.state === "draft") || (Boolean(cloud) && isLoading);
+	const hasOpenPR = sortedPRs(session).some((pr) => pr.state === "open" || pr.state === "draft");
 	if (hasOpenPR && isLoading) {
 		return <Section surface={false} title={t("settings.models.reviewerRole")}><p className={inspectorEmptyClass}>{t("inspector.loadingReviews")}</p></Section>;
 	}
@@ -2250,7 +2199,7 @@ function ReviewPanel({
 		.filter((run): run is NonNullable<typeof run> => run?.status === "completed")
 		.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 	const resolvedDefaultHarness = resolveDefaultReviewerHarness(config, session.provider);
-	const selectedHarness = cloud ? cloudReviewerHarness : reviewerOverride || resolvedDefaultHarness;
+	const selectedHarness = reviewerOverride || resolvedDefaultHarness;
 	const activeReviewerHarness = latest?.harness || selectedHarness;
 	// The daemon records why a run failed as a code for diagnostics; people see
 	// one generic line with Retry review, for manual triggers too. An automatic
@@ -2260,17 +2209,16 @@ function ReviewPanel({
 	// Auto-review does not lock the reviewer or Review now: a manual pass reuses one
 	// already running, and a reviewed head asks before reviewing it again.
 	const reviewerControlsLocked = reviewRunning || isKilling || isSwitchingReviewer || isTriggering || isCancelling;
-	const runDisabled = !hasOpenPR || isKilling || isSwitchingReviewer || isCancelling || (cloud && !cloudReviewerReady) || reviewRunDisabled(openReviewStates, isTriggering);
+	const runDisabled = !hasOpenPR || isKilling || isSwitchingReviewer || isCancelling || reviewRunDisabled(openReviewStates, isTriggering);
 	const hasReviewerSession = reviewerHandleId.trim() !== "" ||
 		Boolean(reviewerSurface?.mode === "chat" && reviewerSurface.reviewId);
 	// Each live reviewer can be opened; an agent may have asked one other than the selected reviewer.
-	// A Cloud reviewer runs on the control plane and has no local surface to open.
-	const openableReviewers = cloud ? [] : [
+	const openableReviewers = [
 		...activeReviewers,
 		...(reviewerSurface && !activeReviewers.some((surface) => surface.reviewId === reviewerSurface.reviewId) ? [reviewerSurface] : []),
 	];
-	const canEndSession = !cloud && hasReviewerSession;
-	const showMore = !readOnly && (openableReviewers.length > 0 || canEndSession);
+	const canEndSession = hasReviewerSession;
+	const showMore = openableReviewers.length > 0 || canEndSession;
 	const killDisabled = isKilling || isCancelling || isTriggering || isSwitchingReviewer;
 
 	return (
@@ -2281,50 +2229,8 @@ function ReviewPanel({
 						{apiErrorMessage(error, t("inspector.reviewRequestFailed"))}
 					</p>
 				) : null}
-				{readOnly ? null : (
+				{(
 					<>
-						{cloud ? (
-							<div className="flex min-h-8 min-w-0 items-center justify-between gap-3 py-1">
-								<span className="min-w-0 text-sm text-settings-label">{t("inspector.agent")}</span>
-								<div className="flex min-w-0 items-center justify-end gap-1.5">
-									<Select
-										disabled={reviewRunning || isTriggering || isCancelling || isInstallingCloudHarness}
-										onValueChange={(harness) => onCloudReviewerHarnessChange?.(harness)}
-										value={cloudReviewerHarness}
-									>
-										<SelectTrigger
-											aria-label={t("inspector.selectReviewerAgent")}
-											className="h-control-md max-w-[11rem] text-xs"
-											size="sm"
-										>
-											<SelectValue placeholder={t("inspector.selectReviewerAgent")} />
-										</SelectTrigger>
-										<SelectContent align="end">
-											{["claude-code", "codex", "cursor"].map((harness) => (
-												<SelectItem key={harness} value={harness}>
-													{agentLabel(harness)}
-													{cloudReviewerHarnesses.includes(harness) ? "" : " · Connect credential"}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									{cloudHarnessStatuses.some(
-										(entry) => entry.harness === cloudReviewerHarness && entry.status !== "ready",
-									) ? (
-										<Button
-											disabled={isInstallingCloudHarness || reviewRunning}
-											onClick={onCloudInstallHarness}
-											size="sm"
-											type="button"
-											variant="secondary"
-										>
-											{isInstallingCloudHarness ? "Installing…" : "Install"}
-										</Button>
-									) : null}
-								</div>
-							</div>
-						) : (
-							// Agent, model, and effort in one menu, picked the way the chat box picks them.
 							<div className="flex min-h-8 min-w-0 items-center justify-between gap-3 py-1">
 								<span className="shrink-0 text-sm text-settings-label">{t("inspector.agent")}</span>
 								<ReviewerPicker
@@ -2342,7 +2248,6 @@ function ReviewPanel({
 									onConfigChange={(next) => onReviewerOverrideChange(reviewerOverride, next)}
 								/>
 							</div>
-						)}
 						<InspectorPolicyRow
 							checked={autoReviewEnabled}
 							description={t("inspector.review.autoReviewHint")}
@@ -2421,7 +2326,6 @@ function ReviewPanel({
 						hasOpenPR={hasOpenPR}
 						isCancelling={isCancelling}
 						lastCompleted={lastCompletedRun}
-						notice={notice ?? null}
 						phase={phase}
 						phaseRun={runningRun}
 						running={runningStates}
@@ -2461,7 +2365,6 @@ function ReviewStatusLine({
 	hasOpenPR,
 	isCancelling,
 	lastCompleted,
-	notice,
 	phase,
 	phaseRun: runningRun,
 	running,
@@ -2473,7 +2376,6 @@ function ReviewStatusLine({
 	isCancelling: boolean;
 	/** The newest completed pass, which says when the PR was last reviewed. */
 	lastCompleted?: ReviewRunFacts;
-	notice: string | null;
 	phase: ReturnType<typeof reviewPhase>;
 	/** The run behind the phase, whose commit and start time show. */
 	phaseRun?: PRReviewState["latestRun"];
@@ -2507,7 +2409,6 @@ function ReviewStatusLine({
 			</p>
 		);
 	}
-	if (notice) return <p className={cn(lineClass, "text-muted-foreground")} role="status">{notice}</p>;
 	if (failed) return <p className={cn(lineClass, "text-error")} role="status">{t("inspector.review.lastFailed")}</p>;
 	const lastReviewed = lastCompleted;
 	if (!lastReviewed) return <p className={cn(lineClass, "text-muted-foreground")}>{t("inspector.review.notReviewedYet")}</p>;

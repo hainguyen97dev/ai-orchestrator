@@ -332,7 +332,6 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 		if (foldKey !== undefined) rememberFold(foldKey, next);
 	};
 	const chatArtifacts = useChatArtifactFiles();
-	const cloud = Boolean(chatArtifacts?.cloud);
 	const render = "render" in props ? props.render : undefined;
 	const links = useChatArtifactLinks("artifact" in props ? props.artifact.path : undefined);
 	// A page renamed since its card was recorded is read from where it is now.
@@ -368,7 +367,7 @@ export function RenderFrame(props: ({ render: RenderRef } | { artifact: Artifact
 	// since it was shown, says so rather than framing that refusal; one listed
 	// without an inline page (renamed to another kind of file) points to the
 	// Artifacts tab.
-	const unavailable = "artifact" in props && !cloud && !page.frameUrl;
+	const unavailable = "artifact" in props && !page.frameUrl;
 	// A page deleted while its dialog is open closes the dialog too, which would
 	// otherwise frame that refusal.
 	if (unavailable && expanded) setExpanded(false);

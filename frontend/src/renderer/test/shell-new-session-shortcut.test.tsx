@@ -22,7 +22,6 @@ const shellMocks = vi.hoisted(() => {
 		sessionDeepLinkListener: undefined as ((rawUrl: string) => void) | undefined,
 		remoteLoadedProjectHostIds: [] as string[],
 		remoteLoadedSessionHostIds: [] as string[],
-		cloudSessionStatus: "authenticated" as "loading" | "authenticated" | "unauthenticated",
 		remoteHostsState: null as null | { hosts: Array<{ status: string }>; listed: boolean; settled: boolean; refresh: () => Promise<void> },
 		routeParams: {} as { projectId?: string; sessionId?: string },
 		routeSearch: {} as Record<string, unknown>,
@@ -198,13 +197,11 @@ vi.mock("../hooks/useWorkspaceQuery", () => ({
 	useWorkspacePolling: () => undefined,
 	useWorkspaceTraySessions: () => ({ data: [] }),
 	workspaceQueryKey: ["workspaces"],
-	cloudProjectsQueryKey: ["cloud-projects"],
-	cloudSessionsQueryKey: ["cloud-sessions"],
 	workspaceQueryOptions: {},
 	toWorkspaceSession: (session: { id: string }, project: { id: string; name: string }) => ({ ...session, workspaceId: project.id, workspaceName: project.name }),
 }));
 
-vi.mock("../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "" } }), useSettingsPolling: () => undefined }));
+vi.mock("../hooks/useSettings", () => ({ useSettings: () => ({ settings: {} }), useSettingsPolling: () => undefined }));
 
 vi.mock("../hooks/useDaemonStatus", () => ({
 	useDaemonStatus: () => shellMocks.state.daemonStatus,
@@ -1568,7 +1565,6 @@ describe("shell session deep links", () => {
 	beforeEach(() => {
 		shellMocks.state.remoteLoadedProjectHostIds = [];
 		shellMocks.state.remoteLoadedSessionHostIds = [];
-		shellMocks.state.cloudSessionStatus = "authenticated";
 		shellMocks.state.remoteHostsState = { hosts: [], listed: false, settled: true, refresh: async () => undefined };
 	});
 

@@ -7,7 +7,7 @@ import { useUiStore } from "../stores/ui-store";
 import type { WorkspaceSession, WorkspaceSummary } from "../types/workspace";
 import { renameSession } from "./rename-session";
 
-export type SessionRenameTarget = Pick<WorkspaceSession, "id" | "title" | "cloud">;
+export type SessionRenameTarget = Pick<WorkspaceSession, "id" | "title">;
 
 function renamedInWorkspaces(workspaces: WorkspaceSummary[] | undefined, target: SessionRenameTarget, title: string) {
 	if (!workspaces) return workspaces;

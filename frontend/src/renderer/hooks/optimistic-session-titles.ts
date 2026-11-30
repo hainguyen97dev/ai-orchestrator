@@ -5,9 +5,8 @@ import { hasOptimisticRenames, renamedTitle } from "./optimistic-renames";
 
 type SessionView = components["schemas"]["ControllersSessionView"];
 
-/** A Cloud session is named on the control plane; others by the daemon of their host. */
-export function sessionRenameKey(session: { id: string; cloud?: unknown }): string {
-	return session.cloud ? `session:cloud:${session.id}` : `session:${refKey({ host: LOCAL_HOST, id: session.id })}`;
+export function sessionRenameKey(session: { id: string }): string {
+	return `session:${refKey({ host: LOCAL_HOST, id: session.id })}`;
 }
 
 /** The session with its confirmed rename; the same object when there is none. */

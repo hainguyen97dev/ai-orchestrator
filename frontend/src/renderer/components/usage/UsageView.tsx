@@ -10,7 +10,7 @@ import { formatRange } from "../../lib/usage-format";
 import type { UsageUnit } from "../../lib/usage-report";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../../stores/ui-store";
-import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID } from "../../types/workspace";
+import { STANDALONE_WORKSPACE_ID } from "../../types/workspace";
 import { SettingsOptionMenu } from "../settings/SettingsOptionMenu";
 import { PageTopbar, PageTopbarTitle } from "../PageTopbar";
 import { FilterChip } from "../PageToolbar";
@@ -62,10 +62,7 @@ export function UsageView() {
 	const now = useNow(30_000);
 
 	const workspaces = useWorkspaceQuery().data;
-	const projects = useMemo(
-		() => (workspaces ?? []).filter((workspace) => workspace.kind !== CLOUD_PROJECT_KIND),
-		[workspaces],
-	);
+	const projects = useMemo(() => workspaces ?? [], [workspaces]);
 	const projectNames = useMemo(
 		() => new Map(projects.map((project) => [project.id, project.id === STANDALONE_WORKSPACE_ID ? t("standalone.workspaceName") : project.name])),
 		[projects, t],

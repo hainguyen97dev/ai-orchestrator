@@ -11,16 +11,6 @@ import { newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "
 import { TooltipProvider } from "./ui/tooltip";
 
 
-vi.mock("../hooks/useSettings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../hooks/useSettings")>();
-	return {
-		...actual,
-		useSettings: () => {
-			const result = actual.useSettings();
-			return { ...result, settings: { ...result.settings, cloudControlPlaneUrl: "https://cp.test" } as NonNullable<typeof result.settings> };
-		},
-	};
-});
 vi.mock("./NotificationCenter", () => ({ NotificationCenter: () => <button type="button" aria-label="Notifications" /> }));
 
 const mocks = vi.hoisted(() => ({
@@ -54,11 +44,10 @@ vi.mock("./chat/MermaidBlock", () => ({
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	workspaceQueryKey: ["workspaces"],
-	cloudSessionsQueryKey: ["cloud-sessions"],
 	useWorkspaceQuery: () => ({ data: mocks.workspaces, isLoading: false, error: null }),
 }));
 vi.mock("./ArtifactFileView", () => ({
-	ArtifactFileView: ({ cloud, path, rawUrl, readOnly }: { cloud?: boolean; path: string; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-cloud={cloud} data-path={path} data-raw-url={rawUrl} data-read-only={readOnly} />,
+	ArtifactFileView: ({ path, rawUrl, readOnly }: { path: string; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-path={path} data-raw-url={rawUrl} data-read-only={readOnly} />,
 }));
 vi.mock("../hooks/useArtifactFileChanges", () => ({ useArtifactFileChanges: mocks.artifactFileChanges }));
 vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: mocks.agents } }) }));
@@ -859,7 +848,7 @@ describe("ArtifactsView", () => {
 		const dialog = screen.getByRole("dialog", { name: "page.html" });
 		const opened = dialog.querySelector("iframe");
 		expect(opened).toHaveAttribute("src", page.artifactFiles![0].inlineUrl);
-		expect(mocks.artifactFileChanges).toHaveBeenLastCalledWith({ id: "ao-html", cloud: undefined }, true);
+		expect(mocks.artifactFileChanges).toHaveBeenLastCalledWith({ id: "ao-html" }, true);
 
 		const rewritten = structuredClone(page);
 		rewritten.artifactFiles![0].updatedAt = "2026-10-11T10:05:00Z";
@@ -894,7 +883,6 @@ describe("ArtifactsView", () => {
 		expect(preview).toHaveAttribute("data-path", name);
 		expect(preview).toHaveAttribute("data-raw-url", file.artifactFiles![0].rawUrl);
 		expect(preview).toHaveAttribute("data-read-only", "true");
-		expect(preview).not.toHaveAttribute("data-cloud", "true");
 	});
 
 	it("opens a session directly from the card arrow without opening a modal", async () => {

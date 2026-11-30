@@ -4,7 +4,6 @@ import {
 	STANDALONE_WORKSPACE_ID,
 	type ArtifactKind,
 	type WorkspaceSummary,
-	type WorkspaceSession,
 } from "../types/workspace";
 import { deliverableArtifacts, type ArtifactBundle } from "../../../../packages/shared/artifacts/deliverables";
 import type { KeptArtifactSet } from "../hooks/useKeptArtifacts";
@@ -27,7 +26,6 @@ export type ArtifactRow = {
 	updatedAt: string;
 	sessionId: string;
 	sessionTitle: string;
-	cloud?: WorkspaceSession["cloud"];
 	/** Undefined for a Scratchpad session. */
 	projectId?: string;
 	/** Set on a row that stands for a bundle directory; `path` is a file inside it. */
@@ -47,22 +45,6 @@ export type ArtifactRow = {
 	kept?: "session-deleted" | "project-removed";
 };
 
-/**
- * Whether this person may change or take a copy of a session's artifact files:
- * edit, restore a version, delete, download, copy their contents or copy them
- * to this machine. A local session's files are always theirs. A cloud
- * session's belong to the person who started it, and every other member of
- * the organization only views them; the control plane refuses their edits,
- * restores and deletes. A control plane too old to name the creator leaves
- * the decision to the server. `cloudUserId` is the control-plane ID
- * (useCloudMeUserId), not the desktop's account ID, and undefined until known,
- * when the files stay view only.
- */
-export function canChangeSessionArtifacts(cloud: WorkspaceSession["cloud"], cloudUserId: string | undefined): boolean {
-	if (!cloud?.createdByUserId) return true;
-	return cloud.createdByUserId === cloudUserId;
-}
-
 /** An artifact's identity, for pins, selection and list keys. */
 export function artifactKey(artifact: Pick<ArtifactRow, "sessionId" | "path">): string {
 	return JSON.stringify([artifact.sessionId, artifact.path]);
@@ -74,13 +56,11 @@ export type ArtifactGroup = {
 	id: string;
 	name: string;
 	isScratchpad: boolean;
-	/** A Cloud project's group. */
-	cloud: boolean;
 	rows: ArtifactRow[];
 };
 
 /**
- * Groups the listed artifacts of local, remote-host and cloud sessions by
+ * Groups the listed artifacts of local and remote-host sessions by
  * project, orchestrators included: they get the same artifact directory and
  * listing rule as workers. An archived session's rows are kept, marked
  * archived: artifacts are deleted only when the person deletes them. Projects
@@ -106,7 +86,6 @@ export function groupArtifactsByProject(workspaces: readonly WorkspaceSummary[],
 					updatedAt: artifact.updatedAt,
 					sessionId: session.id,
 					sessionTitle: orchestratorTitle && isOrchestratorSession(session) ? orchestratorTitle : session.title,
-					cloud: session.cloud,
 					projectId: isScratchpad ? undefined : workspace.id,
 					bundle: artifact.bundle,
 					...(artifact.sha256 ? { sha256: artifact.sha256 } : {}),
@@ -115,7 +94,7 @@ export function groupArtifactsByProject(workspaces: readonly WorkspaceSummary[],
 			)
 			.sort(newestFirst);
 		if (rows.length === 0) continue;
-		groups.push({ id: sessionUiKey(workspace.id), name: workspace.name, isScratchpad, cloud: workspace.kind === "cloud", rows });
+		groups.push({ id: sessionUiKey(workspace.id), name: workspace.name, isScratchpad, rows });
 	}
 	return groups.sort((left, right) => newestFirst(left.rows[0], right.rows[0]));
 }
@@ -140,14 +119,14 @@ export function withKeptArtifacts(
 	const touched = new Set<number>();
 	for (const set of kept) {
 		const project = set.projectId
-			? projects.find((candidate) => candidate.id === set.projectId && candidate.kind !== "cloud" && candidate.id !== STANDALONE_WORKSPACE_ID)
+			? projects.find((candidate) => candidate.id === set.projectId && candidate.id !== STANDALONE_WORKSPACE_ID)
 			: undefined;
 		const rows = keptArtifactRows(set, project?.id);
 		if (rows.length === 0) continue;
 		const groupId = project ? sessionUiKey(project.id) : NO_PROJECT_GROUP_ID;
 		let index = out.findIndex((group) => group.id === groupId);
 		if (index === -1) {
-			index = out.push({ id: groupId, name: project?.name ?? noProjectName, isScratchpad: false, cloud: false, rows: [] }) - 1;
+			index = out.push({ id: groupId, name: project?.name ?? noProjectName, isScratchpad: false, rows: [] }) - 1;
 		} else if (!touched.has(index)) {
 			out[index] = { ...out[index], rows: [...out[index].rows] };
 		}
@@ -197,8 +176,8 @@ export function artifactCount(groups: readonly ArtifactGroup[]): number {
 	return groups.reduce((total, group) => total + group.rows.length, 0);
 }
 
-/** Where an artifact lives: written on this machine, or in a cloud session. */
-export type ArtifactLocation = "local" | "cloud";
+/** Where an artifact lives: written on this machine. */
+export type ArtifactLocation = "local";
 
 /** The file type the Artifacts page filters by; pages, Markdown, PDFs and other files are documents. */
 export type ArtifactType = "image" | "video" | "document";
@@ -213,9 +192,8 @@ export function artifactType(row: Pick<ArtifactRow, "path">): ArtifactType {
 	return "document";
 }
 
-/** Where a row lives: a cloud session (a Cloud project's rows always are), or this computer. */
-export function artifactLocation(row: Pick<ArtifactRow, "cloud">, group: Pick<ArtifactGroup, "cloud">): ArtifactLocation {
-	if (group.cloud || row.cloud) return "cloud";
+/** Where a row lives: always this computer. */
+export function artifactLocation(): ArtifactLocation {
 	return "local";
 }
 
@@ -231,26 +209,18 @@ export type ArtifactFilters = {
 	types?: readonly ArtifactType[];
 	/** Undefined for anyone's. */
 	owner?: ArtifactOwner;
-	/** The control-plane user ID that owner compares a cloud session's creator with. */
-	cloudUserId?: string;
 	/** Keys (artifactKey) of the only rows to keep, for the Pinned filter; undefined keeps every row. */
 	onlyKeys?: ReadonlySet<string>;
 };
 
-/** Whether an artifact is this person's ("mine") or someone else's they can see ("shared"). */
-export type ArtifactOwner = "mine" | "shared";
+/** Whose an artifact is: every artifact on this computer is this person's. */
+export type ArtifactOwner = "mine";
 
-export const ARTIFACT_OWNERS: readonly ArtifactOwner[] = ["mine", "shared"];
+export const ARTIFACT_OWNERS: readonly ArtifactOwner[] = ["mine"];
 
-/**
- * Whose an artifact is. A file on this machine or a remote host is this
- * person's; a cloud session's belongs to whoever started it. A session with
- * no creator on record, or one read before this person's control-plane ID is
- * known, counts as theirs, as canChangeSessionArtifacts first treats it. A
- */
-export function artifactOwner(row: Pick<ArtifactRow, "cloud">, cloudUserId: string | undefined): ArtifactOwner {
-	const creator = row.cloud?.createdByUserId;
-	return creator && cloudUserId && creator !== cloudUserId ? "shared" : "mine";
+/** Whose an artifact is: always this person's. */
+export function artifactOwner(): ArtifactOwner {
+	return "mine";
 }
 
 /**
@@ -271,8 +241,8 @@ export function filterArtifactGroups(groups: readonly ArtifactGroup[], filters: 
 			return {
 				...group,
 				rows: group.rows.filter((row) =>
-					(!location || artifactLocation(row, group) === location)
-					&& (!filters.owner || artifactOwner(row, filters.cloudUserId) === filters.owner)
+					(!location || artifactLocation() === location)
+					&& (!filters.owner || artifactOwner() === filters.owner)
 					&& (!filters.onlyKeys || filters.onlyKeys.has(artifactKey(row)))
 					&& (types.length === 0 || types.includes(artifactType(row)))
 					&& (groupMatches
@@ -291,11 +261,9 @@ export function filterArtifactGroups(groups: readonly ArtifactGroup[], filters: 
 export function artifactLocationCounts(groups: readonly ArtifactGroup[], filters: ArtifactFilters, scratchpadName?: string): ReadonlyMap<ArtifactLocation | "all", number> {
 	const counts = new Map<ArtifactLocation | "all", number>([["all", 0]]);
 	for (const group of filterArtifactGroups(groups, { ...filters, location: undefined }, scratchpadName)) {
-		for (const row of group.rows) {
-			const location = artifactLocation(row, group);
-			counts.set(location, (counts.get(location) ?? 0) + 1);
-			counts.set("all", (counts.get("all") ?? 0) + 1);
-		}
+		const location = artifactLocation();
+		counts.set(location, (counts.get(location) ?? 0) + group.rows.length);
+		counts.set("all", (counts.get("all") ?? 0) + group.rows.length);
 	}
 	return counts;
 }

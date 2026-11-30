@@ -26,11 +26,6 @@ const {
 	postMock,
 	patchMock,
 	workspaceQueryMock,
-	cloudProjectsMock,
-	spawnCloudOrchestratorMock,
-	offeringMock,
-	participantsMock,
-	shareDialogMock,
 	routerListeners,
 	fakeRouter,
 } = vi.hoisted(() => {
@@ -53,11 +48,6 @@ const {
 		postMock: vi.fn(),
 		patchMock: vi.fn(),
 		workspaceQueryMock: vi.fn(),
-		cloudProjectsMock: vi.fn((): { id: string; config?: object }[] | undefined => undefined),
-		spawnCloudOrchestratorMock: vi.fn(),
-		offeringMock: vi.fn((): Record<string, unknown> => ({ defaultProvider: "coder" })),
-		participantsMock: vi.fn((): ReadonlyMap<string, unknown[]> => new Map()),
-		shareDialogMock: vi.fn(),
 	};
 });
 
@@ -72,11 +62,9 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../hooks/useWorkspaceQuery", () => ({
 	workspaceQueryKey: ["workspaces"],
 	remoteWorkspaceQueryKey: () => ["remote-workspaces"],
-	cloudSessionsQueryKey: ["cloud-sessions"],
 	useWorkspaceQuery: workspaceQueryMock,
 	useRemoteProjectQuery: () => ({ data: undefined, isError: false, isSuccess: false }),
 	useRemoteHostWorkspacesQuery: () => ({ data: undefined, isError: false, isSuccess: false }),
-	useCloudProjectsQuery: () => ({ data: cloudProjectsMock() }),
 	useWorkspaceScope: (projectId?: string) => {
 		const query = workspaceQueryMock();
 		return {
@@ -120,12 +108,6 @@ vi.mock("../lib/bridge", () => ({
 			onPreviousTabShortcut: () => () => {},
 			onNextTabShortcut: () => () => {},
 			setCloseShellTerminalShortcutEnabled: () => {},
-		},
-		cloud: {
-			getSession: vi.fn().mockResolvedValue(null),
-			onSessionChanged: vi.fn(() => () => {}),
-			signIn: vi.fn().mockResolvedValue(undefined),
-			signOut: vi.fn().mockResolvedValue(undefined),
 		},
 		clipboard: {
 			writeText: vi.fn(),
@@ -191,50 +173,14 @@ beforeEach(() => {
 	workspaceQueryMock.mockReset().mockReturnValue({ data: [], isError: false });
 	appMemoryMock.mockReset().mockReturnValue({ data: undefined, isError: false });
 	sessionMemoryMock.mockReset().mockReturnValue({ data: undefined, isError: false });
-	offeringMock.mockReset().mockReturnValue({ defaultProvider: "coder" });
-	participantsMock.mockReset().mockReturnValue(new Map());
-	shareDialogMock.mockReset();
 });
 
 describe("SessionsBoard", () => {
-	it("leaves a Cloud standalone agent's project for Home: it has no board", async () => {
-		workspaceQueryMock.mockReturnValue({
-			data: [{ id: "agent-1", name: "Fix the flake", kind: "cloud", standaloneAgent: true, path: "", sessions: [] }],
-			isSuccess: true,
-		});
-		renderBoard("agent-1");
-		await waitFor(() => expect(navigateMock).toHaveBeenCalledWith({ to: "/", replace: true }));
-	});
-
-
-
-
-	it("offers a guest of a shared project no Task, orchestrator or missing-orchestrator notice", () => {
-		const worker = boardSession({ id: "s1", title: "Upgrade to React 20", status: "working", cloud: { orgId: "org-elsewhere", shared: true } });
-		workspaceQueryMock.mockReturnValue({ data: [{ ...workspaceWithSessions([worker]), kind: "cloud", cloudOrgId: "org-elsewhere", shared: { byName: "Asha" } }], isSuccess: true });
-		renderBoard("p1");
-		expect(screen.queryByRole("button", { name: /^(Task|New task)$/ })).toBeNull();
-		expect(screen.queryByText("No orchestrator is running for this project.")).toBeNull();
-	});
-
-	it("keeps Task and the missing-orchestrator notice on the owner's own project", () => {
-		const worker = boardSession({ id: "s1", title: "Upgrade to React 20", status: "working", cloud: { orgId: "org-mine" } });
-		workspaceQueryMock.mockReturnValue({ data: [{ ...workspaceWithSessions([worker]), kind: "cloud", cloudOrgId: "org-mine" }], isSuccess: true });
+	it("keeps Task and the missing-orchestrator notice on a project", () => {
+		const worker = boardSession({ id: "s1", title: "Upgrade to React 20", status: "working" });
+		workspaceQueryMock.mockReturnValue({ data: [workspaceWithSessions([worker])], isSuccess: true });
 		renderBoard("p1");
 		expect(screen.getAllByRole("button", { name: /^(Task|New task)$/ }).length).toBeGreaterThan(0);
-	});
-
-	it("leaves an unflagged cloud project on its board", () => {
-		workspaceQueryMock.mockReturnValue({ data: [{ id: "p1", name: "Cloud project", kind: "cloud", path: "", sessions: [] }], isSuccess: true });
-		cloudProjectsMock.mockReturnValue([{ id: "p1", config: { sandboxProvider: "freestyle" } }]);
-		spawnCloudOrchestratorMock.mockReset();
-		try {
-			renderBoard("p1");
-			expect(screen.getByTestId("board")).toBeInTheDocument();
-			expect(spawnCloudOrchestratorMock).not.toHaveBeenCalled();
-		} finally {
-			cloudProjectsMock.mockReturnValue(undefined);
-		}
 	});
 
 	it("shows the orchestrator launch surface immediately after project setup", () => {
@@ -354,7 +300,7 @@ describe("SessionsBoard", () => {
 		expect(await screen.findByTestId("session-memory-stacked")).toBeInTheDocument();
 	});
 
-	it.each(["single_repo", "multi_repo", "cloud", "standalone", undefined] as const)("hides the cue runner for %s projects", (kind) => {
+	it.each(["single_repo", "multi_repo", "standalone", undefined] as const)("hides the cue runner for %s projects", (kind) => {
 		workspaceQueryMock.mockReturnValue({
 			data: [{ ...workspaceWithSessions([]), kind }],
 			isError: false,

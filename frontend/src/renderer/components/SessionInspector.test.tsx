@@ -2150,7 +2150,6 @@ describe("SessionInspector PR section", () => {
   it.each([
     { activity: { state: "idle", lastActivityAt: "2026-06-15T10:00:00Z" } },
     { mode: "chat" },
-    { cloud: { orgId: "org-1" } },
     { provider: "opencode" },
     { isTerminated: true },
   ] satisfies Partial<WorkspaceSession>[])("hides Stop turn for an ineligible session %j", (overrides) => {

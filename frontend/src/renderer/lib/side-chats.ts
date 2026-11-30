@@ -12,7 +12,6 @@ export function useSideChatsAvailable(session: WorkspaceSession | undefined): bo
 	return Boolean(
 		session &&
 			session.mode === "chat" &&
-			!session.cloud &&
 			!session.isTerminated,
 	);
 }

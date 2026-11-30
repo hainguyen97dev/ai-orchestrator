@@ -315,7 +315,6 @@
   {"glob": "frontend/src/renderer/*/pr-*", "area": "scm-git"},
   {"glob": "frontend/src/renderer/*/session-branch*", "area": "scm-git"},
   {"glob": "frontend/src/renderer/*/session-git*", "area": "scm-git"},
-  {"glob": "frontend/src/renderer/*/Coder*", "area": "cloud-control-plane"},
   {"glob": "frontend/src/renderer/*/Automations*", "area": "automation-notifications"},
   {"glob": "frontend/src/renderer/*/Awake*", "area": "automation-notifications"},
   {"glob": "frontend/src/renderer/*/Cues*", "area": "automation-notifications"},

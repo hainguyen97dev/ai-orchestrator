@@ -20,7 +20,7 @@ import {
 } from "../../lib/onboarding-telemetry";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../../stores/ui-store";
-import { CLOUD_PROJECT_KIND, findProjectOrchestrator, STANDALONE_PROJECT_KIND } from "../../types/workspace";
+import { findProjectOrchestrator, STANDALONE_PROJECT_KIND } from "../../types/workspace";
 import { Button } from "../ui/button";
 
 // After setup, the real app walks the person through their first project and
@@ -350,7 +350,7 @@ export function GuidedTour() {
 	// The first step also ends when a project appears that wasn't there at the
 	// start (Add Project can land on its board a beat later).
 	const localProjectIds = workspaces
-		?.filter((project) => project.kind !== STANDALONE_PROJECT_KIND && project.kind !== CLOUD_PROJECT_KIND)
+		?.filter((project) => project.kind !== STANDALONE_PROJECT_KIND)
 		.map((project) => project.id);
 	const listKey = localProjectIds?.join("\n");
 	useEffect(() => {

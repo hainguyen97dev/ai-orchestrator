@@ -66,7 +66,6 @@ import {
 	isOrchestratorSession,
 	resolveNextNavigationAfterSessionKill,
 	workerSessions,
-	CLOUD_PROJECT_KIND,
 	ownScratchpadWorkspaces,
 	STANDALONE_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
@@ -503,9 +502,8 @@ type SidebarProps = {
 	onInitializeProject: (path: string) => Promise<void>;
 	/**
 	 * Removes the project optimistically; the shell owns feedback and rollback.
-	 * `cloud` tells a local project from a cloud project with the same id.
 	 */
-	onRemoveProject: (projectId: string, cloud: boolean) => void;
+	onRemoveProject: (projectId: string) => void;
 	/** Fixed shell chrome that also consumes the live sidebar width. */
 	resizeAuxiliaryTargetRef?: RefObject<HTMLElement | null>;
 };
@@ -529,7 +527,7 @@ function useSelection() {
 	const goUsage = useCallback(() => void navigate({ to: "/usage" }), [navigate]);
 	const goStandaloneBoard = useCallback(() => void navigate({ to: "/sessions" }), [navigate]);
 	const goGlobalSettings = useCallback(() => openGlobalSettings(), [openGlobalSettings]);
-	const goSettings = useCallback((projectId: string, cloudOrgId?: string) => openProjectSettings(projectId, { cloudOrgId }), [openProjectSettings]);
+	const goSettings = useCallback((projectId: string) => openProjectSettings(projectId), [openProjectSettings]);
 	const goProject = useCallback(
 		(projectId: string) => void navigate({ to: "/projects/$projectId", params: { projectId } }),
 		[navigate],
@@ -734,7 +732,7 @@ export const Sidebar = memo(function Sidebar({
 	// Kept artifacts are listed there too.
 	const kept = useKeptArtifacts().data;
 	const artifactTotal = useMemo(
-		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(workspaces.filter((workspace) => workspace.kind !== "cloud")), kept, workspaces, "")),
+		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(workspaces), kept, workspaces, "")),
 		[workspaces, kept],
 	);
 	const existingProjectPaths = useMemo(
@@ -911,8 +909,7 @@ export const Sidebar = memo(function Sidebar({
 
 	// The ad hoc group is a bucket for projectless sessions, not a project: it
 	// gets its own Sessions section above the project list rather than a
-	// project row appended to the end of it. The person's own Cloud standalone
-	// agents join it there; each keeps its project, which routes it.
+	// project row appended to the end of it.
 	const projectWorkspaces = useMemo(() => {
 		const scratchpads = new Set(ownScratchpadWorkspaces(orderedWorkspaces));
 		return orderedWorkspaces.filter((workspace) => !scratchpads.has(workspace));
@@ -1367,7 +1364,7 @@ type ProjectItemProps = {
 	projectDragInProgress: boolean;
 	consumeDragClick: (id: string) => boolean;
 	onToggle: (projectId: string) => void;
-	onRemoveProject: (projectId: string, cloud: boolean) => void;
+	onRemoveProject: (projectId: string) => void;
 	onProjectDragStart: (event: ReactDragEvent<HTMLElement>, projectId: string) => void;
 	onProjectDragEnd: () => void;
 	onProjectDragOver: (event: ReactDragEvent<HTMLElement>, overId: string) => void;
@@ -1424,9 +1421,6 @@ const ProjectItem = memo(function ProjectItem({
 	const { t } = useTranslation();
 	const nameWithHost = hostLabel ? `${workspace.name} · ${hostLabel}` : workspace.name;
 	const isStandalone = workspace.id === STANDALONE_WORKSPACE_ID;
-	// A Cloud standalone agent (here, one shared with the person) is one
-	// session: it has no board, orchestrator or project settings to offer.
-	const isAgent = workspace.standaloneAgent === true;
 	const activeProjectMatches = selection.activeProjectId === workspace.id;
 	const projectHeaderRef = useRef<HTMLDivElement>(null);
 	const projectSessionsRef = useRef<HTMLDivElement>(null);
@@ -1450,15 +1444,9 @@ const ProjectItem = memo(function ProjectItem({
 	// Keep completed PR sessions reachable while their runtime still exists.
 	// Only termination removes a worker from the sidebar; archived sessions stay
 	// reachable through SessionsBoard.
-	// A project shared from another organization lists every session shared
-	// with this person, its orchestrator included: a guest has no orchestrator
-	// of their own to reach it through.
 	const visibleSessions = useMemo(
-		() => (workspace.shared
-			? [...workspace.sessions].sort((a, b) => Number(isOrchestratorSession(b)) - Number(isOrchestratorSession(a)))
-			: sortedWorkerSessions(workspace.sessions)
-		).filter((session) => session.isTerminated !== true),
-		[workspace.sessions, workspace.shared],
+		() => sortedWorkerSessions(workspace.sessions).filter((session) => session.isTerminated !== true),
+		[workspace.sessions],
 	);
 	const projectNeedsInput = useMemo(() => visibleSessions.some(sessionNeedsInput), [visibleSessions]);
 	// What a collapsed project signals, strongest first: a session waiting on the
@@ -1554,7 +1542,7 @@ const ProjectItem = memo(function ProjectItem({
 		const nextRoute = resolveNextNavigationAfterSessionKill(workspace, killedSession.id, sessions);
 		if (nextRoute.target === "session") {
 			selection.goSession(workspace.id, nextRoute.sessionId);
-		} else if (workspace.id === STANDALONE_WORKSPACE_ID || isAgent) {
+		} else if (workspace.id === STANDALONE_WORKSPACE_ID) {
 			selection.goHome();
 		} else {
 			selection.goProject(workspace.id);
@@ -1587,7 +1575,7 @@ const ProjectItem = memo(function ProjectItem({
 		}
 		if (orchestrator) {
 			// Mirrors useProjectOrchestratorAction; both launchers must stay in step.
-			if (canResumeOrchestrator && workspace.kind !== "cloud") {
+			if (canResumeOrchestrator) {
 				setIsSpawning(true);
 				try {
 					// Start the resume, then open the chat while it runs; its
@@ -1612,8 +1600,6 @@ const ProjectItem = memo(function ProjectItem({
 			goOrchestrator(orchestrator.id);
 			return;
 		}
-		// A guest cannot start an orchestrator in someone else's project.
-		if (workspace.shared) return;
 		setIsSpawning(true);
 		try {
 			// A project that lost its orchestrator agent starts on the ranked
@@ -1643,14 +1629,6 @@ const ProjectItem = memo(function ProjectItem({
 			toggleDisclosure();
 			return;
 		}
-		// A Cloud standalone agent listed here (one shared with the person) has
-		// no board: its row opens its one session.
-		if (workspace.standaloneAgent) {
-			if (!expanded) toggleDisclosure();
-			const agentSession = workerSessions(workspace.sessions)[0];
-			if (agentSession) selection.goSession(workspace.id, agentSession.id);
-			return;
-		}
 		if (!expanded) {
 			toggleDisclosure();
 			selection.goProject(workspace.id);
@@ -1672,7 +1650,6 @@ const ProjectItem = memo(function ProjectItem({
 
 
 	const removeProject = () => setConfirmOpen(true);
-	const isCloudProject = workspace.kind === CLOUD_PROJECT_KIND;
 	const copyToClipboard = useCopyToClipboard();
 	// Pins are a local list preference; remote host rows and the Scratchpad
 	// have their own sections and are not pinnable.
@@ -1698,18 +1675,15 @@ const ProjectItem = memo(function ProjectItem({
 		// and the Cmd+K command are.
 		const archivedCount = isStandalone ? 0 : workerSessions(workspace.sessions).filter(isArchivedSession).length;
 		return [
-			// A new task in someone else's agent is a dead end: it takes no session but its own.
-			...(!isAgent
-				? [{
-					kind: "item" as const,
-					id: "new-task",
-					icon: <Plus aria-hidden="true" />,
-					label: t("shell.newTask"),
-					disabled: isProjectRestarting,
-					onSelect: () => requestNewTask(workspace.id),
-				}]
-				: []),
-			...(!isStandalone && !isAgent && (!workspace.shared || orchestrator)
+			{
+				kind: "item" as const,
+				id: "new-task",
+				icon: <Plus aria-hidden="true" />,
+				label: t("shell.newTask"),
+				disabled: isProjectRestarting,
+				onSelect: () => requestNewTask(workspace.id),
+			},
+			...(!isStandalone
 				? [{
 					kind: "item" as const,
 					id: "orchestrator",
@@ -1719,7 +1693,7 @@ const ProjectItem = memo(function ProjectItem({
 					onSelect: () => void openOrchestrator(),
 				}]
 				: []),
-			...(!isStandalone && !isAgent
+			...(!isStandalone
 				? [{
 					kind: "item" as const,
 					id: "board",
@@ -1760,25 +1734,23 @@ const ProjectItem = memo(function ProjectItem({
 					onSelect: () => setProjectPinned(workspace.id, !isPinned),
 				}]
 				: []),
-			...(!isStandalone && !isAgent
+			...(!isStandalone
 				? [
 					{
 						kind: "item" as const,
 						id: "settings",
 						icon: <Settings aria-hidden="true" />,
 						label: t("shell.projectSettings"),
-						onSelect: () => selection.goSettings(workspace.id, workspace.cloudOrgId),
+						onSelect: () => selection.goSettings(workspace.id),
 					},
-					// A project shared from another organization is its organization's to delete.
-					...(workspace.shared ? [] : [{
+					{
 						kind: "item" as const,
 						id: "remove",
 						icon: <Trash2 aria-hidden="true" />,
-						// A Cloud project is deleted for good; a local one only leaves the sidebar.
-						label: isCloudProject ? t("shell.deleteCloudProjectTitle") : t("shell.removeProjectTitle"),
+						label: t("shell.removeProjectTitle"),
 						destructive: true,
 						onSelect: removeProject,
-					}]),
+					},
 				]
 				: []),
 		];
@@ -1788,7 +1760,7 @@ const ProjectItem = memo(function ProjectItem({
 	// and the shell reports the outcome with a toast.
 	const handleConfirmRemove = () => {
 		setConfirmOpen(false);
-		onRemoveProject(workspace.id, workspace.kind === CLOUD_PROJECT_KIND);
+		onRemoveProject(workspace.id);
 	};
 
 	return (
@@ -1981,9 +1953,7 @@ const ProjectItem = memo(function ProjectItem({
 										<TooltipContent>{t("shell.openNewAgent")}</TooltipContent>
 									</Tooltip>
 								) : null}
-								{/* A guest may open a shared orchestrator but never start one, and the
-								    project's own actions belong to its organization. */}
-								{!isStandalone && (!workspace.shared || orchestrator) ? (
+								{!isStandalone ? (
 									<>
 										<Tooltip>
 											<TooltipTrigger asChild>
@@ -2029,7 +1999,7 @@ const ProjectItem = memo(function ProjectItem({
 										</Tooltip>
 									</>
 								) : null}
-								{workspace.shared || isStandalone ? null : (
+								{isStandalone ? null : (
 									<>
 										<DropdownMenu>
 											<DropdownMenuTrigger asChild>
@@ -2099,16 +2069,13 @@ const ProjectItem = memo(function ProjectItem({
 					<ConfirmDialog
 						open={confirmOpen}
 						onOpenChange={setConfirmOpen}
-						title={isCloudProject ? t("shell.deleteCloudProjectTitle") : t("shell.removeProjectTitle")}
+						title={t("shell.removeProjectTitle")}
 						description={
 							<>
 								<p className="text-sm font-medium text-foreground">
-									{isCloudProject
-										? t("shell.deleteCloudProjectLead", { name: workspace.name })
-										: t("shell.removeProjectLead", { name: workspace.name })}
+									{t("shell.removeProjectLead", { name: workspace.name })}
 								</p>
-								{/* The lead already says a Cloud project is deleted for good. */}
-								{isCloudProject ? null : <p className="mt-1 text-xs text-muted-foreground">{t("shell.removeProjectBody")}</p>}
+								<p className="mt-1 text-xs text-muted-foreground">{t("shell.removeProjectBody")}</p>
 								{openPullRequestCount > 0 ? (
 									<p className="mt-2 text-xs font-medium text-error">
 										{t("shell.removeProjectOpenPrWarning", { count: openPullRequestCount })}
@@ -2116,7 +2083,7 @@ const ProjectItem = memo(function ProjectItem({
 								) : null}
 							</>
 						}
-						confirmLabel={isCloudProject ? t("shell.deleteCloudProjectConfirm") : t("shell.remove")}
+						confirmLabel={t("shell.remove")}
 						destructive
 						onConfirm={handleConfirmRemove}
 					/>
@@ -2139,7 +2106,7 @@ function scratchpadArchivesSession(session: WorkspaceSession): boolean {
 	return !isOrchestratorSession(session) && isArchivedSession(session);
 }
 
-/** The Scratchpad section's own fields, for when it holds Cloud standalone agents alone. */
+/** The Scratchpad section's own fields. */
 function scratchpadSummary(name: string): Pick<WorkspaceSummary, "id" | "name" | "kind" | "path"> {
 	return { id: STANDALONE_WORKSPACE_ID, name, kind: STANDALONE_PROJECT_KIND, path: "" };
 }
@@ -2200,22 +2167,16 @@ function ScratchpadSection({
 		},
 		[sessions],
 	);
-	// A Cloud standalone agent opens on its own project's route, a local one on
-	// the scratchpad's.
-	const scratchpadRouteOf = (sessionId: string) => {
-		const session = workspace.sessions.find((candidate) => candidate.id === sessionId);
-		return session?.cloud ? session.workspaceId : STANDALONE_WORKSPACE_ID;
-	};
 	const openSession = useLatestCallback((sessionId: string) => {
 		recordManualWorkerOpen(sessionId);
-		selection.goSession(scratchpadRouteOf(sessionId), sessionId);
+		selection.goSession(STANDALONE_WORKSPACE_ID, sessionId);
 	});
 	const handleSessionKilled = useLatestCallback((killedSession: WorkspaceSession) => {
 		if (selection.activeSessionId !== killedSession.id) return;
 		const nextRoute = resolveNextNavigationAfterSessionKill(workspace, killedSession.id, sessions);
 		// An ad hoc agent has no project board to fall back to.
 		if (nextRoute.target === "session") {
-			selection.goSession(scratchpadRouteOf(nextRoute.sessionId), nextRoute.sessionId);
+			selection.goSession(STANDALONE_WORKSPACE_ID, nextRoute.sessionId);
 		} else {
 			selection.goHome();
 		}
@@ -2313,7 +2274,6 @@ function ScratchpadSection({
 						sessionIds={listedSessionIds}
 						activeSessionId={selection.activeSessionId}
 						indented={false}
-						cloudBadge
 						onReorder={commitSessionOrder}
 						onKilled={handleSessionKilled}
 						onOpen={openSession}
@@ -2353,14 +2313,12 @@ const SortableSessionRow = memo(function SortableSessionRow({
 	indented = true,
 	listIsDragging,
 	dropTransitionDisabled,
-	cloud,
 	onKilled,
 	onOpen,
 }: {
 	session: WorkspaceSession;
 	active: boolean;
 	consumeDragClick: (id: string) => boolean;
-	cloud?: boolean;
 	indented?: boolean;
 	listIsDragging: boolean;
 	dropTransitionDisabled: boolean;
@@ -2383,7 +2341,6 @@ const SortableSessionRow = memo(function SortableSessionRow({
 		<SessionRow
 			session={session}
 			active={active}
-			cloud={cloud}
 			indented={indented}
 			onKilled={onKilled}
 			onOpen={open}
@@ -2405,7 +2362,6 @@ function SessionReorderList({
 	activeSessionId,
 	indented = true,
 	plain = false,
-	cloudBadge = false,
 	onReorder,
 	onKilled,
 	onOpen,
@@ -2417,8 +2373,6 @@ function SessionReorderList({
 	sessionIds: string[];
 	activeSessionId?: string;
 	indented?: boolean;
-	/** Badge Cloud sessions, in a list (the Scratchpad) that mixes them with local ones. */
-	cloudBadge?: boolean;
 	/** While a project is being dragged, leave the session lists as plain rows:
 	 *  otherwise every expanded project's DnD context measures its sortable
 	 *  descendants on drop. */
@@ -2473,7 +2427,6 @@ function SessionReorderList({
 						key={session.id}
 						session={session}
 						active={activeSessionId === session.id}
-						cloud={cloudBadge && Boolean(session.cloud)}
 						indented={indented}
 						onKilled={onKilled}
 						onOpen={() => onOpen(session.id)}
@@ -2501,7 +2454,6 @@ function SessionReorderList({
 							session={session}
 							active={activeSessionId === session.id}
 							consumeDragClick={dragClickGuard.consumeClick}
-							cloud={cloudBadge && Boolean(session.cloud)}
 							indented={indented}
 							listIsDragging={listDragging}
 							dropTransitionDisabled={dropTransitionDisabledId === session.id}
@@ -2526,7 +2478,6 @@ const SessionRow = memo(function SessionRow({
 	session,
 	active,
 	hostLabel,
-	cloud = false,
 	indented = true,
 	listIsDragging = false,
 	onKilled,
@@ -2536,8 +2487,6 @@ const SessionRow = memo(function SessionRow({
 	session: WorkspaceSession;
 	active: boolean;
 	hostLabel?: string;
-	/** Mark the row as a Cloud session, in a list (the Scratchpad) that mixes them with local ones. */
-	cloud?: boolean;
 	indented?: boolean;
 	listIsDragging?: boolean;
 	/** Project drags pause nested session projection work. */
@@ -2585,7 +2534,7 @@ const SessionRow = memo(function SessionRow({
 	const suppressTouchOpenRef = useRef(false);
 	const hoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	// A remote chat prefetches its page too; only a local agent can be woken from here.
-	const canPrefetchChat = session.mode === "chat" && !session.cloud && !active && !listIsDragging && !reorder?.isDragging;
+	const canPrefetchChat = session.mode === "chat" && !active && !listIsDragging && !reorder?.isDragging;
 	const canPrefetch = canPrefetchChat;
 	useEffect(() => () => clearTimeout(hoverTimerRef.current), [canPrefetch]);
 	const resumeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -2611,16 +2560,13 @@ const SessionRow = memo(function SessionRow({
 				void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id) });
 			});
 	};
-	// A session shared from another organization is the sharer's to name.
-	const renamable = !session.cloud?.shared;
 	const beginRename = useCallback(() => {
-		if (!renamable) return;
 		// The editor replaces the row, unmounting a context menu that is still
 		// open. Radix reports that close from an effect the unmount skips, so
 		// contextMenuOpen would stay true and keep the preview off for good.
 		setContextMenuOpen(false);
 		rename.begin();
-	}, [rename.begin, renamable]);
+	}, [rename.begin]);
 	// Owned here so both the hover Archive button and the context menu open the same confirm.
 	const [archiveOpen, setArchiveOpen] = useState(false);
 
@@ -2698,7 +2644,7 @@ const SessionRow = memo(function SessionRow({
 							data-testid={undefined}
 							aria-keyshortcuts="F2"
 							data-telemetry-id="sidebar.session_row"
-							aria-label={t("shell.openSession", { title: [session.title, hostLabel, cloud ? t("shell.cloudProjectBadge") : undefined].filter(Boolean).join(" · ") })}
+							aria-label={t("shell.openSession", { title: [session.title, hostLabel].filter(Boolean).join(" · ") })}
 							className={cn(
 								"flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg py-0 pl-1.5 text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring",
 								(session.isPinned || (session.lastInteractionAt ?? session.lastUserMessageAt)) ? "pr-[36px]" : "pr-2.5",
@@ -2799,8 +2745,7 @@ const SessionRow = memo(function SessionRow({
 			</HoverCardContent>
 			</HoverCard>
 			<ContextMenuContent className="min-w-44">
-				{/* Archiving is the owner workspace's; a guest's archive would always be refused. */}
-				<SessionContextMenuItems onArchive={session.cloud?.shared ? undefined : () => setArchiveOpen(true)} onRename={beginRename} session={session} />
+				<SessionContextMenuItems onArchive={() => setArchiveOpen(true)} onRename={beginRename} session={session} />
 			</ContextMenuContent>
 		</ContextMenu>
 	);
@@ -2862,7 +2807,7 @@ const SessionActions = memo(function SessionActions({
 	};
 
 	const pinned = session.isPinned === true;
-	const pinButton = session.cloud?.shared ? null : (
+	const pinButton = (
 		<Button
 			size="icon-xs"
 			variant="quiet"
@@ -2897,36 +2842,33 @@ const SessionActions = memo(function SessionActions({
 				data-session-action-buttons=""
 			>
 				{pinned ? null : pinButton}
-				{/* Archiving is the owner workspace's; a guest's archive would always be refused. */}
-				{session.cloud?.shared ? null : (
-					<SessionArchiveDialog
-						onConfirm={confirmArchive}
-						onOpenChange={onArchiveOpenChange}
-						open={archiveOpen}
-						session={session}
-						trigger={
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<span className="inline-flex">
-										<Button
-											size="icon-xs"
-											variant="quiet"
-											data-telemetry-id="sidebar.session_archive"
-											aria-label={t("shell.archiveSession")}
-											className={SESSION_ACTION_CLASS}
-											disabled={isKilling}
-											onClick={handleArchive}
-											type="button"
-										>
-											<Archive aria-hidden="true" />
-										</Button>
-									</span>
-								</TooltipTrigger>
-								<TooltipContent side="top">{t("shell.archiveSession")}</TooltipContent>
-							</Tooltip>
-						}
-					/>
-				)}
+				<SessionArchiveDialog
+					onConfirm={confirmArchive}
+					onOpenChange={onArchiveOpenChange}
+					open={archiveOpen}
+					session={session}
+					trigger={
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<span className="inline-flex">
+									<Button
+										size="icon-xs"
+										variant="quiet"
+										data-telemetry-id="sidebar.session_archive"
+										aria-label={t("shell.archiveSession")}
+										className={SESSION_ACTION_CLASS}
+										disabled={isKilling}
+										onClick={handleArchive}
+										type="button"
+									>
+										<Archive aria-hidden="true" />
+									</Button>
+								</span>
+							</TooltipTrigger>
+							<TooltipContent side="top">{t("shell.archiveSession")}</TooltipContent>
+						</Tooltip>
+					}
+				/>
 				{/* A pinned row keeps its pin in the last slot, where its resting
 				    mark sits, so hovering adds archive beside it without moving it. */}
 				{pinned ? pinButton : null}

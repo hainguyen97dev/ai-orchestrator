@@ -40,10 +40,10 @@ describe("FileMediaPreview", () => {
 
 
 
-	it("shows a cloud image from its control-plane link", () => {
-		const source = { kind: "artifact" as const, cloud: true, rawUrl: "https://cp.test/api/cloud/v1/artifact-files/t/chart.png?v=1" };
+	it("shows an artifact image from an absolute link", () => {
+		const source = { kind: "artifact" as const, rawUrl: "https://files.test/artifact-files/t/chart.png?v=1" };
 		render(<FileMediaPreview kind="image" path="chart.png" sessionId="session-1" source={source} version={1} />);
-		expect(screen.getByLabelText("chart.png").getAttribute("src")).toContain("https://cp.test/api/cloud/v1/artifact-files/t/chart.png");
+		expect(screen.getByLabelText("chart.png").getAttribute("src")).toContain("https://files.test/artifact-files/t/chart.png");
 	});
 
 	it("streams local artifacts through the explicit loopback artifact route", () => {

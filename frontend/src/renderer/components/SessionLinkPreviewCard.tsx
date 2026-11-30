@@ -152,7 +152,6 @@ export function SessionLinkPreviewCard({
 	onOpen,
 }: {
 	href: string;
-	sourceKind?: "cloud";
 	/** Opens the session through the same path as clicking the link itself. */
 	onOpen?: () => void;
 }) {
@@ -308,12 +307,11 @@ function ArtifactTablePreview({ rows }: { rows: string[][] }) {
 	);
 }
 
-function ArtifactContentPreview({ artifact, session, remote }: { artifact: SessionArtifact; session: WorkspaceSession; remote: boolean }) {
+function ArtifactContentPreview({ artifact, session }: { artifact: SessionArtifact; session: WorkspaceSession }) {
 	const { t } = useTranslation();
 	// The frame allows same-origin, which is only safe on the dedicated inline artifact
-	// origin. A remote host's page URL carries a proxy capability token the page could
-	// read, so a remote or Cloud session shows the text excerpt instead.
-	const page = artifact.kind === "html" && !remote && artifact.inlineUrl && isInlineArtifactUrl(artifact.inlineUrl) ? artifact.inlineUrl : undefined;
+	// origin.
+	const page = artifact.kind === "html" && artifact.inlineUrl && isInlineArtifactUrl(artifact.inlineUrl) ? artifact.inlineUrl : undefined;
 	// The raw route serves an SVG as image/svg+xml, and an <img> runs none of its scripts.
 	const image = artifact.rawUrl && (isRasterImagePath(artifact.path) || isSvgPath(artifact.path)) ? artifact.rawUrl : undefined;
 	const file = useQuery({ ...sessionArtifactFileQueryOptions(session.id, artifact.path, artifact.rawUrl), enabled: Boolean(artifact.rawUrl) && !page && !image, staleTime: 30_000 });
@@ -346,7 +344,7 @@ function ArtifactContentPreview({ artifact, session, remote }: { artifact: Sessi
 	);
 }
 
-function ArtifactCardBody({ artifact, session, remote }: { artifact: SessionArtifact; session: WorkspaceSession; remote: boolean }) {
+function ArtifactCardBody({ artifact, session }: { artifact: SessionArtifact; session: WorkspaceSession }) {
 	const { t } = useTranslation();
 	const Icon = artifact.kind === "html" ? BrowserIcon : tabularDelimiter(artifact.path) ? Sheet : FileText;
 	const author = session.kind === "orchestrator" ? t("shell.orchestrator") : session.title;
@@ -362,7 +360,7 @@ function ArtifactCardBody({ artifact, session, remote }: { artifact: SessionArti
 				</p>
 			</div>
 			<div className="border-t border-border pt-2">
-				<ArtifactContentPreview artifact={artifact} session={session} remote={remote} />
+				<ArtifactContentPreview artifact={artifact} session={session} />
 			</div>
 		</div>
 	);
@@ -374,17 +372,15 @@ export function ArtifactPreviewCard({ artifact, session }: { artifact: SessionAr
 		// React bubbles portal clicks through the component tree, so stop them
 		// before they reach a clickable parent such as the board card.
 		<HoverCardContent collisionPadding={8} sideOffset={6} className="w-80 p-3" onClick={(event) => event.stopPropagation()}>
-			<ArtifactCardBody artifact={artifact} session={session} remote={Boolean(session.cloud)} />
+			<ArtifactCardBody artifact={artifact} session={session} />
 		</HoverCardContent>
 	);
 }
 
 export function ArtifactLinkPreviewCard({
 	href,
-	sourceKind,
 }: {
 	href: string;
-	sourceKind?: "cloud";
 }) {
 	const { t } = useTranslation();
 	const target = parseArtifactLink(href);
@@ -394,7 +390,7 @@ export function ArtifactLinkPreviewCard({
 	const artifact = target ? artifactAtPath(session?.artifactFiles, target.path) : undefined;
 	if (session && artifact) return (
 		<HoverCardContent collisionPadding={8} sideOffset={6} className="w-80 p-3">
-			<ArtifactCardBody artifact={artifact} session={session} remote={sourceKind === "cloud"} />
+			<ArtifactCardBody artifact={artifact} session={session} />
 		</HoverCardContent>
 	);
 	if (session) return (

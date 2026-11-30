@@ -65,7 +65,7 @@ export function ArtifactPreviewModal({ artifact, projectName, onClose }: {
 						<div className="relative z-10 flex shrink-0 items-center gap-0.5">
 							<ArtifactActionsMenu
 								artifact={artifact}
-								session={{ id: artifact.sessionId, cloud: artifact.cloud }}
+								session={{ id: artifact.sessionId }}
 								iconOnly
 								verticalDots
 								pinInMenu
@@ -102,7 +102,7 @@ function ArtifactPreviewBody({ artifact }: { artifact: ArtifactRow }) {
 	const page = artifact.kind === "html" && artifact.inlineUrl && isInlineArtifactUrl(artifact.inlineUrl) ? artifact.inlineUrl : undefined;
 	const contentUrl = artifactContentUrl(artifact.sessionId, artifact.path, artifact.rawUrl);
 	// A file the agent rewrites while it is open shows the new content.
-	useArtifactFileChanges({ id: artifact.sessionId, cloud: artifact.cloud }, true);
+	useArtifactFileChanges({ id: artifact.sessionId }, true);
 	if (page) {
 		return <ArtifactPageFrame className="h-full w-full border-0 bg-background" key={`${page}:${artifact.updatedAt}`} src={page} title={artifact.name} />;
 	}

@@ -79,7 +79,6 @@ import { getSessionRowIndicator } from "../lib/session-presentation";
 import { SessionStatusDot } from "./Sidebar";
 import { useKeybindingsStore } from "../stores/keybindings-store";
 import {
-	CLOUD_PROJECT_KIND,
 	findProjectOrchestrator,
 	isOrchestratorSession,
 	openPRs,
@@ -469,7 +468,7 @@ export const CommandPalette = memo(function CommandPalette() {
 				// A routed session is on screen even when it lives on a remote host
 				// this list does not hold; only a local one has a worktree here.
 				...(params.sessionId
-					? { session: currentSession && !currentSession.cloud ? "local" as const : "elsewhere" as const }
+					? { session: currentSession ? "local" as const : "elsewhere" as const }
 					: {}),
 			}),
 			...buildSettingsCommands(t, { developerMode, diagnostics, mac: isMac, prefs }),
@@ -501,7 +500,7 @@ export const CommandPalette = memo(function CommandPalette() {
 	const pinnedProjectIds = useSidebarOrderStore((state) => state.pinnedProjectIds);
 	const sessionMenuEntries = useSessionMenuEntries(menuSession, {
 		// Archive asks first, as from the sidebar; the confirm outlives the palette.
-		onArchive: menuSession && !menuSession.cloud?.shared ? () => {
+		onArchive: menuSession ? () => {
 			setArchiveTarget(menuSession);
 			closePalette();
 		} : undefined,
@@ -599,8 +598,7 @@ export const CommandPalette = memo(function CommandPalette() {
 	);
 	const findLocalChatWorkspace = useCallback(
 		(sessionId: string | undefined) => workspaces.find((workspace) =>
-			workspace.kind !== "cloud"
-			&& workspace.sessions.some((session) => session.id === sessionId && !session.cloud)),
+			workspace.sessions.some((session) => session.id === sessionId)),
 		[workspaces],
 	);
 	const findChatWorkspace = findLocalChatWorkspace;
@@ -935,10 +933,7 @@ export const CommandPalette = memo(function CommandPalette() {
 					useUiStore.getState().restartingProjectIds.has(action.projectId)
 					|| useUiStore.getState().provisioningProjectIds.has(sessionUiKey(action.projectId))
 				);
-				// New task opens a modal only for a cloud project; others get a page.
-				const taskOpensModal = action.kind === "open-new-task"
-					&& workspaces.some((workspace) => workspace.id === action.projectId && workspace.kind === CLOUD_PROJECT_KIND);
-				if (opensModal(action, taskOpensModal) && !blockedTask) beginModalHandoff();
+				if (opensModal(action) && !blockedTask) beginModalHandoff();
 				switch (action.kind) {
 					case "navigate":
 						navigateToTarget(action.target);
@@ -1478,10 +1473,8 @@ export const CommandPalette = memo(function CommandPalette() {
 });
 
 /** Whether a palette action closes the palette into another modal. */
-function opensModal(action: NonNullable<CommandItemModel["action"]>, taskOpensModal: boolean): boolean {
+function opensModal(action: NonNullable<CommandItemModel["action"]>): boolean {
 	switch (action.kind) {
-		case "open-new-task":
-			return taskOpensModal;
 		case "open-new-project":
 		case "open-session-import":
 		case "open-archive":

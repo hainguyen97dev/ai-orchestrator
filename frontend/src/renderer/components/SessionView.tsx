@@ -226,7 +226,6 @@ function reviewerChatFromReviews(data?: ReviewsResponse): ReviewerChatTarget | u
 
 type SessionViewProps = {
 	sessionId: string;
-	cloudOrgId?: string;
 	projectId?: string;
 };
 
@@ -244,7 +243,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	const workspaceQuery = useWorkspaceQuery({ enabled: true });
 	const workspaces = workspaceQuery.data ?? [];
 	const routedWorkspaces = projectId ? workspaces.filter((workspace) => workspace.id === projectId) : [];
-	const listedMatches = (projectId ? routedWorkspaces : workspaces.filter((workspace) => workspace.kind !== "cloud"))
+	const listedMatches = (projectId ? routedWorkspaces : workspaces)
 		.flatMap((workspace) => workspace.sessions.filter((candidate) => candidate.id === sessionId));
 	const listedSession = listedMatches.length === 1 ? listedMatches[0] : undefined;
 	const ambiguousRoute = listedMatches.length > 1 || Boolean(projectId && routedWorkspaces.length > 1 && !listedSession);
@@ -352,7 +351,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	const autoResumeFailed = autoResume.variables === sessionId && autoResume.isError;
 	useEffect(() => {
 		if (openedSession.current.key !== uiSessionId) openedSession.current = { key: uiSessionId, checked: false };
-		if (usesPreviewWorkspaceData || session?.cloud || !session || (daemonStatus.state !== "ready") ||
+		if (usesPreviewWorkspaceData || !session || (daemonStatus.state !== "ready") ||
 			(session.statusReadiness && session.statusReadiness !== "ready") || openedSession.current.checked) return;
 		if (!session.needsResume && !sessionAgentExited(session)) {
 			openedSession.current.checked = true;
@@ -397,7 +396,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	// The PRs are the ones the inspector shows, its summary as well as the
 	// session's facts, so a PR the summary found first keeps the tab it opened.
 	// Nothing closes until the summary has loaded.
-	const prSummaryQuery = useSessionScmSummary(session?.id, prView && Boolean(session) && !session?.cloud);
+	const prSummaryQuery = useSessionScmSummary(session?.id, prView && Boolean(session));
 	const prSummaries = prSummaryQuery.data?.prs;
 	const sessionPRUrls = session && prSummaries ? sessionPRDisplaySummaries(session, prSummaries).map((pr) => pr.url).join("\n") : undefined;
 	useEffect(() => {
@@ -498,23 +497,16 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 
 	useEffect(() => stopTerminalLiveResize, [stopTerminalLiveResize]);
 
-	const [terminalAttachment, setTerminalAttachment] = useState({ sessionId: "", attached: false });
-	const terminalAttached = terminalAttachment.sessionId === sessionId && terminalAttachment.attached;
-	const onSessionTerminalAttached = useCallback((attached: boolean) => {
-		setTerminalAttachment((current) => current.sessionId === sessionId && current.attached === attached
-			? current
-			: { sessionId, attached });
-	}, [sessionId]);
 	useEffect(() => {
-		if (session?.kind !== "orchestrator" || session.cloud || session.mode === "chat") return;
-		if (terminalAttached || session.provisionState === "failed") {
+		if (session?.kind !== "orchestrator" || session.mode === "chat") return;
+		if (session.provisionState === "failed") {
 			useUiStore.getState().setProjectProvisioning(session.workspaceId, false);
 		}
-	}, [session?.kind, session?.cloud, session?.mode, session?.provisionState, session?.workspaceId, terminalAttached]);
+	}, [session?.kind, session?.mode, session?.provisionState, session?.workspaceId]);
 	const reviewerQuery = useQuery({
 		queryKey: sessionReviewsQueryKey(sessionId),
 		enabled: Boolean(
-			(window.ao) && session && !session.cloud && sessionIsActive(session) && !isOrchestratorSession(session) && session.prs.length > 0,
+			(window.ao) && session && sessionIsActive(session) && !isOrchestratorSession(session) && session.prs.length > 0,
 		),
 		refetchInterval: (query) => {
 			const data = query.state.data as ReviewsResponse | undefined;
@@ -601,11 +593,10 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	// members that did not come back (a file tab, a closed shell) drop out
 	// when the tabs are reconciled.
 	const storedGroups = useSessionSplitGroups(uiSessionId);
-	// A Cloud session shows one file view at a time, so its files are never split.
 	// A PR's tab covers the whole center area, so it is never split either.
 	const splittableKeys = useMemo(
-		() => new Set([SESSION_TAB_KEY, ...resolvedAuxiliaryTabOrder.filter((key) => !prTabUrl(key) && !(session?.cloud && key.startsWith("file:")))]),
-		[resolvedAuxiliaryTabOrder, session?.cloud],
+		() => new Set([SESSION_TAB_KEY, ...resolvedAuxiliaryTabOrder.filter((key) => !prTabUrl(key))]),
+		[resolvedAuxiliaryTabOrder],
 	);
 	// Until the shell list loads, an absent shell is unknown rather than closed.
 	const shellListKnown = shellTerminalsQuery.data !== undefined;
@@ -719,7 +710,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	}, [
 		openShellTerminal,
 		sessionId,
-		session?.cloud,
 		session?.workspaceId,
 		setActiveShellTerminal,
 		uiSessionId,
@@ -1163,13 +1153,13 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 					onClose: () => closeCenterFile(path),
 					file: {
 						path: centerFileRequestsBySession[uiSessionId]?.[path]?.path ?? path,
-						remote: Boolean(session?.cloud),
+						remote: false,
 						sessionId,
 						source: centerFileRequestsBySession[uiSessionId]?.[path]?.source,
 					},
 				} satisfies TabMenuSpec,
 			})),
-		[activateCenterFile, closeCenterFile, dirtyFiles, mainActiveFilePath, fileTabs.openPaths, centerFileRequestsBySession, uiSessionId, session?.cloud, sessionId],
+		[activateCenterFile, closeCenterFile, dirtyFiles, mainActiveFilePath, fileTabs.openPaths, centerFileRequestsBySession, uiSessionId, sessionId],
 	);
 
 	const closeCenterPR = useCallback((url: string) => {
@@ -1292,7 +1282,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 		(chatTargetKind === "worker" || chatTargetKind === "reviewer" || chatTargetKind === "shell");
 	const chatViewActive =
 		session?.mode === "chat" &&
-		!session.cloud &&
 		(daemonStatus.state === "ready") &&
 		routedTerminalTarget.kind === "worker" &&
 		(!activeShellTerminalHandleId ||
@@ -1540,7 +1529,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 				return { ...base, kind: "session", session, canArchive };
 			}
 			if (filePath) {
-				return { ...base, kind: "file", file: { path: request?.path ?? filePath, remote: Boolean(session?.cloud), sessionId, source: request?.source } };
+				return { ...base, kind: "file", file: { path: request?.path ?? filePath, remote: false, sessionId, source: request?.source } };
 			}
 			return { ...base, kind: "plain" };
 		};
@@ -1606,7 +1595,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	// Agents split this session's panes with `ao pane` (where split panes are
 	// on, local sessions only). While this view is on screen the relay hands it their
 	// requests, and it reports what it shows whenever that changes.
-	const paneRelayEnabled = splitPanes && Boolean(session) && !session?.cloud;
+	const paneRelayEnabled = splitPanes && Boolean(session);
 	const describePaneTab = (key: string): PaneTabDescription => {
 		if (key === SESSION_TAB_KEY) return { key, kind: "session", title: sessionLabel };
 		if (key.startsWith("file:")) {
@@ -1735,7 +1724,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	// A file named by an agent: workspace-relative, or absolute inside this
 	// session's workspace.
 	const resolvePaneFile = async (rawPath: string): Promise<string> => {
-		if (session?.cloud) throw new PaneCommandError("UNSUPPORTED", "Files of a Cloud session are not split.");
 		const reference = normalizeWorkspaceFileReference(rawPath);
 		if (!isAbsoluteFileReference(reference)) {
 			const data = await fetchWorkspaceFiles();
@@ -1906,25 +1894,17 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	// docked or popped out, a registration only badges Artifacts instead of
 	// taking the view, so an agent registering screenshots as it iterates on a
 	// UI does not steal the running app.
-	// A cloud session's artifact list loads after the session itself, so it
-	// waits for that too.
 	// A local session whose listing failed reads as having none; the next good
 	// read can then open an existing artifact, which is harmless.
-	const registeredArtifactsBaselineRef = useRef<{ sessionId: string; keys: Set<string>; settled: boolean } | null>(null);
+	const registeredArtifactsBaselineRef = useRef<{ sessionId: string; keys: Set<string> } | null>(null);
 	const artifactFiles = session?.artifactFiles;
-	const artifactListUnsettled = Boolean(session?.artifactFilesPending);
 	useEffect(() => {
 		if (!hasInspector) return;
 		const registered = (artifactFiles ?? []).filter((file) => file.registered);
 		const keyOf = (file: SessionArtifact) => file.id ?? file.path;
 		const baseline = registeredArtifactsBaselineRef.current;
 		if (!baseline || baseline.sessionId !== uiSessionId) {
-			registeredArtifactsBaselineRef.current = { sessionId: uiSessionId, keys: new Set(registered.map(keyOf)), settled: !artifactListUnsettled };
-			return;
-		}
-		if (!baseline.settled) {
-			for (const file of registered) baseline.keys.add(keyOf(file));
-			baseline.settled = !artifactListUnsettled;
+			registeredArtifactsBaselineRef.current = { sessionId: uiSessionId, keys: new Set(registered.map(keyOf)) };
 			return;
 		}
 		// A rename keeps its id; a file without one counts as known under an old path.
@@ -1951,7 +1931,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 			return;
 		}
 		handleOpenArtifact({ path: newest.path });
-	}, [artifactFiles, browserPoppedOut, filesPoppedOut, handleOpenArtifact, hasBrowserContent, artifactListUnsettled, hasInspector, setArtifactsUnseen, showGlobalToast, t, terminated, uiSessionId]);
+	}, [artifactFiles, browserPoppedOut, filesPoppedOut, handleOpenArtifact, hasBrowserContent, hasInspector, setArtifactsUnseen, showGlobalToast, t, terminated, uiSessionId]);
 
 	// The toast's Open writes this session's inspector state through its own
 	// closure, so it must not outlive the session it was raised for.
@@ -2043,9 +2023,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 		const { line, nonce, path, source } = workspaceFileOpenRequest;
 		if (source === "artifact") {
 			handleOpenArtifact({ path });
-		} else if (session.cloud) {
-			prepareFilesInspector();
-			openCenterFile(path, { mode: "file" });
 		} else {
 			handleOpenFile(path, line);
 		}
@@ -2255,7 +2232,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 	useSessionShortcut(
 		"copy-session-path",
 		() => {
-			if (!session || session.cloud) return;
+			if (!session) return;
 			aoBridge.editorHandoff.copyWorkspacePath(sessionId).then(
 				() => showGlobalToast(t("shortcut.sessionPathCopied")),
 				(error: unknown) =>
@@ -2325,7 +2302,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 
 	const view = (
 		<div className="relative flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="session-detail">
-			{!session?.cloud && session?.mode !== "chat" && sessionAgentExited(session) && autoResume.variables === sessionId && autoResume.isError ? (
+			{session?.mode !== "chat" && sessionAgentExited(session) && autoResume.variables === sessionId && autoResume.isError ? (
 				<p className="px-4 py-2 text-xs text-error" role="alert">
 					{apiErrorMessage(autoResume.error)}
 				</p>
@@ -2458,7 +2435,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 									onCloseShellTerminal={closeShellTerminalByHandle}
 									onRenameShellTerminal={renameShellTerminalByHandle}
 									onSelectSessionTerminal={selectSessionTerminal}
-									onSessionTerminalAttached={onSessionTerminalAttached}
 									onSelectReviewerTerminal={selectReviewerTerminal}
 									onSelectReviewerChat={(target) => selectReviewerChat(target.reviewId)}
 									onSelectShellTerminal={selectShellTerminal}
@@ -2528,8 +2504,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 										const request = centerFileRequestsBySession[uiSessionId]?.[fileKey];
 										const token = request ? `${uiSessionId}:${fileKey}:${request.key}` : "";
 										// A file view stays mounted here and is only placed over its pane,
-										// for a Cloud session as for a local one: switching tabs keeps
-										// each file's mode, scroll and unsaved edit.
+										// switching tabs keeps each file's mode, scroll and unsaved edit.
 										const paneKey = `file:${fileKey}`;
 										const inPane = Boolean(shownLayout?.leaves.has(paneKey));
 										const visible = inPane || mainActiveFilePath === fileKey;
@@ -2605,7 +2580,7 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 								))
 								: null}
 							{/* Like a file tab, a PR's tab stays mounted behind the others: coming back finds the same section, scroll and half-written comment. */}
-							{session && !session.cloud ? prTabs.open.map((url) => (
+							{session ? prTabs.open.map((url) => (
 								<div className={cn("absolute inset-0 z-10", url !== activePRUrl && "invisible pointer-events-none [content-visibility:hidden]")} key={url}>
 									<PRTabPane
 										// Not on screen while a maximized Browser or Files covers the workspace.
@@ -2679,7 +2654,6 @@ export function SessionView({ sessionId, projectId }: SessionViewProps) {
 							view={inspectorView}
 							browserView={inspectorView === "browser" ? browserView : undefined}
 							session={session}
-							standaloneAgent={sessionWorkspace?.standaloneAgent === true}
 						/>
 					</SessionInspectorRail>
 				) : null}
