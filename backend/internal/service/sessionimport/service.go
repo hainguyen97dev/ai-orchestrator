@@ -19,8 +19,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	kimiadapter "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/kimi"
-
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/nativeconfig"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
@@ -510,16 +508,10 @@ func codexSegments(paths []string) []string {
 }
 
 // nativeID names the conversation as its reader will: the JSONL file name for
-// Claude and Qwen, the UUID after the timestamp for Pi, OMP and Kimchi, and
-// otherwise the key discovery set, such as Codex's thread id.
+// Claude, and otherwise the key discovery set, such as Codex's thread id.
 func (f sourceFiles) nativeID() string {
-	if len(f.paths) > 0 {
-		switch f.harness {
-		case domain.HarnessClaudeCode, domain.HarnessQwen:
-			return strings.TrimSuffix(filepath.Base(f.paths[0]), ".jsonl")
-		case domain.HarnessPi, domain.HarnessOMP, domain.HarnessKimchi:
-			return piFamilyNativeID(f.paths[0])
-		}
+	if len(f.paths) > 0 && f.harness == domain.HarnessClaudeCode {
+		return strings.TrimSuffix(filepath.Base(f.paths[0]), ".jsonl")
 	}
 	return f.key
 }
@@ -685,36 +677,17 @@ func (s *Service) Scan(ctx context.Context) (Preview, error) {
 // RefreshArchive rereads an imported conversation just before its first open,
 // so turns added in another app since the import stay in the visible history.
 // Once native preparation is checkpointed, retain the matching archive on
-// retries: later source turns need not exist in the pinned native copy. Kilo
-// and CodeWhale refresh their verified prepared copies until adoption.
+// retries: later source turns need not exist in the pinned native copy.
 func (s *Service) RefreshArchive(ctx context.Context, rec domain.SessionRecord) error {
 	source := rec.Metadata.ImportSource
-	if source == nil || source.Adopted {
+	if source == nil || source.Adopted || !HasImporter(rec.Harness) {
 		return nil
 	}
-	preparedKilo := rec.Harness == domain.HarnessKilocode && source.ResumeNativeID != ""
-	preparedCodewhale := rec.Harness == domain.HarnessCodewhale && source.ResumeNativeID != ""
-	preparedNative := preparedKilo || preparedCodewhale
-	if !preparedNative && (source.ResumeNativeID != "" || source.ResumeCwd != "") {
+	if source.ResumeNativeID != "" || source.ResumeCwd != "" {
 		return nil
 	}
 	root, nativeID, cwd := source.ConfigDir, source.NativeID, source.CWD
 	paths := []string{rec.Metadata.NativeTranscriptPath}
-	if preparedNative {
-		if source.ResumeConfigDir == "" || source.ResumeCwd == "" {
-			return errors.New("prepared native history has an incomplete binding")
-		}
-		root, nativeID, cwd = source.ResumeConfigDir, source.ResumeNativeID, source.ResumeCwd
-		if preparedKilo {
-			// Kilo's reader takes the row ID, not its db/id locator path.
-			paths = []string{nativeID}
-		} else {
-			if source.ResumeTranscriptPath == "" {
-				return errors.New("prepared CodeWhale history has no snapshot path")
-			}
-			paths = []string{source.ResumeTranscriptPath}
-		}
-	}
 	dests, err := s.destinations(ctx)
 	if err != nil {
 		return err
@@ -737,11 +710,8 @@ func (s *Service) RefreshArchive(ctx context.Context, rec domain.SessionRecord) 
 	if fresh.nativeID != nativeID {
 		return errors.New("the source no longer holds this conversation")
 	}
-	if preparedNative && canonical(fresh.cwd) != canonical(cwd) {
-		return errors.New("prepared native history no longer matches its workspace")
-	}
 	if len(fresh.messages) == 0 {
-		if !preparedNative && domain.NormalizeSessionMode(rec.Mode) == domain.SessionModeTUI && fresh.cwd == cwd {
+		if domain.NormalizeSessionMode(rec.Mode) == domain.SessionModeTUI && fresh.cwd == cwd {
 			return nil // A native server-side conversation need not expose a transcript.
 		}
 		return errors.New("the source no longer holds readable conversation history")
@@ -784,12 +754,6 @@ func (s *Service) importOne(ctx context.Context, dests *destinations, id string,
 			versions[source.harness] = err
 		}
 		if err != nil {
-			result.Error = err.Error()
-			return result
-		}
-	}
-	if source.harness == domain.HarnessKimi {
-		if err := kimiadapter.CheckImportedOAuth(ctx, source.root, source.model); err != nil {
 			result.Error = err.Error()
 			return result
 		}

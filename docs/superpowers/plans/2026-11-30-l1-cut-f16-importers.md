@@ -62,3 +62,7 @@
 - [ ] Sửa `docs/fork/README.md` và 17 §4/§5: đánh dấu F-16 đã cắt, ghi 4 nguồn được giữ. Chạy `node scripts/ddd-spec/check-consistency.mjs`.
 - [ ] Commit `docs(fork): L1 F-16 importer cut recorded`.
 - [ ] Chạy `/code-review medium`, sửa lỗi, rồi merge, push và chờ CI.
+
+## Kết quả
+
+- Review sau khi cắt (2026-11-30): đợt đầu xoá nhầm phần mở lại của session đã import. Đã khôi phục ở `session_manager` các hook env cấu hình (`importedHarnesses`), kiểm tra writer đang mở (`qwenSessionLive`, `ompSessionLocked`, hook `ownedElsewhere`, `importedProcessNames`) và loại trừ `.crush/crush.db*` khi chép workspace. F-16 chỉ bỏ quét và import chat mới của 21 nguồn; session cũ vẫn mở lại như trước. `refreshImportArchive` bỏ qua harness không còn importer (`sessionimport.HasImporter`), các test đọc lại parser của nguồn đã xoá bị bỏ.

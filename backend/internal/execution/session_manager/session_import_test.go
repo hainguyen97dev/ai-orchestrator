@@ -883,11 +883,11 @@ type relocatingAgents struct{ agent ports.Agent }
 func (a relocatingAgents) Agent(domain.AgentHarness) (ports.Agent, bool) { return a.agent, true }
 
 func pendingRelocation(st *fakeStore) domain.SessionRecord {
-	rec := domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Harness: domain.HarnessKimchi}
+	rec := domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Harness: domain.HarnessCodex}
 	rec.Metadata = domain.SessionMetadata{
 		WorkspacePath:        "/ao/worktree",
-		NativeTranscriptPath: "/home/u/.config/kimchi/harness/sessions/--work--/t_native.jsonl",
-		ImportSource:         &domain.SessionImportSource{NativeID: "native", ConfigDir: "/home/u/.config/kimchi/harness", CWD: "/work", Transferred: true, Prepared: true},
+		NativeTranscriptPath: "/home/u/.codex/sessions/2026/11/30/rollout-2026-11-30T00-00-00-native.jsonl",
+		ImportSource:         &domain.SessionImportSource{NativeID: "native", ConfigDir: "/home/u/.codex", CWD: "/work", Transferred: true, Prepared: true},
 	}
 	st.sessions[rec.ID] = rec
 	return rec
@@ -903,8 +903,8 @@ func TestRelocateImportedSessionHandsTheProviderItsLaunchDirectoryAndPinsIt(t *t
 	}
 	want := ports.ImportedSessionRelocation{
 		NativeSessionID: "native",
-		ConfigDir:       "/home/u/.config/kimchi/harness",
-		TranscriptPath:  "/home/u/.config/kimchi/harness/sessions/--work--/t_native.jsonl",
+		ConfigDir:       "/home/u/.codex",
+		TranscriptPath:  "/home/u/.codex/sessions/2026/11/30/rollout-2026-11-30T00-00-00-native.jsonl",
 		SourceCWD:       "/work",
 		LaunchCWD:       "/ao/worktree/child",
 	}

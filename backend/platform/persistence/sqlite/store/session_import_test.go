@@ -218,3 +218,37 @@ func TestImportFactsSurviveOlderSessionWrites(t *testing.T) {
 		t.Fatalf("switched session imported again: %v %v %v", again.ID, fresh, err)
 	}
 }
+
+// Sessions imported from a source whose importer was removed (L1 F-16) keep
+// their rows and archive, so they still list, open and page.
+func TestSessionImportedFromRemovedSourceStillListsAndOpens(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	seedProject(t, s, "hist")
+	rec := sampleRecord("hist")
+	rec.Harness = domain.HarnessKimi
+	rec.Mode = domain.SessionModeChat
+	rec.Activity.State = domain.ActivityIdle
+	rec.Metadata.ProviderConversationID = "session_11111111-2222-3333-4444-555555555555"
+	rec.Metadata.ImportSource = &domain.SessionImportSource{NativeID: rec.Metadata.ProviderConversationID, ConfigDir: "/home/u/.kimi-code", CWD: "/original/folder"}
+	imported, fresh, err := s.CreateImportedSession(ctx, rec, []domain.ImportedMessage{{Role: domain.MessageRoleUser, Text: "kept prompt", At: time.Now()}})
+	if err != nil || !fresh {
+		t.Fatalf("create: %v %v", fresh, err)
+	}
+	all, err := s.ListAllSessions(ctx)
+	if err != nil || len(all) != 1 || all[0].ID != imported.ID || all[0].Harness != domain.HarnessKimi {
+		t.Fatalf("list: %v %v", all, err)
+	}
+	byProject, err := s.ListSessions(ctx, "hist")
+	if err != nil || len(byProject) != 1 || byProject[0].ID != imported.ID {
+		t.Fatalf("list by project: %v %v", byProject, err)
+	}
+	got, found, err := s.GetSession(ctx, imported.ID)
+	if err != nil || !found || got.Harness != domain.HarnessKimi || got.Metadata.ImportSource == nil || got.Metadata.ImportSource.NativeID != rec.Metadata.ProviderConversationID {
+		t.Fatalf("get: %v %v %v", got, found, err)
+	}
+	page, _, err := s.LoadSessionImportMessages(ctx, imported.ID, 0, 100)
+	if err != nil || len(page) != 1 || page[0].Text != "kept prompt" {
+		t.Fatalf("messages: %v %v", page, err)
+	}
+}

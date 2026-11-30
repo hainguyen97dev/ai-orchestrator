@@ -30,6 +30,7 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/execution/sessionguard"
 	aoprocess "github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/provider/providerkeys"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/service/sessionimport"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/skill/skillassets"
@@ -4155,7 +4156,8 @@ func (m *Manager) resumeAgentRecordWithReservedGeneration(
 		if err != nil {
 			return RestoreResult{}, err
 		}
-		if rec.Harness != domain.HarnessKilocode && rec.Harness != domain.HarnessCodewhale && !m.hasFingerprintImportPreparer(rec) {
+		// A harness whose importer was removed (L1 F-16) has no history left to re-read.
+		if sessionimport.HasImporter(rec.Harness) && !m.hasFingerprintImportPreparer(rec) {
 			m.refreshImportArchive(ctx, rec)
 		}
 		requireNativeHistory = true

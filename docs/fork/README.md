@@ -25,7 +25,8 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 - L1 F-13 đợt B2 (2026-11-29): gỡ phần truyền `hostId` còn sót ở frontend (từ khoảng 3500 xuống 24 chỗ, phần còn lại thuộc chia sẻ file cloud) và 4 shim của B1. Key state local giữ nguyên.
 - L1 F-14 đợt C1 (2026-11-30): đã xoá tính năng cloud (thư viện, component và hook cloud, main process, `packages/cloud-client`, chia sẻ, Teams, bước đăng nhập AO, LDAP sign-in, URL control plane và share link ở backend). Các nhánh `session.cloud` còn sót sẽ dọn ở C2.
 - L1 F-14 đợt C2 (2026-11-30): đã dọn các nhánh `session.cloud`, các type và hằng số cloud, mã gắn cloud của artifact snapshot (snapshot cloud cũ trên đĩa được xoá lúc khởi động), mock cloud trong test, khoảng 1040 key i18n không còn dùng, `docs/cloud-project-settings.md` và workflow cloud đã tắt. F-14 đã cắt xong; telemetry `CloudUserID` đi cùng F-17.
-- Phase kế tiếp: F-14 C2 (dọn `.cloud`) → F-16 importer → F-17 telemetry remote; sau đó P3b đợt 4 (F-02).
+- L1 F-16 (2026-11-30): importer session chỉ còn 4 nguồn: Claude Code, Codex, Conductor (đọc `conductor.db` với `mode=ro`) và Gemini. Đã xoá importer của 21 nguồn còn lại ở `service/sessionimport` và `execution/session_manager`; harness giữ nguyên (F-02). Session đã import từ nguồn bị xoá vẫn liệt kê và mở được. Import project (`service/importer`, `devimport`, `legacyimport`, `/api/v1/import*`) giữ nguyên và `clusters.json` gán về F-06.
+- Phase kế tiếp: F-17 telemetry remote; sau đó P3b đợt 4 (F-02).
 
 ## Quyết định đã chốt
 
@@ -35,7 +36,7 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 | K2 | Layout trong `backend/`: `cmd/{server,ao}`, `internal/<bc>`, `internal/sharedkernel` (tạm), `platform/*`, `integrations/*`. Frontend giữ `frontend/` (Electron). |
 | K3 | Lưu trữ SQLite + FTS5. Không PostgreSQL/pgvector/Neo4j. Embedding sau khi có bộ đánh giá retrieval. |
 | K4 | Thuật ngữ theo spec: Workflow Definition / Workflow Run / Node / Node Execution / Agent Run. "Flow" không dùng nữa. |
-| K5 | Cắt: mobile/LAN, device, cloud/sharing/WorkOS, importer ngoài Claude + Codex, telemetry gửi ra ngoài (PostHog, Sentry). Telemetry local giữ. |
+| K5 | Cắt: mobile/LAN, device, cloud/sharing/WorkOS, importer ngoài Claude + Codex (F-16 giữ thêm Conductor và Gemini), telemetry gửi ra ngoài (PostHog, Sentry). Telemetry local giữ. |
 | K6 | Vault theo định dạng Obsidian (Markdown + frontmatter + wikilink). Dữ liệu thật/fixture CR roaming làm ở P4. |
 | K7 | Module path mới `github.com/hainguyen97dev/ai-orchestrator/backend`, đổi trong một PR thuần cơ học ở P3a. |
 | K8 | Lát dọc nghiệm thu: CR "mua hộ roaming không cần đăng nhập". Mỗi phase đẩy lát này đi thêm một bước. |
