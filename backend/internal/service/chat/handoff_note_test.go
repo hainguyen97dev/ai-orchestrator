@@ -44,15 +44,15 @@ func TestChatHandoffTurnsCreditEachProviderAndKeepRequestsSentThroughAO(t *testi
 	activities := []domain.ConversationActivity{
 		{Sequence: 2, Kind: domain.ActivityKindSystem, Detail: []byte(`{"event":"something_else"}`)},
 		marker(3, domain.HarnessCodex, domain.HarnessClaudeCode, "b-claude"),
-		marker(8, domain.HarnessClaudeCode, domain.HarnessKimchi, "b-kimchi"),
+		marker(8, domain.HarnessClaudeCode, domain.HarnessGemini, "b-kimchi"),
 	}
 
 	got := chatHandoffTurns(turns, messages, activities)
 	want := []domain.HandoffTurn{
 		{UserRequest: "typed in the app", AgentResponse: "codex answered", Harness: domain.HarnessCodex},
 		{UserRequest: "sent with ao send", AgentResponse: "claude answered", Harness: domain.HarnessClaudeCode},
-		{UserRequest: "typed after the second switch", AgentResponse: "kimchi answered", Harness: domain.HarnessKimchi},
-		{UserRequest: "an edited message", AgentResponse: "kimchi answered the edit", Harness: domain.HarnessKimchi},
+		{UserRequest: "typed after the second switch", AgentResponse: "kimchi answered", Harness: domain.HarnessGemini},
+		{UserRequest: "an edited message", AgentResponse: "kimchi answered the edit", Harness: domain.HarnessGemini},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("chatHandoffTurns =\n%+v\nwant\n%+v", got, want)

@@ -276,7 +276,7 @@ func TestNPMPrefixOwningBinaryFindsPrefixesOutsideDaemonNPM(t *testing.T) {
 	t.Run("nvm Node installation uses its own Node and npm", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), ".nvm", "versions", "node", "v24.18.1")
 		entry := writeNPMPackage(t, filepath.Join(prefix, "lib", "node_modules"), pkg)
-		bin := filepath.Join(prefix, "bin", "pi")
+		bin := filepath.Join(prefix, "bin", "codex")
 		linkBinary(t, bin, entry)
 		node, cli := filepath.Join(prefix, "bin", "node"), filepath.Join(prefix, "lib", "node_modules", "npm", "bin", "npm-cli.js")
 		for _, file := range []string{node, cli} {
@@ -291,7 +291,7 @@ func TestNPMPrefixOwningBinaryFindsPrefixesOutsideDaemonNPM(t *testing.T) {
 		if resolved, _ := filepath.EvalSymlinks(prefix); !ok || got != resolved {
 			t.Fatalf("prefix = %q, %t; want %q", got, ok, resolved)
 		}
-		plan := targetInstalledCopy(runtime.GOOS, Plan{Method: "npm", Package: pkg, PackagePrefix: "/daemon/npm", Command: []string{"npm", "install", "-g", "--prefix", "/daemon/npm", pkg + "@latest"}}, TargetPi, bin)
+		plan := targetInstalledCopy(runtime.GOOS, Plan{Method: "npm", Package: pkg, PackagePrefix: "/daemon/npm", Command: []string{"npm", "install", "-g", "--prefix", "/daemon/npm", pkg + "@latest"}}, TargetCodex, bin)
 		resolvedNode, _ := filepath.EvalSymlinks(node)
 		resolvedCLI, _ := filepath.EvalSymlinks(cli)
 		if want := []string{resolvedNode, resolvedCLI, "install", "-g", "--prefix", got, pkg + "@latest"}; !slices.Equal(plan.Command, want) || plan.PackagePrefix != got {
@@ -301,13 +301,13 @@ func TestNPMPrefixOwningBinaryFindsPrefixesOutsideDaemonNPM(t *testing.T) {
 	t.Run("installer prefix without Node uses npm from PATH", func(t *testing.T) {
 		prefix := filepath.Join(t.TempDir(), ".local")
 		entry := writeNPMPackage(t, filepath.Join(prefix, "lib", "node_modules"), pkg)
-		bin := filepath.Join(prefix, "bin", "pi")
+		bin := filepath.Join(prefix, "bin", "codex")
 		linkBinary(t, bin, entry)
 		got, ok := npmPrefixOwningBinary(bin, pkg)
 		if !ok {
 			t.Fatal("~/.local npm prefix was not recognised")
 		}
-		plan := targetInstalledCopy(runtime.GOOS, Plan{Method: "npm", Package: pkg, Command: []string{"npm", "install", "-g", "--prefix", "/daemon/npm", pkg + "@latest"}}, TargetPi, bin)
+		plan := targetInstalledCopy(runtime.GOOS, Plan{Method: "npm", Package: pkg, Command: []string{"npm", "install", "-g", "--prefix", "/daemon/npm", pkg + "@latest"}}, TargetCodex, bin)
 		if want := []string{"npm", "install", "-g", "--prefix", got, pkg + "@latest"}; !slices.Equal(plan.Command, want) {
 			t.Fatalf("command = %v, want %v", plan.Command, want)
 		}
@@ -330,7 +330,7 @@ func TestNPMPrefixOwningBinaryFindsPrefixesOutsideDaemonNPM(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(entry)), "package.json"), []byte(`{"name":"someone-else"}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		bin := filepath.Join(prefix, "bin", "pi")
+		bin := filepath.Join(prefix, "bin", "codex")
 		linkBinary(t, bin, entry)
 		if got, ok := npmPrefixOwningBinary(bin, pkg); ok {
 			t.Fatalf("claimed prefix %q for a package with another name", got)
@@ -344,13 +344,13 @@ func TestNPMPrefixOwningBinaryFindsPrefixesOutsideDaemonNPM(t *testing.T) {
 		} {
 			home := t.TempDir()
 			entry := writeNPMPackage(t, filepath.Join(home, modulesRoot), pkg)
-			bin := filepath.Join(home, "bin", "pi")
+			bin := filepath.Join(home, "bin", "codex")
 			linkBinary(t, bin, entry)
 			if got, ok := npmPrefixOwningBinary(bin, pkg); ok {
 				t.Fatalf("%s: npm claimed prefix %q", name, got)
 			}
 			plan := Plan{Method: "npm", Package: pkg, Command: []string{"npm", "install", "-g", "--prefix", "/daemon/npm", pkg + "@latest"}}
-			if got := targetInstalledCopy(runtime.GOOS, plan, TargetPi, bin); !slices.Equal(got.Command, plan.Command) {
+			if got := targetInstalledCopy(runtime.GOOS, plan, TargetCodex, bin); !slices.Equal(got.Command, plan.Command) {
 				t.Fatalf("%s: update retargeted to %v", name, got.Command)
 			}
 		}
@@ -377,8 +377,8 @@ func TestManagerOwnsBinaryAcceptsNPMPrefixOtherThanDaemons(t *testing.T) {
 }
 
 func TestVendorUpdateRunsFromTheBinarySessionsRun(t *testing.T) {
-	plan := targetInstalledCopy("linux", Plan{Method: "official-installer", Command: []string{"grok", "update"}}, TargetGrok, "/home/u/.grok/downloads/grok-1.0.13")
-	if want := []string{"/home/u/.grok/downloads/grok-1.0.13", "update"}; !slices.Equal(plan.Command, want) {
+	plan := targetInstalledCopy("linux", Plan{Method: "official-installer", Command: []string{"codex", "update"}}, TargetCodex, "/home/u/.codex/releases/codex-1.0.13")
+	if want := []string{"/home/u/.codex/releases/codex-1.0.13", "update"}; !slices.Equal(plan.Command, want) {
 		t.Fatalf("command = %v, want %v", plan.Command, want)
 	}
 }

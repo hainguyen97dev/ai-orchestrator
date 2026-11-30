@@ -155,13 +155,8 @@ const agentCatalogResponse = {
 		agents: [
 			agentReadiness("claude-code", "Claude Code"),
 			agentReadiness("codex", "Codex"),
-			agentReadiness("copilot", "GitHub Copilot"),
-			agentReadiness("cursor", "Cursor"),
-			agentReadiness("goose", "Goose"),
-			agentReadiness("kilocode", "Kilo Code"),
-			agentReadiness("kiro", "Kiro", { authentication: "unknown" }),
+			agentReadiness("gemini", "Gemini", { authentication: "unknown" }),
 			agentReadiness("opencode", "OpenCode"),
-			agentReadiness("pi", "Pi"),
 		],
 	},
 	error: undefined,
@@ -259,7 +254,6 @@ describe("ProjectSettingsForm", () => {
 				agents: [
 					agentReadiness("claude-code", "Claude Code", { authentication: "unauthorized" }),
 					agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
-					agentReadiness("cursor", "Cursor"),
 					agentReadiness("opencode", "OpenCode"),
 				],
 			},
@@ -270,7 +264,6 @@ describe("ProjectSettingsForm", () => {
 		const trigger = await screen.findByRole("button", { name: field });
 		await userEvent.click(trigger);
 		expect((await screen.findAllByRole("menuitem")).map((option) => option.textContent)).toEqual([
-			"Cursor",
 			"OpenCode",
 			"Manage agents…",
 		]);
@@ -735,32 +728,6 @@ describe("ProjectSettingsForm", () => {
 		expect(putMock.mock.calls[0][1].body.config.worker.agentConfig?.mode).toBeUndefined();
 	});
 
-	it("keeps a Cursor model's effort inside the model menu", async () => {
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents" || path === "/api/v1/agents/readiness") return agentCatalogResponse;
-			if (path === "/api/v1/agents/{agent}/models") return { data: {
-				agent: "cursor", selectionMode: "catalog", allowCustom: false,
-				models: [
-					{ id: "claude-opus-4-8-high", label: "Claude Opus 4.8 High", isDefault: true },
-					{ id: "claude-opus-4-8-low", label: "Claude Opus 4.8 Low" },
-				],
-			} };
-			return { data: { status: "ok", project: {
-				id: "proj-1", name: "Project One", kind: "single_repo", path: "/repo/project-one",
-				repo: "", defaultBranch: "main", config: {
-					worker: { agent: "cursor", agentConfig: { model: "claude-opus-4-8-high" } },
-					orchestrator: { agent: "claude-code" },
-				},
-			} } };
-		});
-		renderSettings("proj-1", undefined, "agents");
-		const picker = await screen.findByRole("button", { name: "Worker model" });
-		await waitFor(() => expect(picker).toBeEnabled());
-		expect(screen.queryByRole("button", { name: "Worker Effort" })).not.toBeInTheDocument();
-		await userEvent.click(picker);
-		expect(screen.getByRole("menuitem", { name: /Reasoning effort/ })).toBeInTheDocument();
-	});
-
 	it("loads agents fields and saves without dropping hidden workflow config", async () => {
 		mockProject({
 			id: "proj-1",
@@ -806,7 +773,7 @@ describe("ProjectSettingsForm", () => {
 		expect(permissionMode).toHaveTextContent("Auto");
 
 		await chooseOption(workerAgent, "OpenCode");
-		await chooseOption(orchestratorAgent, "Goose");
+		await chooseOption(orchestratorAgent, "Gemini");
 		await chooseCustomModel("Worker model", "openai/gpt-5.4");
 		await chooseCustomModel("Orchestrator model", "anthropic/claude-sonnet");
 
@@ -830,7 +797,7 @@ describe("ProjectSettingsForm", () => {
 						agentConfig: { model: "openai/gpt-5.4", permissions: "auto" },
 					},
 					orchestrator: {
-						agent: "goose",
+						agent: "gemini",
 						agentConfig: { model: "anthropic/claude-sonnet", permissions: "auto" },
 					},
 					agentConfig: undefined,
@@ -1527,79 +1494,6 @@ describe("ProjectSettingsForm", () => {
 		expect(screen.getByRole("button", { name: "Orchestrator agent" })).toBeDisabled();
 	});
 
-	it("offers ready Pi reviewers and hides Kiro until authorized", async () => {
-		mockProject({
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: {
-				worker: { agent: "codex" },
-				orchestrator: { agent: "claude-code" },
-			},
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-		const reviewer = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewer);
-		const labels = (await screen.findAllByRole("menuitem")).map((option) => option.textContent);
-		expect(labels).not.toContain("Kiro");
-		expect(labels).toContain("Pi");
-	});
-
-	it("offers Muse Code as a reviewer", async () => {
-		const muse = agentReadiness("muse", "Muse Code");
-		mockProject({
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: {
-				worker: { agent: "muse" },
-				orchestrator: { agent: "claude-code" },
-			},
-		});
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [...agentCatalogResponse.data.agents, muse],
-					},
-					error: undefined,
-				};
-			}
-			return {
-				data: {
-					status: "ok",
-					project: {
-						id: "proj-1",
-						name: "Project One",
-						kind: "single_repo",
-						path: "/repo/project-one",
-						repo: "",
-						defaultBranch: "main",
-						config: {
-							worker: { agent: "muse" },
-							orchestrator: { agent: "claude-code" },
-						},
-					},
-				},
-				error: undefined,
-			};
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const reviewer = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewer);
-
-		expect(await screen.findByRole("menuitem", { name: /Muse Code/ })).toBeInTheDocument();
-	});
-
 	it("orders reviewers using the default agent priority", async () => {
 		mockProject({
 			id: "proj-1",
@@ -1624,100 +1518,9 @@ describe("ProjectSettingsForm", () => {
 		expect(reviewerLabels).toEqual([
 			"Codex",
 			"Claude Code",
-			"Cursor",
 			"OpenCode",
-			"GitHub Copilot",
-			"Kilo Code",
-			"Pi",
 			"Manage agents…",
 		]);
-	});
-
-	it("offers the experimental host-trusted reviewer set", async () => {
-		const project = {
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: { worker: { agent: "codex" }, orchestrator: { agent: "claude-code" } },
-		};
-		const devin = agentReadiness("devin", "Devin");
-		const droid = agentReadiness("droid", "Droid");
-		const kimi = agentReadiness("kimi", "Kimi");
-		const aider = agentReadiness("aider", "Aider");
-		const amp = agentReadiness("amp", "Amp");
-		const experimental = [
-			agentReadiness("agy", "Agy"),
-			agentReadiness("auggie", "Auggie"),
-			agentReadiness("autohand", "Autohand"),
-			agentReadiness("cline", "Cline"),
-			agentReadiness("crush", "Crush"),
-			agentReadiness("grok", "Grok"),
-		];
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [...agentCatalogResponse.data.agents, devin, droid, kimi, aider, amp, ...experimental],
-					},
-					error: undefined,
-				};
-			}
-			return { data: { status: "ok", project }, error: undefined };
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const reviewer = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewer);
-		const options = await screen.findAllByRole("menuitem");
-		const labels = options.map((option) => option.textContent);
-		expect(labels).toContain("Agy");
-		expect(labels).toContain("Devin");
-		expect(labels).toContain("Droid");
-		expect(labels).toContain("Kimi");
-		expect(labels).toContain("Aider");
-		expect(labels).toContain("Amp");
-		expect(labels).toContain("Auggie");
-		expect(labels).toContain("Autohand");
-		expect(labels).toContain("Cline");
-		expect(labels).toContain("Crush");
-		expect(labels).toContain("Grok");
-	});
-
-	it("warns when an experimental reviewer is selected", async () => {
-		const kimchi = agentReadiness("kimchi", "Kimchi");
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [...agentCatalogResponse.data.agents, kimchi],
-					},
-					error: undefined,
-				};
-			}
-			return {
-				data: {
-					status: "ok",
-					project: {
-						id: "proj-1",
-						name: "Project One",
-						kind: "single_repo",
-						path: "/repo/project-one",
-						repo: "",
-						defaultBranch: "main",
-						config: { worker: { agent: "codex" }, orchestrator: { agent: "claude-code" } },
-					},
-				},
-				error: undefined,
-			};
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-		await chooseOption(await screen.findByRole("button", { name: "Reviewer agent" }), "Kimchi");
-		expect(screen.getByRole("status")).toHaveTextContent("Experimental host-trusted reviewer");
 	});
 
 	it("offers unknown-auth agents and management in project settings", async () => {
@@ -1742,50 +1545,11 @@ describe("ProjectSettingsForm", () => {
 		expect(options.map((option) => option.textContent)).toEqual([
 			"Claude Code",
 			"Codex",
-			"Cursor",
 			"OpenCode",
-			"GitHub Copilot",
-			"Goose",
-			"Kilo Code",
-			"Pi",
-			"Kiro",
+			"Gemini",
 			"Manage agents…",
 		]);
-		expect(options[8]).not.toHaveAttribute("aria-disabled", "true");
-	});
-
-	it("shows Copilot as a reviewer option and saves it in the reviewers payload", async () => {
-		mockProject({
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: {
-				worker: { agent: "codex" },
-				orchestrator: { agent: "claude-code" },
-			},
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const reviewer = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewer);
-		const copilot = await screen.findByRole("menuitem", { name: "GitHub Copilot" });
-		expect(copilot).not.toHaveAttribute("aria-disabled", "true");
-		await userEvent.click(copilot);
-		submitSettings();
-
-		await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
-		expect(putMock).toHaveBeenCalledWith(
-			"/api/v1/projects/{id}",
-			expect.objectContaining({
-				body: expect.objectContaining({
-					config: expect.objectContaining({ reviewers: [{ harness: "copilot" }] }),
-				}),
-			}),
-		);
+		expect(options[3]).not.toHaveAttribute("aria-disabled", "true");
 	});
 
 	it("saves a concrete model selected from the inherited reviewer", async () => {
@@ -1875,138 +1639,6 @@ describe("ProjectSettingsForm", () => {
 		first.unmount();
 		renderSettings("proj-1", undefined, "agents");
 		expect(await screen.findByRole("button", { name: "Reviewer approval" })).toHaveTextContent("Accept edits");
-	});
-
-	it("hides the Copilot reviewer when its binary is missing", async () => {
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [agentReadiness("copilot", "GitHub Copilot", { installation: "not_installed", authentication: "unknown" })],
-					},
-					error: undefined,
-				};
-			}
-			return {
-				data: {
-					status: "ok",
-					project: {
-						id: "proj-1",
-						name: "Project One",
-						kind: "single_repo",
-						path: "/repo/project-one",
-						repo: "",
-						defaultBranch: "main",
-						config: {
-							worker: { agent: "codex" },
-							orchestrator: { agent: "claude-code" },
-						},
-					},
-				},
-				error: undefined,
-			};
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		await userEvent.click(await screen.findByRole("button", { name: "Reviewer agent" }));
-		const copilot = (await screen.findAllByRole("menuitem")).find((option) =>
-			option.textContent?.includes("GitHub Copilot"),
-		);
-		expect(copilot).toBeUndefined();
-		expect(screen.getByRole("menuitem", { name: "Manage agents…" })).toBeInTheDocument();
-	});
-
-	it("hides an installed Copilot reviewer until authorization is known", async () => {
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [agentReadiness("copilot", "GitHub Copilot", { authentication: "unknown" })],
-					},
-					error: undefined,
-				};
-			}
-			return {
-				data: {
-					status: "ok",
-					project: {
-						id: "proj-1",
-						name: "Project One",
-						kind: "single_repo",
-						path: "/repo/project-one",
-						repo: "",
-						defaultBranch: "main",
-						config: {
-							worker: { agent: "codex" },
-							orchestrator: { agent: "claude-code" },
-						},
-					},
-				},
-				error: undefined,
-			};
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		await userEvent.click(await screen.findByRole("button", { name: "Reviewer agent" }));
-		const copilot = (await screen.findAllByRole("menuitem")).find((option) =>
-			option.textContent?.includes("GitHub Copilot"),
-		);
-		expect(copilot).toBeUndefined();
-		expect(screen.getByRole("menuitem", { name: "Manage agents…" })).toBeInTheDocument();
-	});
-
-	it("offers Kilo Code as a configured reviewer", async () => {
-		mockProject({
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: {
-				worker: { agent: "codex" },
-				orchestrator: { agent: "claude-code" },
-			},
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const reviewer = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewer);
-		expect(await screen.findByRole("menuitem", { name: "Kilo Code" })).toBeEnabled();
-	});
-
-	it("offers the experimental Agy reviewer", async () => {
-		const project = {
-			id: "proj-1",
-			name: "Project One",
-			kind: "single_repo",
-			path: "/repo/project-one",
-			repo: "",
-			defaultBranch: "main",
-			config: { worker: { agent: "agy" }, orchestrator: { agent: "claude-code" } },
-		};
-		const agy = agentReadiness("agy", "Agy");
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness") {
-				return {
-					data: {
-						agents: [...agentCatalogResponse.data.agents, agy],
-					},
-					error: undefined,
-				};
-			}
-			return { data: { status: "ok", project }, error: undefined };
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const reviewerAgent = await screen.findByRole("button", { name: "Reviewer agent" });
-		await userEvent.click(reviewerAgent);
-		const options = await screen.findAllByRole("menuitem");
-		expect(options.map((option) => option.textContent)).toContain("Agy");
 	});
 
 	it("shows scratch identity and saves only scratch-supported settings", async () => {
@@ -2253,7 +1885,7 @@ describe("ProjectSettingsForm", () => {
 					defaultBranch: "main",
 					config: {
 						worker: { agent: "codex" },
-						orchestrator: { agent: "goose" },
+						orchestrator: { agent: "gemini" },
 					},
 				},
 			},
@@ -2265,7 +1897,7 @@ describe("ProjectSettingsForm", () => {
 				id: "proj-1",
 				name: "Project One",
 				path: "/repo/project-one",
-				orchestratorAgent: "goose",
+				orchestratorAgent: "gemini",
 				sessions: [
 					{
 						id: "proj-1-orchestrator",
@@ -2285,7 +1917,7 @@ describe("ProjectSettingsForm", () => {
 		], "agents");
 
 		const orchestratorAgent = await screen.findByRole("button", { name: "Orchestrator agent" });
-		expect(orchestratorAgent).toHaveTextContent("Goose");
+		expect(orchestratorAgent).toHaveTextContent("Gemini");
 
 		submitSettings();
 
@@ -2314,7 +1946,7 @@ describe("ProjectSettingsForm", () => {
 		renderSettings("proj-1", undefined, "agents");
 
 		const orchestratorAgent = await screen.findByRole("button", { name: "Orchestrator agent" });
-		await chooseOption(orchestratorAgent, "Goose");
+		await chooseOption(orchestratorAgent, "Gemini");
 		submitSettings();
 
 		await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
@@ -2349,7 +1981,7 @@ describe("ProjectSettingsForm", () => {
 		const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
 		const orchestratorAgent = await screen.findByRole("button", { name: "Orchestrator agent" });
-		await chooseOption(orchestratorAgent, "goose");
+		await chooseOption(orchestratorAgent, "gemini");
 		submitSettings();
 
 		await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));

@@ -133,8 +133,7 @@ func (s *Service) readManagedRecord(target Target) (managedRecord, bool) {
 // where its isolated standalone installer is supported.
 func (s *Service) managedRecordMatchesPlan(record managedRecord, plan Plan) bool {
 	method := plan.ownershipMethod()
-	return record.Method == method || plan.Target == TargetOMP && method == "bun" &&
-		record.Method == "official-installer" && (s.goos == "darwin" || s.goos == "linux")
+	return record.Method == method
 }
 
 // managedCLINames fixes the executable a managed install puts in bin/ for
@@ -143,7 +142,6 @@ func (s *Service) managedRecordMatchesPlan(record managedRecord, plan Plan) bool
 // follows the npm loader to its platform binary (copilot-darwin-arm64).
 var managedCLINames = map[Target]string{
 	TargetOpencodeV2: "opencode",
-	TargetCopilot:    "copilot",
 }
 
 // managedCLIName is the executable name sessions launch, taken from the

@@ -87,7 +87,7 @@ func newDeepSeekTestIngestion(t *testing.T, clock *time.Time) (store *sqlite.Sto
 	path := filepath.Join(t.TempDir(), "--repo--", deepseekTestSessionID, "session.v4.jsonl.zstd")
 	writeDeepSeekTestLog(t, path, deepseekTestFrames)
 	store, session = seedUsageTestSession(
-		t, t.TempDir(), "usage", domain.HarnessDeepSeek, domain.ActivityActive, deepseekTestSessionID, *clock,
+		t, t.TempDir(), "usage", domain.HarnessCodex, domain.ActivityActive, deepseekTestSessionID, *clock,
 	)
 	binding := seedUsageTestBinding(t, store, session, deepseekTestSessionID, domain.UsageBindingActive, *clock)
 	identity, err := usagesvc.SourceIdentity(context.Background(), path)

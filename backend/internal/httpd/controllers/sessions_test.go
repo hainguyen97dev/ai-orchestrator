@@ -1935,20 +1935,6 @@ func TestSessionsAPI_SpawnRejectsUnknownExplicitMode(t *testing.T) {
 	}
 }
 
-func TestSessionsAPI_SpawnsOMPChat(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/sessions",
-		`{"projectId":"ao","harness":"omp","mode":"chat","prompt":"fix"}`)
-	if status != http.StatusCreated {
-		t.Fatalf("spawn OMP Chat = %d, want 201; body=%s", status, body)
-	}
-	if svc.lastSpawn.Harness != domain.HarnessOMP || svc.lastSpawn.RequestedMode != domain.SessionModeChat {
-		t.Fatalf("spawn config = %#v, want OMP Chat", svc.lastSpawn)
-	}
-}
-
 func TestSessionsAPI_SpawnsOpenCodeV2(t *testing.T) {
 	svc := newFakeSessionService()
 	srv := newSessionTestServer(t, svc)
@@ -1996,34 +1982,6 @@ func TestSessionsAPI_SpawnsStandaloneWorkerWithoutProjectID(t *testing.T) {
 	}
 	if svc.lastSpawn.ProjectID != "" || svc.lastSpawn.Kind != domain.KindWorker || svc.lastSpawn.Harness != domain.HarnessCodex {
 		t.Fatalf("spawn config = %#v, want projectless codex worker", svc.lastSpawn)
-	}
-}
-
-func TestSessionsAPI_SpawnsStandaloneUnrealChatWithApprovalMode(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/sessions",
-		`{"kind":"worker","harness":"unreal-agent","mode":"chat","approvalMode":"bypass-permissions","prompt":"hello"}`)
-	if status != http.StatusCreated {
-		t.Fatalf("spawn Unreal Chat = %d, want 201; body=%s", status, body)
-	}
-	if svc.lastSpawn.Harness != domain.HarnessUnreal || svc.lastSpawn.RequestedMode != domain.SessionModeChat || svc.lastSpawn.AgentConfig.Permissions != domain.PermissionModeBypassPermissions {
-		t.Fatalf("spawn config = %#v, want Unreal Chat with bypass permissions", svc.lastSpawn)
-	}
-}
-
-func TestSessionsAPI_SpawnsQwenChat(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/sessions",
-		`{"projectId":"ao","harness":"qwen","mode":"chat","prompt":"fix"}`)
-	if status != http.StatusCreated {
-		t.Fatalf("spawn Qwen Chat = %d, want 201; body=%s", status, body)
-	}
-	if svc.lastSpawn.Harness != domain.HarnessQwen || svc.lastSpawn.RequestedMode != domain.SessionModeChat {
-		t.Fatalf("spawn config = %#v, want Qwen Chat", svc.lastSpawn)
 	}
 }
 
@@ -4994,34 +4952,6 @@ func TestSessionsAPI_SendReportsAnInvalidChatSetting(t *testing.T) {
 	}
 }
 
-func TestSessionsAPI_DelegateTask(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, "POST", "/api/v1/orchestrators/delegate", `{"projectId":"ao","brief":"Fix\u0000 it","branch":" ao/new-task ","agent":"cursor","model":" sonnet-custom ","effort":" high ","mode":"chat","approvalMode":"bypass-permissions","taskPreparation":" prep-token ","attachments":[{"mimeType":"image/png","data":"AQID"}]}`)
-	if status != http.StatusAccepted {
-		t.Fatalf("delegate = %d, want 202; body=%s", status, body)
-	}
-	var got struct {
-		OK             bool   `json:"ok"`
-		WorkerID       string `json:"workerId"`
-		OrchestratorID string `json:"orchestratorId"`
-	}
-	mustJSON(t, body, &got)
-	if !got.OK || got.WorkerID != "ao-worker" || got.OrchestratorID != "ao-orch" {
-		t.Fatalf("response = %#v", got)
-	}
-	if svc.delegationInput.ProjectID != "ao" || svc.delegationInput.Brief != "Fix it" || svc.delegationInput.Branch != "ao/new-task" || svc.delegationInput.RequestedAgent != domain.HarnessCursor || svc.delegationInput.Model != "sonnet-custom" || svc.delegationInput.Effort == nil || *svc.delegationInput.Effort != "high" || svc.delegationInput.RequestedMode != domain.SessionModeChat || svc.delegationInput.ApprovalMode != domain.PermissionModeBypassPermissions || svc.delegationInput.TaskPreparation != "prep-token" {
-		t.Fatalf("delegation input = %#v", svc.delegationInput)
-	}
-	if len(svc.delegationInput.Attachments) != 1 {
-		t.Fatalf("attachments = %#v, want one", svc.delegationInput.Attachments)
-	}
-	if got := svc.delegationInput.Attachments[0]; got.Ext != ".png" || string(got.Data) != "\x01\x02\x03" {
-		t.Fatalf("attachment = %#v, want decoded png", got)
-	}
-}
-
 func TestSessionsAPI_DelegateClientRequestHashIgnoresPreparationButBindsTask(t *testing.T) {
 	svc := newFakeSessionService()
 	srv := newSessionTestServer(t, svc)
@@ -5105,34 +5035,6 @@ func TestSessionsAPI_DelegateTaskRejectsBriefPastLaunchSafeLimit(t *testing.T) {
 	}
 	if svc.delegationInput.ProjectID != "" {
 		t.Fatalf("delegate service called with oversized brief: %#v", svc.delegationInput)
-	}
-}
-
-func TestSessionsAPI_DelegatesOMPChat(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/orchestrators/delegate",
-		`{"projectId":"ao","brief":"Fix it","agent":"omp","mode":"chat"}`)
-	if status != http.StatusAccepted {
-		t.Fatalf("delegate OMP Chat = %d, want 202; body=%s", status, body)
-	}
-	if svc.delegationInput.RequestedAgent != domain.HarnessOMP || svc.delegationInput.RequestedMode != domain.SessionModeChat {
-		t.Fatalf("delegation input = %#v, want OMP Chat", svc.delegationInput)
-	}
-}
-
-func TestSessionsAPI_DelegatesQwenChat(t *testing.T) {
-	svc := newFakeSessionService()
-	srv := newSessionTestServer(t, svc)
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/orchestrators/delegate",
-		`{"projectId":"ao","brief":"Fix it","agent":"qwen","mode":"chat"}`)
-	if status != http.StatusAccepted {
-		t.Fatalf("delegate Qwen Chat = %d, want 202; body=%s", status, body)
-	}
-	if svc.delegationInput.RequestedAgent != domain.HarnessQwen || svc.delegationInput.RequestedMode != domain.SessionModeChat {
-		t.Fatalf("delegation input = %#v, want Qwen Chat", svc.delegationInput)
 	}
 }
 
@@ -5803,5 +5705,33 @@ func TestSessionsAPI_DeleteSessionRefusal(t *testing.T) {
 	body, status, _ := doRequest(t, srv, http.MethodDelete, "/api/v1/sessions/ao-1", "")
 	if status != http.StatusConflict || !strings.Contains(string(body), "WORKSPACE_NOT_RELEASED") {
 		t.Fatalf("delete = %d %s, want 409 WORKSPACE_NOT_RELEASED", status, body)
+	}
+}
+
+func TestSessionsAPI_DelegateTask(t *testing.T) {
+	svc := newFakeSessionService()
+	srv := newSessionTestServer(t, svc)
+
+	body, status, _ := doRequest(t, srv, "POST", "/api/v1/orchestrators/delegate", `{"projectId":"ao","brief":"Fix\u0000 it","branch":" ao/new-task ","agent":"codex","model":" sonnet-custom ","effort":" high ","mode":"chat","approvalMode":"bypass-permissions","taskPreparation":" prep-token ","attachments":[{"mimeType":"image/png","data":"AQID"}]}`)
+	if status != http.StatusAccepted {
+		t.Fatalf("delegate = %d, want 202; body=%s", status, body)
+	}
+	var got struct {
+		OK             bool   `json:"ok"`
+		WorkerID       string `json:"workerId"`
+		OrchestratorID string `json:"orchestratorId"`
+	}
+	mustJSON(t, body, &got)
+	if !got.OK || got.WorkerID != "ao-worker" || got.OrchestratorID != "ao-orch" {
+		t.Fatalf("response = %#v", got)
+	}
+	if svc.delegationInput.ProjectID != "ao" || svc.delegationInput.Brief != "Fix it" || svc.delegationInput.Branch != "ao/new-task" || svc.delegationInput.RequestedAgent != domain.HarnessCodex || svc.delegationInput.Model != "sonnet-custom" || svc.delegationInput.Effort == nil || *svc.delegationInput.Effort != "high" || svc.delegationInput.RequestedMode != domain.SessionModeChat || svc.delegationInput.ApprovalMode != domain.PermissionModeBypassPermissions || svc.delegationInput.TaskPreparation != "prep-token" {
+		t.Fatalf("delegation input = %#v", svc.delegationInput)
+	}
+	if len(svc.delegationInput.Attachments) != 1 {
+		t.Fatalf("attachments = %#v, want one", svc.delegationInput.Attachments)
+	}
+	if got := svc.delegationInput.Attachments[0]; got.Ext != ".png" || string(got.Data) != "\x01\x02\x03" {
+		t.Fatalf("attachment = %#v, want decoded png", got)
 	}
 }

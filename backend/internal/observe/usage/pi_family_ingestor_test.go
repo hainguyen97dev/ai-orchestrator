@@ -27,12 +27,12 @@ func TestIngestorDedupesOMPTranscriptAfterTitleSlotRewrite(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1700000000, 0).UTC()
 	store, session := seedUsageTestSession(
-		t, dataDir, "usage", domain.HarnessOMP, domain.ActivityIdle, "", now,
+		t, dataDir, "usage", domain.HarnessCodex, domain.ActivityIdle, "", now,
 	)
 	const nativeID = "01a048bb-551d-7000-8b7e-1a07961198e0"
 	binding, err := store.UpsertUsageBinding(ctx, domain.UsageBindingRecord{
 		SessionID:    session.ID,
-		Harness:      domain.HarnessOMP,
+		Harness:      domain.HarnessCodex,
 		NativeRootID: nativeID,
 		State:        domain.UsageBindingActive,
 		UpdatedAt:    now,

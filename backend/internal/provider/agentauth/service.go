@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/mastracode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
@@ -364,16 +363,6 @@ func (s *Service) startReserved(ctx context.Context, plan Plan) (StartResult, er
 		// The launcher runs in a private auth workspace. Preserve the daemon's
 		// resolved data root instead of re-resolving a relative inherited value.
 		env["AO_DATA_DIR"] = s.dataDir
-	}
-	if plan.AgentID == "mastra-code" {
-		profile := mastracode.ProfileDir(s.dataDir)
-		if !filepath.IsAbs(profile) {
-			return StartResult{}, apierr.Internal("AGENT_AUTH_DATA_HOME_UNAVAILABLE", "Mastra requires an absolute native profile.")
-		}
-		env["MASTRA_APP_DATA_DIR"] = profile
-		if env["MASTRA_TELEMETRY_DISABLED"] == "" {
-			env["MASTRA_TELEMETRY_DISABLED"] = "1"
-		}
 	}
 	if plan.AgentID == "opencode-v2" {
 		dataHome, err := opencodev2.DataHome(ctx)

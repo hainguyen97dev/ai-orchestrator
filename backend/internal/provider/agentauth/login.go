@@ -64,33 +64,10 @@ func nativeLoginMethods(agentID string) []LoginMethod {
 		return []LoginMethod{{"browser", "Claude subscription", false}, {"console", "Anthropic Console", false}, {"sso", "Organization SSO", false}, {claudeSetupTokenMethod, "Setup token", true}}
 	case "codex":
 		return []LoginMethod{{"browser", "ChatGPT in browser", false}, {"device_code", "Device code", false}, {"api_key", "OpenAI API key", true}, {"access_token", "Access token", true}}
-	case "cline":
-		return []LoginMethod{{"browser", "Cline account in browser", false}, {"native", "Other native sign-in", false}}
-	case "kiro":
-		return []LoginMethod{{"browser", "Kiro account in browser", false}}
-	case "cursor":
-		return []LoginMethod{{"browser", "Cursor account in browser", false}}
-	case "continue":
-		return []LoginMethod{{"browser", "Continue account in browser", false}}
-	case "grok":
-		return []LoginMethod{{"browser", "Grok account in browser", false}}
-	case "command-code":
-		return []LoginMethod{{"browser", "Command Code account in browser", false}}
 	case "opencode", "opencode-v2":
 		return []LoginMethod{{"anthropic_key", "Anthropic API key", true}, {"openai_key", "OpenAI API key", true}, {"openrouter_key", "OpenRouter API key", true}, {"native", "Other native sign-in", false}}
-	case "codewhale":
-		return []LoginMethod{{"codewhale_deepseek_key", "DeepSeek API key", true}, {"codewhale_openai_key", "OpenAI API key", true}, {"codewhale_openrouter_key", "OpenRouter API key", true}}
-	case "aider":
-		return []LoginMethod{{"aider_openai_key", "OpenAI API key", true}, {"aider_anthropic_key", "Anthropic API key", true}, {"aider_openrouter_key", "OpenRouter API key", true}, {"aider_deepseek_key", "DeepSeek API key", true}, {"aider_gemini_key", "Gemini API key", true}}
 	case "gemini":
 		return []LoginMethod{{"gemini_api_key", "Google AI Studio API key", true}, {"native", "Other native sign-in", false}}
-	case "deepseek-harness":
-		return []LoginMethod{{"deepseek_api_key", "DeepSeek API key", true}, {"native", "Other native setup", false}}
-	case "copilot":
-		// GitHub Enterprise and Microsoft Entra stay in Copilot's own picker.
-		return []LoginMethod{{"browser", "GitHub account in browser", false}, {"device_code", "Device code", false}, {"copilot_token", "GitHub token", true}, {"native", "Other native sign-in", false}}
-	case "kimi":
-		return []LoginMethod{{"device_code_global", "Kimi account (kimi.ai)", false}, {"device_code_cn", "Kimi account (kimi.com)", false}, {"native", "Other native sign-in", false}}
 	default:
 		// A plan whose login screen opens only when the user types terminalInput
 		// (Droid, Qwen, Prime Agent) has no reviewed way to reach it in a hidden
@@ -902,15 +879,6 @@ func loginArgs(agentID, method string) ([]string, bool, error) {
 			return []string{"login", "--with-access-token"}, true, nil
 		}
 	}
-	if agentID == "cline" && method == "browser" {
-		return []string{"auth", "cline"}, false, nil
-	}
-	if method == "browser" {
-		switch agentID {
-		case "kiro", "cursor", "continue", "grok", "command-code":
-			return []string{"login"}, false, nil
-		}
-	}
 	if agentID == "opencode" || agentID == "opencode-v2" {
 		switch method {
 		case "anthropic_key", "openai_key", "openrouter_key":
@@ -920,43 +888,8 @@ func loginArgs(agentID, method string) ([]string, bool, error) {
 			return nil, true, nil
 		}
 	}
-	if agentID == "codewhale" {
-		switch method {
-		case "codewhale_deepseek_key", "codewhale_openai_key", "codewhale_openrouter_key":
-			provider := strings.TrimSuffix(strings.TrimPrefix(method, "codewhale_"), "_key")
-			return []string{"auth", "set", "--provider", provider, "--api-key-stdin"}, true, nil
-		}
-	}
-	if agentID == "aider" {
-		switch method {
-		case "aider_openai_key", "aider_anthropic_key", "aider_openrouter_key", "aider_deepseek_key", "aider_gemini_key":
-			return nil, true, nil
-		}
-	}
 	if agentID == "gemini" && method == "gemini_api_key" {
 		return nil, true, nil
-	}
-	if agentID == "deepseek-harness" && method == "deepseek_api_key" {
-		return nil, true, nil
-	}
-	if agentID == "copilot" {
-		switch method {
-		case "browser":
-			return []string{"login", "--web-flow"}, false, nil
-		case "device_code":
-			return []string{"login", "--device-code"}, false, nil
-		case "copilot_token":
-			// Copilot reads the token from stdin into its own credential store.
-			return []string{"login", "--with-token"}, true, nil
-		}
-	}
-	if agentID == "kimi" {
-		switch method {
-		case "device_code_global":
-			return []string{"login", "--region", "global"}, false, nil
-		case "device_code_cn":
-			return []string{"login", "--region", "mainland-cn"}, false, nil
-		}
 	}
 	return nil, false, apierr.Invalid("AGENT_AUTH_METHOD_UNSUPPORTED", "This harness does not support that UI login method. Use terminal login instead.", nil)
 }
@@ -967,12 +900,8 @@ func directKeyWriter(agentID string) (func(context.Context, string, string) erro
 	switch agentID {
 	case "opencode":
 		return saveOpenCodeAPIKey, true
-	case "aider":
-		return saveAiderAPIKey, true
 	case "gemini":
 		return saveGeminiAPIKey, true
-	case "deepseek-harness":
-		return saveDeepSeekHarnessKey, true
 	}
 	return nil, false
 }
@@ -1004,71 +933,9 @@ func (s *Service) saveLoginKey(ctx context.Context, plan Plan, method, secret, m
 		return true, nil
 	}
 	if name, ok := environmentMethod(agentID, method); ok {
-		if agentID == "openhands" {
-			model = strings.TrimSpace(model)
-			if !providerModelID.MatchString(model) {
-				return true, apierr.Invalid("AGENT_AUTH_MODEL_INVALID", "Enter a LiteLLM model ID for OpenHands.", nil)
-			}
-			stored, err := providerkeys.Load(s.dataDir)
-			if err != nil {
-				return true, apierr.Unavailable("AGENT_AUTH_STORE_UNAVAILABLE", "AO's provider key store could not be read.")
-			}
-			previous, hadPrevious := stored["LLM_MODEL"]
-			if err := providerkeys.Save(ctx, s.dataDir, "LLM_MODEL", model); err != nil {
-				return true, apierr.Unavailable("AGENT_AUTH_STORE_UNAVAILABLE", "The OpenHands model could not be saved.")
-			}
-			// Like the key itself, so removing it restores what the user had.
-			if err := providerkeys.ExportForProbes("LLM_MODEL", model); err != nil {
-				undoOpenHandsModel(ctx, s.dataDir, previous, hadPrevious)
-				return true, apierr.Unavailable("AGENT_AUTH_STORE_UNAVAILABLE", "The OpenHands model could not be activated.")
-			}
-			// The model and key go together: a failed key save puts the
-			// earlier model back.
-			if err := store(name, secret, opts.Device, agentID); err != nil {
-				undoOpenHandsModel(ctx, s.dataDir, previous, hadPrevious)
-				return true, err
-			}
-			return true, nil
-		}
-		if agentID == "qwen" {
-			undo, err := saveQwenProviderUndoable(ctx, name, model)
-			if err != nil {
-				return true, err
-			}
-			if err := store(name, secret, opts.Device, agentID); err != nil {
-				undo()
-				return true, err
-			}
-			return true, nil
-		}
-		if agentID == "continue" && name != "CONTINUE_API_KEY" {
-			undo, err := saveContinueProviderUndoable(ctx, name, model, secret)
-			if err != nil {
-				return true, err
-			}
-			if err := store(name, secret, opts.Device, agentID); err != nil {
-				undo()
-				return true, err
-			}
-			return true, nil
-		}
 		return true, store(name, secret, opts.Device, agentID)
 	}
 	return false, nil
-}
-
-// undoOpenHandsModel puts OpenHands' saved model back after the key save
-// that went with it failed.
-func undoOpenHandsModel(ctx context.Context, dataDir, previous string, had bool) {
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if had {
-		_ = providerkeys.Save(cleanupCtx, dataDir, "LLM_MODEL", previous)
-		_ = providerkeys.ExportForProbes("LLM_MODEL", previous)
-		return
-	}
-	_ = providerkeys.Remove(cleanupCtx, dataDir, "LLM_MODEL")
-	_ = providerkeys.RestoreInherited("LLM_MODEL")
 }
 
 // recordCompletedLogin registers a finished key save as the harness's latest
@@ -1250,20 +1117,6 @@ func safeLoginURL(agentID, raw string) bool {
 	}
 	if agentID == "codex" {
 		return u.Hostname() == "auth.openai.com" && (u.Path == "/oauth/authorize" || u.Path == "/codex/device")
-	}
-	if agentID == "cline" {
-		return u.Hostname() == "app.cline.bot"
-	}
-	if agentID == "copilot" {
-		return u.Hostname() == "github.com" && (u.Path == "/login/device" || u.Path == "/login/oauth/authorize")
-	}
-	if agentID == "kimi" {
-		// Kimi Code's device flow: auth.kimi.ai (global) or auth.kimi.com.
-		switch u.Hostname() {
-		case "auth.kimi.ai", "auth.kimi.com", "www.kimi.ai", "www.kimi.com", "kimi.ai", "kimi.com":
-			return true
-		}
-		return false
 	}
 	if agentID != "claude-code" {
 		return false

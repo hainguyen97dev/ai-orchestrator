@@ -1068,38 +1068,6 @@ func TestRefreshUsesNormalResolutionInsteadOfStartupPresenceShortcut(t *testing.
 	}
 }
 
-func TestDefaultCatalogDisplaysPrimeAgent(t *testing.T) {
-	got, err := New().List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range got.Supported {
-		if info.ID == "prime-agent" {
-			if info.Label != "Prime Agent" {
-				t.Fatalf("prime-agent label = %q, want Prime Agent", info.Label)
-			}
-			return
-		}
-	}
-	t.Fatal("default catalog does not contain prime-agent")
-}
-
-func TestDefaultCatalogDisplaysFX(t *testing.T) {
-	got, err := New().List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range got.Supported {
-		if info.ID == "fx" {
-			if info.Label != "fx" {
-				t.Fatalf("fx label = %q, want fx", info.Label)
-			}
-			return
-		}
-	}
-	t.Fatal("default catalog does not contain fx")
-}
-
 func TestRefreshReportsInstalledAgentsAndIgnoresDetectorErrors(t *testing.T) {
 	svc := NewWithAgents([]agentregistry.HarnessAgent{
 		harnessAgent("codex", "Codex", nil),
@@ -1866,74 +1834,6 @@ func TestModelsIgnoresUnknownProjectScope(t *testing.T) {
 
 	if _, err := svc.Models(context.Background(), "codex", "missing", false); err != nil {
 		t.Fatalf("Models: project-independent lookup failed: %v", err)
-	}
-}
-
-func TestModelsUsesCapabilityAwareFallbackWhenDiscoveryCannotRun(t *testing.T) {
-	for _, tc := range []struct {
-		agent          string
-		wantEntryMode  ports.CustomModelEntryMode
-		wantSelection  ports.ModelSelectionMode
-		wantAllowInput bool
-	}{
-		{agent: "qwen", wantEntryMode: ports.CustomModelEntryDirect, wantSelection: ports.ModelSelectionText, wantAllowInput: true},
-		{agent: "opencode", wantEntryMode: ports.CustomModelEntryDirect, wantSelection: ports.ModelSelectionText, wantAllowInput: true},
-		{agent: "grok", wantEntryMode: ports.CustomModelEntryDirect, wantSelection: ports.ModelSelectionText, wantAllowInput: true},
-	} {
-		t.Run(tc.agent, func(t *testing.T) {
-			emptyHome := t.TempDir()
-			t.Setenv("HOME", emptyHome)
-			t.Setenv("XDG_CONFIG_HOME", emptyHome)
-			svc := NewWithAgents([]agentregistry.HarnessAgent{
-				harnessAgent(tc.agent, tc.agent, ports.ErrAgentBinaryNotFound),
-			})
-			svc.discoverer = testModelDiscoverer
-			got, err := svc.Models(context.Background(), tc.agent, "", false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.SelectionMode != tc.wantSelection || got.CustomModelEntry != tc.wantEntryMode || got.AllowCustom != tc.wantAllowInput || got.Source != "manual" || len(got.Models) != 0 {
-				t.Fatalf("catalog = %#v, want capability-aware fallback", got)
-			}
-			if tc.agent != "qwen" && (!got.Stale || got.Warning == "") {
-				t.Fatalf("catalog = %#v, want discovery warning on manual fallback", got)
-			}
-		})
-	}
-}
-
-func TestModelsNormalizesCustomEntryPolicyInOldCache(t *testing.T) {
-	for _, tc := range []struct {
-		agent          string
-		wantEntryMode  ports.CustomModelEntryMode
-		wantAllowInput bool
-	}{
-		{agent: "codex", wantEntryMode: ports.CustomModelEntryDirect, wantAllowInput: true},
-		{agent: "opencode", wantEntryMode: ports.CustomModelEntryDirect, wantAllowInput: true},
-		{agent: "grok", wantEntryMode: ports.CustomModelEntryDirect, wantAllowInput: true},
-	} {
-		t.Run(tc.agent, func(t *testing.T) {
-			oldCatalog := map[string]any{
-				"agentId": tc.agent, "selectionMode": "catalog", "models": []map[string]any{{"id": "cached-model", "label": "Cached model"}},
-				"allowCustom": true, "source": "cli", "fetchedAt": time.Now().UTC(), "stale": false,
-			}
-			data, err := json.Marshal(oldCatalog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cache := &fakeModelCache{records: map[string]ports.CachedAgentModelCatalog{
-				tc.agent + "\x00": {AgentID: tc.agent, CatalogJSON: string(data)},
-			}}
-			svc := newService([]agentregistry.HarnessAgent{harnessAgent(tc.agent, tc.agent, nil)}, cache, testModelDiscoverer)
-
-			got, err := svc.Models(context.Background(), tc.agent, "", false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.CustomModelEntry != tc.wantEntryMode || got.AllowCustom != tc.wantAllowInput {
-				t.Fatalf("catalog = %#v, want entry mode %q allowCustom=%v", got, tc.wantEntryMode, tc.wantAllowInput)
-			}
-		})
 	}
 }
 
@@ -2886,5 +2786,70 @@ func TestModelsAppliesModelGateWithoutCachingItsResult(t *testing.T) {
 	}
 	if strings.Contains(stored.CatalogJSON, "requiresVersion") {
 		t.Fatalf("revalidation cached the gated catalog: %s", stored.CatalogJSON)
+	}
+}
+
+func TestModelsUsesCapabilityAwareFallbackWhenDiscoveryCannotRun(t *testing.T) {
+	for _, tc := range []struct {
+		agent          string
+		wantEntryMode  ports.CustomModelEntryMode
+		wantSelection  ports.ModelSelectionMode
+		wantAllowInput bool
+	}{
+		{agent: "opencode", wantEntryMode: ports.CustomModelEntryDirect, wantSelection: ports.ModelSelectionText, wantAllowInput: true},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			emptyHome := t.TempDir()
+			t.Setenv("HOME", emptyHome)
+			t.Setenv("XDG_CONFIG_HOME", emptyHome)
+			svc := NewWithAgents([]agentregistry.HarnessAgent{
+				harnessAgent(tc.agent, tc.agent, ports.ErrAgentBinaryNotFound),
+			})
+			svc.discoverer = testModelDiscoverer
+			got, err := svc.Models(context.Background(), tc.agent, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.SelectionMode != tc.wantSelection || got.CustomModelEntry != tc.wantEntryMode || got.AllowCustom != tc.wantAllowInput || got.Source != "manual" || len(got.Models) != 0 {
+				t.Fatalf("catalog = %#v, want capability-aware fallback", got)
+			}
+			if !got.Stale || got.Warning == "" {
+				t.Fatalf("catalog = %#v, want discovery warning on manual fallback", got)
+			}
+		})
+	}
+}
+
+func TestModelsNormalizesCustomEntryPolicyInOldCache(t *testing.T) {
+	for _, tc := range []struct {
+		agent          string
+		wantEntryMode  ports.CustomModelEntryMode
+		wantAllowInput bool
+	}{
+		{agent: "codex", wantEntryMode: ports.CustomModelEntryDirect, wantAllowInput: true},
+		{agent: "opencode", wantEntryMode: ports.CustomModelEntryDirect, wantAllowInput: true},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			oldCatalog := map[string]any{
+				"agentId": tc.agent, "selectionMode": "catalog", "models": []map[string]any{{"id": "cached-model", "label": "Cached model"}},
+				"allowCustom": true, "source": "cli", "fetchedAt": time.Now().UTC(), "stale": false,
+			}
+			data, err := json.Marshal(oldCatalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache := &fakeModelCache{records: map[string]ports.CachedAgentModelCatalog{
+				tc.agent + "\x00": {AgentID: tc.agent, CatalogJSON: string(data)},
+			}}
+			svc := newService([]agentregistry.HarnessAgent{harnessAgent(tc.agent, tc.agent, nil)}, cache, testModelDiscoverer)
+
+			got, err := svc.Models(context.Background(), tc.agent, "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.CustomModelEntry != tc.wantEntryMode || got.AllowCustom != tc.wantAllowInput {
+				t.Fatalf("catalog = %#v, want entry mode %q allowCustom=%v", got, tc.wantEntryMode, tc.wantAllowInput)
+			}
+		})
 	}
 }

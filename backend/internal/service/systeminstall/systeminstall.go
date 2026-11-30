@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -45,53 +44,17 @@ type Target string
 
 // The exhaustive set of installable targets. No other value is ever accepted.
 const (
-	TargetTmux            Target = "tmux"
-	TargetGH              Target = "gh"
-	TargetClaude          Target = "claude"
-	TargetClaudeCode      Target = "claude-code"
-	TargetCodex           Target = "codex"
-	TargetCursor          Target = "cursor"
-	TargetOpencode        Target = "opencode"
-	TargetOpencodeV2      Target = "opencode-v2"
-	TargetAider           Target = "aider"
-	TargetCopilot         Target = "copilot"
-	TargetGrok            Target = "grok"
-	TargetKimi            Target = "kimi"
-	TargetPi              Target = "pi"
-	TargetAmp             Target = "amp"
-	TargetAuggie          Target = "auggie"
-	TargetDroid           Target = "droid"
-	TargetCrush           Target = "crush"
-	TargetCline           Target = "cline"
-	TargetGoose           Target = "goose"
-	TargetQwen            Target = "qwen"
-	TargetGemini          Target = "gemini"
-	TargetContinue        Target = "continue"
-	TargetDevin           Target = "devin"
-	TargetKiro            Target = "kiro"
-	TargetKilocode        Target = "kilocode"
-	TargetVibe            Target = "vibe"
-	TargetMuse            Target = "muse"
-	TargetAgy             Target = "agy"
-	TargetAutohand        Target = "autohand"
-	TargetKimchi          Target = "kimchi"
-	TargetPrimeAgent      Target = "prime-agent"
-	TargetOMP             Target = "omp"
-	TargetFX              Target = "fx"
-	TargetUnreal          Target = "unreal-agent"
-	TargetCodewhale       Target = "codewhale"
-	TargetMiMoCode        Target = "mimo-code"
-	TargetMiniMaxCode     Target = "minimax-code"
-	TargetDeepSeek        Target = "deepseek-harness"
-	TargetOpenHands       Target = "openhands"
-	TargetCommandCode     Target = "command-code"
-	TargetMastraCode      Target = "mastra-code"
-	TargetDockerAgent     Target = "docker-agent"
-	TargetMemcode         Target = "memcode"
-	TargetHermes          Target = "hermes"
-	TargetStakpak         Target = "stakpak"
-	TargetOpenInterpreter Target = "open-interpreter"
-	TargetTau             Target = "tau"
+	TargetTmux       Target = "tmux"
+	TargetGH         Target = "gh"
+	TargetClaude     Target = "claude"
+	TargetClaudeCode Target = "claude-code"
+	TargetCodex      Target = "codex"
+
+	TargetOpencode   Target = "opencode"
+	TargetOpencodeV2 Target = "opencode-v2"
+
+	TargetGemini Target = "gemini"
+
 	// TargetCuaDriver is Cua Driver, the optional computer-use driver behind
 	// the agents' computer-use tools.
 	TargetCuaDriver Target = "cua-driver"
@@ -99,13 +62,9 @@ const (
 
 // agentTargets is the stable settings-page order.
 var agentTargets = []Target{
-	TargetClaudeCode, TargetCodex, TargetCursor, TargetOpencode, TargetOpencodeV2, TargetAider,
-	TargetCopilot, TargetGrok, TargetKimi, TargetPi, TargetAmp, TargetAuggie,
-	TargetDroid, TargetCrush, TargetCline, TargetGoose, TargetQwen, TargetGemini,
-	TargetContinue, TargetDevin, TargetKiro, TargetKilocode, TargetVibe,
-	TargetMuse, TargetAgy, TargetAutohand, TargetKimchi, TargetPrimeAgent,
-	TargetOMP, TargetFX, TargetUnreal, TargetCodewhale, TargetMiMoCode, TargetMiniMaxCode, TargetDeepSeek, TargetOpenHands,
-	TargetCommandCode, TargetMastraCode, TargetDockerAgent, TargetMemcode, TargetHermes, TargetStakpak, TargetOpenInterpreter, TargetTau,
+	TargetClaudeCode, TargetCodex, TargetOpencode, TargetOpencodeV2,
+
+	TargetGemini,
 }
 
 var agentTargetSet = func() map[Target]bool {
@@ -120,7 +79,7 @@ var agentTargetSet = func() map[Target]bool {
 // Agent-only targets use /agents/{agent}/install instead.
 var systemTargetSet = map[Target]bool{
 	TargetTmux: true, TargetGH: true, TargetClaude: true,
-	TargetCuaDriver: true, TargetCodex: true, TargetOpencode: true, TargetOpencodeV2: true, TargetCopilot: true,
+	TargetCuaDriver: true, TargetCodex: true, TargetOpencode: true, TargetOpencodeV2: true,
 }
 
 // knownTargets is the exhaustive allowlist backing Valid.
@@ -337,11 +296,9 @@ const otherHarnessHoldWait = 10 * time.Second
 // consuming the daemon's entire shutdown drain budget behind a blocked DB.
 const defaultPersistenceTimeout = 2 * time.Second
 
-var devinInstalledLine = regexp.MustCompile(`Installed devin v\S+ to [^\r\n]+/devin\.`)
-
 // Job is the tracked state of one harness operation for a Target.
 type Job struct {
-	Target              Target    `json:"target" enum:"tmux,gh,claude,claude-code,codex,cursor,opencode,opencode-v2,aider,copilot,grok,kimi,pi,amp,auggie,droid,crush,cline,goose,qwen,gemini,continue,devin,kiro,kilocode,vibe,muse,agy,autohand,kimchi,prime-agent,omp,fx,unreal-agent,codewhale,mimo-code,minimax-code,deepseek-harness,openhands,command-code,mastra-code,docker-agent,memcode,hermes,stakpak,open-interpreter,tau,cua-driver" description:"Fixed install target this job ran (or is running) for."`
+	Target              Target    `json:"target" enum:"tmux,gh,claude,claude-code,codex,opencode,opencode-v2,gemini,cua-driver" description:"Fixed install target this job ran (or is running) for."`
 	Status              Status    `json:"status" enum:"idle,running,waiting_for_idle,installing,verifying,succeeded,failed,unsupported,interrupted" description:"Current lifecycle state of the job. waiting_for_idle: the update runs once every session using the harness is idle (Windows)."`
 	Method              string    `json:"method,omitempty" description:"Server-owned installation method selected for this harness job."`
 	Command             string    `json:"command,omitempty" description:"Human-readable install command, e.g. \"brew install tmux\", for display even before/without output."`
@@ -632,7 +589,7 @@ func operationPlanFor(plans map[string]Plan, method string) Plan {
 // lastResortInstallers are official installers that clone a source repository
 // rather than fetch a release artifact, so an available package manager is
 // recommended ahead of them.
-var lastResortInstallers = map[Target]bool{TargetHermes: true}
+var lastResortInstallers = map[Target]bool{}
 
 func recommendedPlanIndex(plans []Plan) int {
 	for index, plan := range plans {
@@ -767,7 +724,7 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 		return Job{}, fmt.Errorf("systeminstall: unknown harness target %q", target)
 	}
 	var releaseHarness func()
-	requiresHarnessGate := target == TargetDroid || target == TargetFX || operation == AgentOperationReinstall || operation == AgentOperationUpdate
+	requiresHarnessGate := operation == AgentOperationReinstall || operation == AgentOperationUpdate
 	if requiresHarnessGate {
 		s.mu.Lock()
 		if current, ok := s.jobs[target]; ok && activeStatus(current.Status) {
@@ -829,14 +786,6 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 			plannedPrefix := plan.PackagePrefix
 			if baseline != nil && baseline.path != "" {
 				plan = targetInstalledCopy(s.goos, plan, target, baseline.path)
-			}
-			if target == TargetKimi {
-				binaryPath := ""
-				if baseline != nil {
-					binaryPath = baseline.path
-				}
-				home, _ := os.UserHomeDir()
-				plan = bindKimiInstallerUpdate(s.goos, plan, binaryPath, home, os.Getenv("PATH"))
 			}
 			plan = s.validateNPMUpdateTarget(ctx, plan, plannedPrefix)
 		}
@@ -1368,11 +1317,6 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 	defer cancel()
 	out := &capturedOutput{max: maxOutputBytes}
 	outputWriter := io.Writer(out)
-	var devinOutput *devinInstallOutput
-	if plan.Target == TargetDevin && plan.Method == "official-installer" && plan.Script != nil {
-		devinOutput = &devinInstallOutput{dst: out, maxPending: maxOutputBytes}
-		outputWriter = devinOutput
-	}
 	env := []string{
 		"CI=1", "NONINTERACTIVE=1", "HOMEBREW_NO_AUTO_UPDATE=1",
 		"NPM_CONFIG_AUDIT=false", "NPM_CONFIG_FUND=false",
@@ -1400,9 +1344,6 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 			}
 		}
 	} else {
-		if plan.Method == "official-installer" {
-			env = append(env, vendorUpdateEnv[plan.Target]...)
-		}
 		runCommand := func(ctx context.Context, argv []string) error {
 			if s.installCommands != nil {
 				return s.installCommands.RunInstall(ctx, ports.InstallCommand{Argv: argv, Env: env}, progress, progress)
@@ -1441,30 +1382,11 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 		s.finishAgentJob(job, StatusInterrupted, out.String(), fmt.Sprintf("daemon shutdown interrupted %s", operation), "")
 		return
 	}
-	installConfirmed := runErr != nil && devinOutput != nil && devinOutput.Confirmed()
-	// Autohand's Windows installer can finish replacing the CLI, then fail
-	// while installing its separate Computer control component. Verify the
-	// actual CLI version before deciding whether the requested update worked.
-	autohandCLIInstalled := runErr != nil && s.goos == "windows" && plan.Target == TargetAutohand &&
-		plan.Method == "official-installer" && plan.Script != nil &&
-		strings.Contains(out.String(), "Installed to ") &&
-		strings.Contains(out.String(), "Computer control could not be installed.")
-	if autohandCLIInstalled {
-		_, _ = io.WriteString(out, "\nAutohand CLI install will be verified. Computer control needs a separate repair: autohand computer install\n")
-	}
-	if runErr != nil && !installConfirmed && !autohandCLIInstalled {
+	if runErr != nil {
 		message := failureSummary(runErr, out)
-		if plan.Target == TargetAutohand && plan.Method == "official-installer" &&
-			strings.Contains(out.String(), "Downloaded Autohand CLI failed to start") &&
-			strings.Contains(out.String(), "The existing installation was not changed.") {
-			message = fmt.Sprintf("Autohand could not start the downloaded CLI; the existing installation was not changed. Its startup check can time out on a busy machine. Let other updates finish, then retry. (%v)", runErr)
-		}
 		// Cursor's update service accepts anonymous requests but rejects a
 		// stale or revoked saved login, which `cursor-agent status` still
 		// reports as logged in. Without a stored login the update succeeds.
-		if plan.Target == TargetCursor && strings.Contains(out.String(), "[unauthenticated]") {
-			message = fmt.Sprintf("Cursor's update service rejected the CLI's saved login. Log out of Cursor, update, then log in again. (%v)", runErr)
-		}
 		// winget reports "no package found" for an ID its catalog dropped, and
 		// also when its local source data is stale. Suggest refreshing the
 		// sources first; if it still fails, the package is gone from the catalog.
@@ -1598,7 +1520,7 @@ func (s *Service) runAgentVerification(ctx context.Context, job *Job, baseline *
 	if baseline != nil {
 		// Only updates carry a baseline. Mark the sessions it left behind
 		// before reporting success, while launches still wait on this update.
-		if installed, ok := baseline.scheme.find(installedVersionText(job.Target, result.ResolvedPath, result.Output)); ok {
+		if installed, ok := baseline.scheme.find(result.Output); ok {
 			s.noteHarnessUpdated(job.Target, installed.display)
 		}
 	}
@@ -1768,45 +1690,6 @@ func (c *capturedOutput) String() string {
 	return c.buf.String()
 }
 
-// devinInstallOutput remembers whether Devin reported a completed binary
-// install, even after the bounded destination evicts that line from diagnostics.
-type devinInstallOutput struct {
-	mu         sync.Mutex
-	dst        io.Writer
-	pending    []byte
-	maxPending int
-	confirmed  bool
-}
-
-func (w *devinInstallOutput) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	n, err := w.dst.Write(p)
-	if w.confirmed {
-		return n, err
-	}
-	w.pending = append(w.pending, p...)
-	if devinInstalledLine.Match(w.pending) {
-		w.confirmed = true
-		w.pending = nil
-		return n, err
-	}
-	if delimiter := bytes.LastIndexAny(w.pending, "\r\n"); delimiter >= 0 {
-		w.pending = append(w.pending[:0], w.pending[delimiter+1:]...)
-	}
-	if len(w.pending) > w.maxPending {
-		w.pending = append(w.pending[:0], w.pending[len(w.pending)-w.maxPending:]...)
-	}
-	return n, err
-}
-
-func (w *devinInstallOutput) Confirmed() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.confirmed
-}
-
 // planFor resolves the install Plan for target on the current platform,
 // probing PATH via s.executables so tests can inject deterministic results.
 func (s *Service) planFor(target Target) Plan {
@@ -1819,8 +1702,6 @@ func (s *Service) planFor(target Target) Plan {
 		return s.planNPM(TargetClaude, "@anthropic-ai/claude-code")
 	case TargetCodex:
 		return s.planNPM(TargetCodex, "@openai/codex")
-	case TargetCopilot:
-		return s.planNPM(TargetCopilot, "@github/copilot")
 	case TargetOpencode:
 		return s.planOpencode()
 	case TargetOpencodeV2:
@@ -2009,12 +1890,10 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 
 func minimumNodeVersionForTarget(target Target) [3]int {
 	switch target {
-	case TargetAuggie, TargetDroid, TargetGemini:
+	case TargetGemini:
 		return [3]int{20, 0, 0}
-	case TargetClaudeCode, TargetQwen, TargetAutohand:
+	case TargetClaudeCode:
 		return [3]int{22, 0, 0}
-	case TargetPi, TargetMiniMaxCode:
-		return [3]int{22, 19, 0}
 	default:
 		return [3]int{16, 0, 0}
 	}

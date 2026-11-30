@@ -1,6 +1,7 @@
 package modelcatalog
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -26,7 +27,9 @@ func TestEnvFileHasKeyParsesFinalAssignment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), ".env")
-			writeProviderTestFile(t, path, tc.body)
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			if got := envFileHasKey(path, "OPENAI_API_KEY"); got != tc.want {
 				t.Fatalf("has credential = %v, want %v", got, tc.want)
 			}

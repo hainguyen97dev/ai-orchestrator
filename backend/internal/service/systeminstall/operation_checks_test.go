@@ -44,7 +44,6 @@ func TestOfficialChannelFitsOnlyMatchingLayouts(t *testing.T) {
 	}{
 		{officialText, "", true},
 		{officialText, layoutNPM, false},
-		{officialGitHub, layoutHomebrew, false},
 		{officialNPM, layoutNPM, true},
 		{officialPyPI, layoutUV, true},
 		{officialPyPI, layoutPipx, true},
@@ -176,7 +175,7 @@ func TestUpdateOutcomeRejectsUnverifiedOrPartialUpdates(t *testing.T) {
 }
 
 func TestUpdateOutcomeReadsBuildSuffixedVersions(t *testing.T) {
-	baseline := &installedBaseline{path: "/Users/test/.amp/bin/amp", version: "0.0.1791033893-g28ae98", latest: "0.0.1791388870-g4d32fb", scheme: versionSchemeFor(TargetAmp)}
+	baseline := &installedBaseline{path: "/Users/test/.amp/bin/amp", version: "0.0.1791033893-g28ae98", latest: "0.0.1791388870-g4d32fb", scheme: versionSchemeFor(TargetCodex)}
 	failure, note := updateOutcome(baseline, VerifyResult{ResolvedPath: baseline.path, Output: "0.0.1791388870-g4d32fb (released 2026-10-07T10:00:00.000Z, 0d ago)"})
 	if failure != "" || !strings.Contains(note, "Updated 0.0.1791033893-g28ae98 to 0.0.1791388870-g4d32fb") {
 		t.Fatalf("failure=%q note=%q", failure, note)
@@ -274,20 +273,20 @@ func TestRefusedReinstallKeepsTheLastJobRecord(t *testing.T) {
 	s := newTestService("darwin", "bash")
 	s.jobStore = store
 	finished := time.Now().UTC()
-	last := Job{Target: TargetCursor, Status: StatusSucceeded, Method: "official-installer", StartedAt: &finished, FinishedAt: &finished, UpdatedAt: &finished}
-	s.jobs[TargetCursor] = &last
-	job, err := s.StartAgentOperation(context.Background(), TargetCursor, "", AgentOperationReinstall, "")
+	last := Job{Target: TargetCodex, Status: StatusSucceeded, Method: "official-installer", StartedAt: &finished, FinishedAt: &finished, UpdatedAt: &finished}
+	s.jobs[TargetCodex] = &last
+	job, err := s.StartAgentOperation(context.Background(), TargetCodex, "", AgentOperationReinstall, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if job.Status != StatusUnsupported || job.Error == "" {
 		t.Fatalf("job = %+v, want an unsupported refusal", job)
 	}
-	current, err := s.Status(context.Background(), TargetCursor)
+	current, err := s.Status(context.Background(), TargetCodex)
 	if err != nil || current.Status != StatusSucceeded {
 		t.Fatalf("status after refusal = %+v err=%v, want the last succeeded job", current, err)
 	}
-	if _, ok, _ := store.GetAgentInstallJob(context.Background(), string(TargetCursor)); ok {
+	if _, ok, _ := store.GetAgentInstallJob(context.Background(), string(TargetCodex)); ok {
 		t.Fatal("the refusal was persisted")
 	}
 }
@@ -296,38 +295,14 @@ func TestConfirmInstalledOwnerRefusesABrokenCopyAnotherMethodInstalled(t *testin
 	s := newTestService("darwin", "uv", "pipx")
 	// AO last updated Vibe through uv; the copy sessions now resolve is a
 	// broken pipx install the user added since.
-	s.jobs[TargetVibe] = &Job{Target: TargetVibe, Status: StatusSucceeded, Method: "uv"}
+	s.jobs[TargetCodex] = &Job{Target: TargetCodex, Status: StatusSucceeded, Method: "uv"}
 	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
 		return VerifyResult{ResolvedPath: "/Users/test/.local/pipx/venvs/mistral-vibe/bin/vibe"}, errors.New("exec format error")
 	})
 	s.ownsInstallation = func(_ context.Context, _ string, method, _ string, _ bool) (bool, error) {
 		return method == "pipx", nil
 	}
-	if _, err := s.confirmInstalledOwner(context.Background(), TargetVibe, Plan{Target: TargetVibe, Method: "uv", Package: "mistral-vibe"}); !errors.Is(err, ErrInstallOwner) {
+	if _, err := s.confirmInstalledOwner(context.Background(), TargetCodex, Plan{Target: TargetCodex, Method: "uv", Package: "mistral-vibe"}); !errors.Is(err, ErrInstallOwner) {
 		t.Fatalf("err = %v, want ErrInstallOwner for a copy uv does not own", err)
-	}
-}
-
-func TestUpdateOutcomeReadsHermesReleaseFromItsBanner(t *testing.T) {
-	baseline := &installedBaseline{target: TargetHermes, version: "0.21.6", latest: "0.22.2", scheme: versionSchemeFor(TargetHermes)}
-	output := "Hermes Agent v0.22.2 (2026.10.14) · upstream d923a5eb\nInstall directory: /x\nPython: 3.14.8\nOpenAI SDK: 2.24.0\n"
-	if failure, _ := updateOutcome(baseline, VerifyResult{ResolvedPath: "/missing/hermes", Output: output}); failure != "" {
-		t.Fatalf("Hermes update not verified: %s", failure)
-	}
-}
-
-func TestHermesUpdateMarksSessionsFromItsBanner(t *testing.T) {
-	s := newTestService("darwin", "bash")
-	observer := &updateObserverStub{}
-	s.SetHarnessUpdateObserver(observer)
-	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/nonexistent/hermes", Output: "Hermes Agent v0.22.2 (2026.10.14)\nPython: 3.14.8\nOpenAI SDK: 2.24.0\n"}, nil
-	})
-	job := &Job{Target: TargetHermes, Status: StatusVerifying}
-	s.jobs[TargetHermes] = job
-	baseline := &installedBaseline{target: TargetHermes, version: "0.21.6", latest: "0.22.2"}
-	s.runAgentVerification(t.Context(), job, baseline, "")
-	if job.Status != StatusSucceeded || len(observer.marked) != 1 {
-		t.Fatalf("status=%s marked=%v", job.Status, observer.marked)
 	}
 }

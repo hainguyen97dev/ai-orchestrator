@@ -4188,7 +4188,7 @@ func TestToAPIErrorDefaultsUnownedErrorsToHTTP(t *testing.T) {
 
 func TestToAPIErrorPreservesMissingChatCapabilityRecoveryDetails(t *testing.T) {
 	mapped := toAPIError(fmt.Errorf("spawn: %w", &ports.ChatCapabilityError{
-		Harness:                domain.HarnessPi,
+		Harness:                domain.HarnessCodex,
 		Missing:                []ports.ChatCapability{ports.ChatCapabilityApprovals},
 		AllowedPermissionModes: []ports.PermissionMode{ports.PermissionModeBypassPermissions},
 	}))

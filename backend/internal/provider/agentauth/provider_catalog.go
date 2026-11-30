@@ -58,13 +58,6 @@ var providerCatalogs = map[string]providerCatalog{
 	"opencode": {path: openCodeCatalogPath, read: readModelsDevCatalog, save: func(ctx context.Context, _ catalogHarness, providerID, key string) error {
 		return saveOpenCodeProviderKey(ctx, providerID, key)
 	}},
-	"pi": {static: piCatalog, save: func(ctx context.Context, _ catalogHarness, providerID, key string) error {
-		return savePiProviderKey(ctx, providerID, key)
-	}},
-	"omp":       {static: ompCatalog, save: saveOMPProviderKey},
-	"kilocode":  {path: kiloCatalogPath, read: readModelsDevCatalog, save: saveKiloProviderKey},
-	"mimo-code": {path: mimoCatalogPath, read: readModelsDevCatalog, save: saveMiMoProviderKey},
-	"crush":     {path: crushCatalogPath, read: readCatwalkCatalog, save: saveCrushProviderKey},
 }
 
 var (
@@ -253,3 +246,5 @@ func (s *Service) saveCatalogKey(ctx context.Context, plan Plan, providerID, key
 	}
 	return providerCatalogs[agentID].save(ctx, harness, providerID, key)
 }
+
+var providerModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)

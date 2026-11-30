@@ -22,11 +22,7 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/agentbase"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/authprobe"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/dockeragent"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/nativeconfig"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/openinterpreter"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/tau"
 	aoprocess "github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/pkg/agentcreds"
@@ -140,7 +136,6 @@ func (c *signInCheck) check(ctx context.Context, agentID, binary, workingDir str
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[[:alpha:]]`)
 
 var commandSpecs = map[string]commandSpec{
-	"aider": {args: []string{"--no-check-update", "--no-git", "--no-gitignore", "--no-analytics", "--list-models", "."}, parser: parseAiderModels},
 	// `models` alone, never `--pure models`: `--pure` (skip external plugins) is
 	// a global flag whose acceptance varies across opencode builds — a binary that
 	// does not take it globally aborts with "Unrecognized flag: --pure in command
@@ -150,37 +145,6 @@ var commandSpecs = map[string]commandSpec{
 	// betting on a flag that can be rejected.
 	"opencode":    {args: []string{"models"}, parser: parseProviderIDLines},
 	"opencode-v2": {args: []string{"models"}, parser: parseProviderIDLines, retryEmpty: true},
-	"grok":        {args: []string{"models"}, parser: parseGrokModels},
-	"cursor":      {args: []string{"models"}, parser: parseCursorModels},
-	"agy":         {args: []string{"models"}, parser: parseAgyModels},
-	"kilocode":    {args: []string{"models"}, parser: parseProviderIDLines},
-	"pi":          {args: []string{"--list-models"}, parser: parsePiModels},
-	"tau":         {args: []string{"providers"}, parser: parseTauModels},
-	"kimchi":      {args: []string{"--list-models"}, parser: parsePiModels},
-	"prime-agent": {args: []string{"model", "list"}, parser: parsePiModels},
-	"kimi":        {args: []string{"provider", "list", "--json"}, parser: parseJSONModels},
-	"auggie":      {args: []string{"models", "list", "--json"}, parser: parseJSONModels},
-	"kiro":        {args: []string{"chat", "--list-models", "--format", "json"}, parser: parseJSONModels, signIn: kiroSignIn},
-	"omp":         {args: []string{"models", "--json"}, parser: parseJSONModels},
-	"codewhale":   {args: []string{"models", "--json"}, parser: parseJSONModels},
-	"copilot":     {args: []string{"help", "config"}, parser: parseCopilotConfigModels},
-	"droid":       {args: []string{"exec", "--help"}, parser: parseDroidHelpModels},
-	"crush":       {args: []string{"models"}, parser: parseProviderIDLines},
-	"fx":          {args: []string{"models", "--json"}, parser: parseFXModels},
-	"mimo-code": {
-		args:   []string{"models"},
-		parser: parseMiMoModels,
-		// Every MiMo command but --version copies all Claude Code history into
-		// MiMo's database at startup, so a listing must not start that scan.
-		env: map[string]string{"MIMOCODE_DISABLE_CLAUDE_IMPORT": "1"},
-		// `mimo` is a Node wrapper that waits on the real binary.
-		killTree: true,
-	},
-	// `cmd --list-models` prints `provider/model` followed by a marketing
-	// description, not a display name — see parseCommandCodeModels.
-	"command-code":     {args: []string{"--list-models"}, parser: parseCommandCodeModels},
-	"minimax-code":     {args: []string{"provider", "list", "--json"}, parser: parseMiniMaxModels, interruptOnCancel: true},
-	"open-interpreter": {args: []string{"debug", "models"}, parser: parseOpenInterpreterModels},
 }
 
 // Accepts reports whether model may launch agentID. It rejects a model only
@@ -206,59 +170,18 @@ func Accepts(agentID, model string) bool {
 func Base(agentID string) ports.AgentModelCatalog {
 	now := time.Now().UTC()
 	entryMode := customModelEntryMode(agentID)
-	switch agentID {
-	case "docker-agent":
-		return catalog(agentID, "native-default", entryMode, now, model("default", "Agent default", true))
-	case "muse":
-		return catalog(agentID, "official-catalog", entryMode, now,
-			model("muse-spark", "Muse Spark", true),
-			model("muse-spark-1.1", "Muse Spark 1.1", false),
-			model("muse-spark-1.2", "Muse Spark 1.2", false),
-		)
-	case "memcode":
-		// Memcode v0.38.1 embeds these pinnable labels in models.json. The
-		// interactive /model picker accepts the labels, not the provider IDs.
-		return catalog(agentID, "official-catalog", entryMode, now,
-			model("grok-4.7", "Grok 4.7", false),
-			model("gemini-pro", "Gemini 3.1 Pro", false),
-			model("gemini-flash", "Gemini 3.8 Flash", false),
-			model("opus", "Opus 5.5", false),
-			model("fable", "Fable 5.1", false),
-			model("sonnet", "Sonnet 5", false),
-			model("haiku", "Haiku 4.5", false),
-			model("astra", "GPT-6 Astra", false),
-			model("sol", "GPT-5.6 Sol", false),
-			model("terra", "GPT-5.6 Terra", false),
-			model("luna", "GPT-5.6 Luna", false),
-			model("glm-5p3", "GLM-5.3", false),
-			model("glm-5p3-flash", "GLM-5.3 Flash", false),
-			model("qwen3p8-max", "Qwen3.8 Max", false),
-			model("kimi-k3", "Kimi K3", false),
-			model("deepseek-v4-flash", "DeepSeek V4.1 Flash", false),
-		)
-	case "amp":
-		c := catalog(agentID, "official-modes", entryMode, now,
-			model("low", "Low", false),
-			model("medium", "Medium", true),
-			model("high", "High", false),
-			model("ultra", "Ultra", false),
-		)
-		c.SelectionMode = ports.ModelSelectionModeList
-		return c
-	default:
-		if hasDiscoverySource(agentID) {
-			return ports.AgentModelCatalog{
-				AgentID:          agentID,
-				SelectionMode:    ports.ModelSelectionCatalog,
-				Models:           []ports.AgentModelInfo{},
-				CustomModelEntry: entryMode,
-				AllowCustom:      entryMode == ports.CustomModelEntryDirect,
-				Source:           "cli",
-				FetchedAt:        now,
-			}
+	if hasDiscoverySource(agentID) {
+		return ports.AgentModelCatalog{
+			AgentID:          agentID,
+			SelectionMode:    ports.ModelSelectionCatalog,
+			Models:           []ports.AgentModelInfo{},
+			CustomModelEntry: entryMode,
+			AllowCustom:      entryMode == ports.CustomModelEntryDirect,
+			Source:           "cli",
+			FetchedAt:        now,
 		}
-		return Manual(agentID)
 	}
+	return Manual(agentID)
 }
 
 // Manual returns the capability-aware fallback used when an adapter has no
@@ -284,11 +207,8 @@ func Manual(agentID string) ports.AgentModelCatalog {
 // availability remain agent-owned and are never listed here.
 func customModelEntryMode(agentID string) ports.CustomModelEntryMode {
 	switch agentID {
-	case "claude-code", "codex", "opencode", "opencode-v2", "grok", "cursor", "qwen", "gemini",
-		"kimi", "muse", "aider", "goose", "autohand", "fx", "unreal-agent", "codewhale", "mimo-code", "deepseek-harness", "openhands", "devin", "hermes", "stakpak", "open-interpreter", "mastra-code":
+	case "claude-code", "codex", "opencode", "opencode-v2", "gemini":
 		return ports.CustomModelEntryDirect
-	case "docker-agent", "minimax-code", "continue", "cline", "kilocode", "vibe", "pi", "tau", "kimchi", "prime-agent":
-		return ports.CustomModelEntryConfigured
 	default:
 		return ports.CustomModelEntryNone
 	}
@@ -332,16 +252,8 @@ func (d Discoverer) Discover(ctx context.Context, request ports.AgentModelDiscov
 }
 
 func (d Discoverer) discover(ctx context.Context, request ports.AgentModelDiscoveryRequest) (ports.AgentModelCatalog, error) {
-	if request.AgentID == "fx" && request.CredentialType == "" {
-		return discoverFXCatalog(ctx, request, func(ctx context.Context, binary string, args []string, dir string, env map[string]string) ([]byte, error) {
-			return modelCommand(ctx, binary, args, dir, env).CombinedOutput()
-		})
-	}
 	if request.AgentID == "claude-code" {
 		return discoverClaudeCatalog(ctx, request, d.ClaudeModels)
-	}
-	if request.AgentID == "muse" || request.AgentID == "memcode" {
-		return Base(request.AgentID), nil
 	}
 	if request.AgentID == "codex" {
 		return discoverCodexCatalog(ctx, request, d.CodexModels)
@@ -351,20 +263,9 @@ func (d Discoverer) discover(ctx context.Context, request ports.AgentModelDiscov
 		if err == nil {
 			return catalog, nil
 		}
-		// A harness that also keeps configured provider selections (Cline) may be
-		// an older release with no ACP config options. Fall back to those rather
-		// than emptying the picker.
-		//
-		// A harness whose only source is ACP (DeepSeek Harness) has nothing to
-		// fall back to: the generic path below has no command and no config
-		// parser for it, so it would answer with an empty catalog and no error.
-		// The caller records that as a successful discovery, which parks the
-		// catalog until the next calendar day and never runs the retry ladder —
-		// so an ACP session that merely needed a workspace looks like a harness
-		// with no models. Report the failure instead.
-		if !hasConfigDiscoverySource(request.AgentID) {
-			return catalog, err
-		}
+		// A harness whose only source is ACP has nothing to fall back to: report
+		// the failure instead of recording an empty catalog as a success.
+		return catalog, err
 	}
 	if request.AgentID == "opencode" && request.CredentialType != "" {
 		return discoverCommandCatalog(ctx, request.AgentID, request.Binary, request.WorkingDir,
@@ -471,19 +372,11 @@ func applyClaudeConfiguredDefault(models []ports.AgentModelInfo, configured stri
 // cached catalog, since the binary alone does not change when settings do.
 func (d Discoverer) CatalogFingerprint(ctx context.Context, request ports.AgentModelDiscoveryRequest) string {
 	fingerprint := CatalogFingerprint(ctx, request.AgentID, request.Binary, request.WorkingDir, request.Env)
-	if request.AgentID == "fx" && request.CredentialType == "" {
-		return fingerprint + ":shared-providers-v1:" + fingerprintConfigPaths([]string{fxSettingsPath(request.Env)})
-	}
 	if request.CredentialType == "" && (hasLocalProviderCatalog(request.AgentID) || browseProviderCredentials[request.AgentID] != nil) {
 		// Replace older task-only snapshots through the normal background refresh.
 		if listsRunnableModels(request.AgentID) {
 			// Snapshots from before RunnableModels lack it.
 			return fingerprint + ":shared-providers-v1:runnable-v1"
-		}
-		if request.AgentID == "pi" || request.AgentID == "kimchi" || request.AgentID == "prime-agent" {
-			// Snapshots from before discovery kept Pi's thinking metadata and
-			// matched Pi's level rules lack those levels.
-			return fingerprint + ":shared-providers-v1:thinking-v3"
 		}
 		return fingerprint + ":shared-providers-v1"
 	}
@@ -504,12 +397,6 @@ func (Discoverer) Manual(agentID string) ports.AgentModelCatalog { return Manual
 // Credential-scoped cloud discovery excludes the device-local catalogs.
 func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir string, env map[string]string, includeLocal bool) (ports.AgentModelCatalog, error) {
 	base := Base(agentID)
-	if agentID == "unreal-agent" {
-		return discoverUnrealCatalog(env), nil
-	}
-	if hasConfigDiscoverySource(agentID) {
-		return discoverConfigCatalog(agentID, workingDir, env)
-	}
 	spec, ok := commandSpecs[agentID]
 	if !ok {
 		return base, nil
@@ -542,10 +429,6 @@ func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir str
 	if err != nil {
 		return base, fmt.Errorf("%s model discovery: %w", agentID, err)
 	}
-	if agentID == "open-interpreter" {
-		models = pinOpenInterpreterOpenAIModels(models, env)
-		models = append(models, openInterpreterProviderModels(ctx, binary, workingDir, env)...)
-	}
 	base.Providers = reportedJSONProviders(output)
 	if includeLocal {
 		// The model command lists what it can run; the provider cache, every model.
@@ -563,92 +446,10 @@ func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir str
 		return base, fmt.Errorf("%s model discovery returned no models", agentID)
 	}
 	models = applyConfiguredDefault(models, configuredDefaultModel(agentID, workingDir, env))
-	if agentID == "codewhale" {
-		models = markCodewhaleResolvedDefault(ctx, binary, workingDir, env, models)
-	}
 	base.Models = models
 	base.Source = "cli"
 	base.FetchedAt = time.Now().UTC()
 	return base, nil
-}
-
-var codewhaleResolvedModelPattern = regexp.MustCompile(`(?mi)^resolved:\s*(\S+)`)
-var codewhaleResolvedProviderPattern = regexp.MustCompile(`(?mi)^provider:\s*(\S+)`)
-
-// markCodewhaleResolvedDefault marks Codewhale's runtime-effective model as
-// the catalog default by asking `codewhale model resolve`, which reads the
-// same provider and model configuration a launched session would use. The
-// result keeps the picker from reporting "model not reported": a resolved id
-// is matched case-insensitively against the catalog, and a configured model
-// the catalog does not list is appended the way Claude's configured model is.
-// A failed or empty resolve is best-effort and leaves the catalog unchanged.
-func markCodewhaleResolvedDefault(ctx context.Context, binary, workingDir string, env map[string]string, models []ports.AgentModelInfo) []ports.AgentModelInfo {
-	if err := ctx.Err(); err != nil {
-		return models
-	}
-	runCtx, cancel := context.WithTimeout(ctx, commandTimeout)
-	defer cancel()
-	output, err := modelCommand(runCtx, binary, []string{"model", "resolve"}, workingDir, env).CombinedOutput()
-	if err != nil {
-		return models
-	}
-	return applyCodewhaleResolvedModel(models, output)
-}
-
-// applyCodewhaleResolvedModel marks the resolved model in the catalog.
-func applyCodewhaleResolvedModel(models []ports.AgentModelInfo, resolveOutput []byte) []ports.AgentModelInfo {
-	match := codewhaleResolvedModelPattern.FindSubmatch(resolveOutput)
-	if len(match) < 2 {
-		return models
-	}
-	resolved := strings.TrimSpace(string(match[1]))
-	if resolved == "" {
-		return models
-	}
-	found := false
-	for i := range models {
-		if strings.EqualFold(models[i].ID, resolved) {
-			models[i].IsDefault = true
-			found = true
-		}
-	}
-	if !found {
-		entry := ports.AgentModelInfo{ID: resolved, Label: resolved, IsDefault: true}
-		if provider := codewhaleResolvedProviderPattern.FindSubmatch(resolveOutput); len(provider) >= 2 {
-			entry.Provider = strings.TrimSpace(string(provider[1]))
-		}
-		models = append(models, entry)
-	}
-	return models
-}
-
-func discoverUnrealCatalog(env map[string]string) ports.AgentModelCatalog {
-	base := Base("unreal-agent")
-	base.SelectionMode = ports.ModelSelectionCatalog
-	base.Source = "config"
-	_, selected := unrealConfiguredModel(env)
-	if selected != "" {
-		base.Models = []ports.AgentModelInfo{model(selected, selected, true)}
-	}
-	return base
-}
-
-func unrealConfiguredModel(env map[string]string) (provider, selected string) {
-	value := func(key string) string {
-		if configured, ok := env[key]; ok {
-			return strings.TrimSpace(configured)
-		}
-		return strings.TrimSpace(os.Getenv(key))
-	}
-	provider = value("UNREAL_HARNESS_LLM_PROVIDER")
-	if provider == "" {
-		provider = "openai"
-	}
-	selected = value("UNREAL_HARNESS_LLM_MODEL")
-	if selected == "" && provider == "openai" {
-		selected = "gpt-6-astra"
-	}
-	return provider, selected
 }
 
 func discoverCodexCatalog(ctx context.Context, request ports.AgentModelDiscoveryRequest, list CodexModelListFunc) (ports.AgentModelCatalog, error) {
@@ -777,8 +578,7 @@ func discoverACPOptionCatalog(
 				label = id
 			}
 			provider := strings.TrimSpace(choice.Group)
-			// Docker Agent values name native config entries, not providers.
-			if provider == "" && request.AgentID != "docker-agent" {
+			if provider == "" {
 				if prefix, _, ok := strings.Cut(id, "/"); ok {
 					provider = prefix
 				}
@@ -802,12 +602,8 @@ func discoverACPOptionCatalog(
 func hasDiscoverySource(agentID string) bool {
 	switch agentID {
 	// Harnesses whose catalog comes from a daemon-injected surface rather than a
-	// command spec: Codex's app-server, Claude's provider probe, and the ACP
-	// configuration catalog for Cline, DeepSeek Harness, Devin, and Docker Agent.
-	case "claude-code", "codex", "deepseek-harness", "devin", "docker-agent":
-		return true
-	}
-	if hasConfigDiscoverySource(agentID) {
+	// command spec: Codex's app-server and Claude's provider probe.
+	case "claude-code", "codex":
 		return true
 	}
 	_, hasCommand := commandSpecs[agentID]
@@ -936,7 +732,7 @@ func BinaryVersion(ctx context.Context, binary string) string {
 
 // catalogSchemaVersions invalidates snapshots when an adapter's catalog format
 // changes independently of its installed executable or configuration.
-var catalogSchemaVersions = map[string]string{"memcode": "native-picker-v1"}
+var catalogSchemaVersions = map[string]string{}
 
 // CatalogFingerprint hashes every stable discovery input for an agent: the
 // resolved executable plus the configuration and credentials its discovery
@@ -950,11 +746,8 @@ func CatalogFingerprint(ctx context.Context, agentID, binary, workingDir string,
 	// Refresh pre-provider catalogs after upgrading and when observed credential
 	// presence changes. The fingerprint includes names only, never key material.
 	switch agentID {
-	case "opencode", "opencode-v2", "pi", "omp", "kimchi", "prime-agent", "kimi", "auggie", "kiro", "codewhale", "kilocode", "crush", "mimo-code", "command-code":
+	case "opencode", "opencode-v2":
 		config += ";providers-v2=" + strings.Join(configuredProviders(ctx, agentID, env), ",") + providerCatalogFingerprint(agentID, env)
-	case "aider":
-		// Catalogs cached before Aider models carried their LiteLLM provider.
-		config += ";providers-v1"
 	}
 	if config == "" {
 		// Keep the executable-only fingerprint byte-identical to what earlier
@@ -971,59 +764,8 @@ func CatalogFingerprint(ctx context.Context, agentID, binary, workingDir string,
 // discoveryConfigInputs returns the configuration an agent's discovery consults,
 // or "" when the catalog depends on the binary alone.
 func discoveryConfigInputs(ctx context.Context, agentID, workingDir string, env map[string]string) string {
-	if agentID == "tau" {
-		return "config=" + fingerprintConfigPaths(tauConfigPaths(env))
-	}
-	if agentID == "open-interpreter" {
-		// The native catalog follows the selected provider and account. Include
-		// a version marker to invalidate older binary-only manual catalogs.
-		// Generated providers are listed only when their key is present, so
-		// key presence (never the value) is part of the fingerprint.
-		providers := "providers=" + openInterpreterKeyedProviders(env)
-		root, err := nativeconfig.Resolve(env, "INTERPRETER_HOME", ".openinterpreter")
-		if err != nil {
-			return "native-debug-models-v2:" + providers
-		}
-		// The system layer can select the provider when the user layer names
-		// none, and any layer can name a model_catalog_json file.
-		layers := []string{openInterpreterSystemConfig(), filepath.Join(root, "config.toml")}
-		configs := append(append([]string{}, layers...), openInterpreterProjectConfigs(workingDir, openInterpreterRootMarkers(layers))...)
-		// model_catalog_json replaces the native catalog, so the file it names
-		// is a discovery input even when no config file changes.
-		catalogs := openInterpreterModelCatalogFiles(configs, env)
-		paths := make([]string, 0, len(configs)+1+len(catalogs))
-		paths = append(paths, configs...)
-		paths = append(paths, filepath.Join(root, "auth.json"))
-		paths = append(paths, catalogs...)
-		return "native-debug-models-v2:" + providers + ":" + root + ":" + fingerprintConfigPaths(paths) + fileStatSignature(catalogs)
-	}
-	if agentID == "unreal-agent" {
-		provider, selected := unrealConfiguredModel(env)
-		return "provider=" + provider + ";model=" + selected
-	}
 	if agentID == "claude-code" {
 		return "config=" + claudeCodeDiscoveryFingerprint(ctx, workingDir, env)
-	}
-	if agentID == "docker-agent" {
-		return "config=" + dockerAgentDiscoveryFingerprint(env)
-	}
-	if agentID == "deepseek-harness" {
-		// Not routed through configDiscoveryFingerprint: the profile is what the
-		// ACP session reads, not a catalog AO parses itself, so the harness has
-		// no config discovery source to declare.
-		return "config=" + fingerprintConfigPaths(modelConfigPaths(agentID, workingDir, env))
-	}
-	if agentID == "minimax-code" {
-		// The native command reports the profile's configured models, so the
-		// profile config is a discovery input even though AO does not parse it.
-		return "config=" + fingerprintConfigPaths(modelConfigPaths(agentID, workingDir, env))
-	}
-	if config := configDiscoveryFingerprint(agentID, workingDir, env); config != "" {
-		if agentID == "stakpak" {
-			// The profile, not only the file, picks the model the catalog offers.
-			config += ";profile=" + stakpakProfile(env)
-		}
-		return "config=" + config
 	}
 	// The listed models come from the binary, but which one is the default comes
 	// from the agent's settings, so a changed default must invalidate the cached
@@ -1032,24 +774,6 @@ func discoveryConfigInputs(ctx context.Context, agentID, workingDir string, env 
 		return "default=" + configured
 	}
 	return ""
-}
-
-// dockerAgentDiscoveryFingerprint covers what selects Docker Agent's models:
-// the user's config file when one is selected, otherwise which provider keys
-// AO's generated default can use. It hashes key names only, never values.
-func dockerAgentDiscoveryFingerprint(env map[string]string) string {
-	config, ok := env[dockeragent.ConfigEnv]
-	if !ok {
-		config = os.Getenv(dockeragent.ConfigEnv)
-	}
-	if config = strings.TrimSpace(config); config != "" {
-		return "file:" + config + ":" + fingerprintConfigPaths([]string{config})
-	}
-	names := make([]string, 0, 4)
-	for _, m := range dockeragent.DefaultModels(env) {
-		names = append(names, m.Provider+"/"+m.Name)
-	}
-	return "default:" + strings.Join(names, ",")
 }
 
 func claudeCodeDiscoveryFingerprint(ctx context.Context, workingDir string, env map[string]string) string {
@@ -1068,22 +792,6 @@ func claudeCodeDiscoveryFingerprint(ctx context.Context, workingDir string, env 
 		_, _ = hash.Write(raw)
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)[:8])
-}
-
-func catalog(agentID, source string, entryMode ports.CustomModelEntryMode, at time.Time, models ...ports.AgentModelInfo) ports.AgentModelCatalog {
-	return ports.AgentModelCatalog{
-		AgentID:          agentID,
-		SelectionMode:    ports.ModelSelectionCatalog,
-		Models:           models,
-		CustomModelEntry: entryMode,
-		AllowCustom:      entryMode == ports.CustomModelEntryDirect,
-		Source:           source,
-		FetchedAt:        at,
-	}
-}
-
-func model(id, label string, isDefault bool) ports.AgentModelInfo {
-	return ports.AgentModelInfo{ID: id, Label: label, IsDefault: isDefault}
 }
 
 // These harnesses' native selector is provider/model. Restrict this parsing to
@@ -1107,23 +815,6 @@ func splitProviderID(item *ports.AgentModelInfo) bool {
 	return true
 }
 
-// Bedrock's own model IDs, which LiteLLM lists without a provider prefix:
-// vendor.model, optionally behind a cross-region inference prefix.
-var bedrockModelIDPattern = regexp.MustCompile(`^(?:(?:us|eu|apac|au|jp|ca|global|us-gov)\.)?(?:ai21|amazon|anthropic|cohere|deepseek|meta|minimax|mistral|moonshot|nvidia|openai|qwen|twelvelabs|writer)\.[a-z0-9]`)
-
-// Aider lists LiteLLM model names, whose prefix before the first slash is the
-// LiteLLM provider. Bare names name no provider, except Bedrock's vendor.model
-// IDs; the rest stay unassigned rather than guessed from the model name.
-func parseAiderModels(output []byte) ([]ports.AgentModelInfo, error) {
-	models, _ := parseProviderIDLines(output)
-	for i := range models {
-		if models[i].Provider == "" && bedrockModelIDPattern.MatchString(models[i].ID) {
-			models[i].Provider = "bedrock"
-		}
-	}
-	return models, nil
-}
-
 func parseIDLines(output []byte) []ports.AgentModelInfo {
 	text := ansiPattern.ReplaceAllString(string(output), "")
 	var models []ports.AgentModelInfo
@@ -1142,176 +833,12 @@ func parseIDLines(output []byte) []ports.AgentModelInfo {
 	return normalize(models)
 }
 
-func parseMiMoModels(output []byte) ([]ports.AgentModelInfo, error) {
-	text := ansiPattern.ReplaceAllString(string(output), "")
-	var models []ports.AgentModelInfo
-	for _, line := range strings.Split(text, "\n") {
-		id, _, found := strings.Cut(strings.TrimSpace(line), " — ")
-		item := ports.AgentModelInfo{ID: id}
-		if !found || !looksLikeModelID(id) || !splitProviderID(&item) {
-			continue
-		}
-		models = append(models, item)
-	}
-	return normalize(models), nil
-}
-
-func parseAgyModels(output []byte) ([]ports.AgentModelInfo, error) {
-	text := ansiPattern.ReplaceAllString(string(output), "")
-	var models []ports.AgentModelInfo
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		id := strings.Trim(fields[0], "`\"'[](),:")
-		if !looksLikeModelID(id) || !strings.ContainsAny(id, "-./:_") {
-			continue
-		}
-		label := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
-		if label == "" {
-			label = id
-		}
-		models = append(models, ports.AgentModelInfo{ID: id, Label: label})
-	}
-	return normalize(models), nil
-}
-
-// parseCommandCodeModels parses `cmd --list-models`, whose rows look like
-//
-//	deepseek/deepseek-v4-pro    hybrid-attention long-context reasoning
-//	deepseek/deepseek-v4-flash  fast hybrid-attention reasoning (default)
-//
-// The trailing text is a description, not a display name. parseAgyModels reads
-// everything after the id as the label, which is right for Agy's format but
-// wrong here: the Command Code picker then offered "balances intelligence and
-// cost" and "600B sparse-MoE agentic coding with 1M context" as if they were
-// models the user could select.
-//
-// Command Code's `--list-models` publishes no friendly name, so the id is the
-// only label that cannot misdescribe a model — and it is exactly the value
-// `--model` accepts. Chat mode is unaffected: its ACP catalog carries real
-// names ("Claude Sonnet 5.5") alongside descriptions.
-func parseCommandCodeModels(output []byte) ([]ports.AgentModelInfo, error) {
-	text := ansiPattern.ReplaceAllString(string(output), "")
-	var models []ports.AgentModelInfo
-	var sectionProvider string
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		// These are provider headings in the native table, not model-name guesses.
-		switch line {
-		case "Anthropic":
-			sectionProvider = "anthropic"
-			continue
-		case "OpenAI":
-			sectionProvider = "openai"
-			continue
-		case "Open Source":
-			sectionProvider = ""
-			continue
-		}
-		if strings.HasPrefix(line, "Pass the full id") || strings.HasPrefix(line, "Docs:") {
-			break
-		}
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		id := strings.Trim(fields[0], "`\"'[](),:")
-		// Native model IDs contain a separator; headings do not.
-		// This also rejects the banner and the section headings ("Available
-		// models", "Open Source", "Anthropic"), which would otherwise parse as
-		// one-word ids.
-		if !looksLikeModelID(id) || !strings.ContainsAny(id, "-./:_") {
-			// An unrecognized section must not inherit the preceding provider.
-			if len(fields) == 1 {
-				sectionProvider = ""
-			}
-			continue
-		}
-		provider := sectionProvider
-		if prefix, name, ok := strings.Cut(id, "/"); ok && prefix != "" && name != "" {
-			provider = prefix
-		}
-		models = append(models, ports.AgentModelInfo{
-			ID:       id,
-			Label:    id,
-			Provider: provider,
-			// normalize() strips a trailing "(default)" from Label, but the
-			// label is the id here, so the marker has to be read from the row.
-			IsDefault: strings.Contains(strings.ToLower(line), "(default)"),
-		})
-	}
-	return normalize(models), nil
-}
-
 func parseGrokModels(output []byte) ([]ports.AgentModelInfo, error) {
 	return parseSectionModels(string(output), "Available models:", "")
 }
 
 func parseCursorModels(output []byte) ([]ports.AgentModelInfo, error) {
 	return parseSectionModels(string(output), "Available models", "Tip:")
-}
-
-func parseCopilotConfigModels(output []byte) ([]ports.AgentModelInfo, error) {
-	text := ansiPattern.ReplaceAllString(string(output), "")
-	inModels := false
-	var models []ports.AgentModelInfo
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if !inModels {
-			if strings.HasPrefix(line, "`model`:") {
-				inModels = true
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "`contextTier`:") {
-			break
-		}
-		if !strings.HasPrefix(line, "-") {
-			continue
-		}
-		id := strings.TrimSpace(strings.TrimPrefix(line, "-"))
-		id = strings.Trim(id, "`\"'")
-		if looksLikeModelID(id) {
-			models = append(models, ports.AgentModelInfo{ID: id, Label: id})
-		}
-	}
-	return normalize(models), nil
-}
-
-func parseDroidHelpModels(output []byte) ([]ports.AgentModelInfo, error) {
-	text := ansiPattern.ReplaceAllString(string(output), "")
-	inModels := false
-	var models []ports.AgentModelInfo
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if !inModels {
-			if line == "Available Models:" {
-				inModels = true
-			}
-			continue
-		}
-		if line == "" {
-			if len(models) > 0 {
-				break
-			}
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 || !looksLikeModelID(fields[0]) {
-			break
-		}
-		id := fields[0]
-		label := strings.TrimSpace(strings.TrimPrefix(line, id))
-		isDefault := strings.HasSuffix(strings.ToLower(label), "(default)")
-		if isDefault {
-			label = strings.TrimSpace(label[:len(label)-len("(default)")])
-		}
-		models = append(models, ports.AgentModelInfo{ID: id, Label: label, IsDefault: isDefault})
-	}
-	return normalize(models), nil
 }
 
 func parseSectionModels(output, startMarker, stopMarker string) ([]ports.AgentModelInfo, error) {
@@ -1347,41 +874,6 @@ func parseSectionModels(output, startMarker, stopMarker string) ([]ports.AgentMo
 			Label:     label,
 			IsDefault: strings.Contains(strings.ToLower(line), "(default)"),
 		})
-	}
-	return normalize(models), nil
-}
-
-func parsePiModels(output []byte) ([]ports.AgentModelInfo, error) {
-	contextColumn := -1
-	output = []byte(ansiPattern.ReplaceAllString(string(output), ""))
-	var models []ports.AgentModelInfo
-	for _, line := range strings.Split(string(output), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && strings.EqualFold(fields[0], "provider") {
-			contextColumn = -1
-			for i, field := range fields {
-				if strings.EqualFold(field, "context") {
-					contextColumn = i
-				}
-			}
-			continue
-		}
-		if len(fields) < 2 {
-			continue
-		}
-		provider := strings.TrimSpace(fields[0])
-		modelID := strings.TrimSpace(fields[1])
-		// Kimchi prefixes notices with a bracketed tag ("[model-roles]
-		// Warning: ..."); they are not table rows.
-		if strings.HasPrefix(provider, "[") || !looksLikeModelID(provider) || !looksLikeModelID(modelID) {
-			continue
-		}
-		id := provider + "/" + modelID
-		item := ports.AgentModelInfo{ID: id, Label: modelID, Provider: provider}
-		if contextColumn >= 0 && contextColumn < len(fields) {
-			item.ContextWindow = catalogTokenCount(fields[contextColumn])
-		}
-		models = append(models, item)
 	}
 	return normalize(models), nil
 }
@@ -1463,81 +955,6 @@ func parseOpenInterpreterModels(output []byte) ([]ports.AgentModelInfo, error) {
 		models = append(models, model)
 	}
 	return models, nil
-}
-
-// openInterpreterProviderModels lists the models of each generated provider
-// whose key the session would receive. `debug models` reports only the active
-// provider, so a saved DeepSeek key would otherwise offer no DeepSeek model.
-// IDs carry the provider so launch can select it; a provider that fails to
-// list is left out rather than failing the active provider's catalog.
-func openInterpreterProviderModels(ctx context.Context, binary, workingDir string, env map[string]string) []ports.AgentModelInfo {
-	var models []ports.AgentModelInfo
-	for _, provider := range openinterpreter.GeneratedProviders {
-		if !provider.Usable() || !openInterpreterHasKey(env, provider.EnvKey) {
-			continue
-		}
-		runCtx, cancel := context.WithTimeout(ctx, commandTimeout)
-		output, err := modelCommand(runCtx, binary, []string{"debug", "models", "-c", "model_provider=" + strconv.Quote(provider.ID)}, workingDir, env).CombinedOutput()
-		cancel()
-		if err != nil {
-			continue
-		}
-		listed, err := parseOpenInterpreterModels(output)
-		if err != nil {
-			continue
-		}
-		for _, model := range listed {
-			label := model.Label
-			if label == "" {
-				label = model.ID
-			}
-			model.Label = label + " (" + provider.Label + ")"
-			model.ID = openinterpreter.ProviderModelID(provider.ID, model.ID)
-			model.Provider = provider.ID
-			models = append(models, model)
-		}
-	}
-	return models
-}
-
-// pinOpenInterpreterOpenAIModels gives the default OpenAI provider's models an
-// explicit provider. Without it, a provider chosen later inside Open
-// Interpreter (`/model`, which writes model_provider to the user config) would
-// receive an AO-selected GPT model it does not serve. Models of any other
-// configured provider keep following the native configuration.
-func pinOpenInterpreterOpenAIModels(models []ports.AgentModelInfo, env map[string]string) []ports.AgentModelInfo {
-	root, err := nativeconfig.Resolve(env, "INTERPRETER_HOME", ".openinterpreter")
-	if err != nil {
-		return models
-	}
-	if provider, ok := openinterpreter.ConfiguredProvider(root); !ok || provider != openinterpreter.OpenAIProvider {
-		return models
-	}
-	for i := range models {
-		models[i].ID = openinterpreter.ProviderModelID(openinterpreter.OpenAIProvider, models[i].ID)
-		models[i].Provider = openinterpreter.OpenAIProvider
-	}
-	return models
-}
-
-// openInterpreterHasKey reports whether the session environment carries name:
-// env overrides the daemon environment, and an empty override withholds it.
-func openInterpreterHasKey(env map[string]string, name string) bool {
-	value, set := env[name]
-	if !set {
-		value = os.Getenv(name)
-	}
-	return strings.TrimSpace(value) != ""
-}
-
-func openInterpreterKeyedProviders(env map[string]string) string {
-	var ids []string
-	for _, provider := range openinterpreter.GeneratedProviders {
-		if provider.Usable() && openInterpreterHasKey(env, provider.EnvKey) {
-			ids = append(ids, provider.ID)
-		}
-	}
-	return strings.Join(ids, ",")
 }
 
 func parseJSONModels(output []byte) ([]ports.AgentModelInfo, error) {
@@ -1699,35 +1116,4 @@ func normalize(models []ports.AgentModelInfo) []ports.AgentModelInfo {
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-// parseTauModels consumes the released provider/model TSV, retaining exact
-// provider-qualified selection even when multiple providers expose one model.
-func parseTauModels(output []byte) ([]ports.AgentModelInfo, error) {
-	var models []ports.AgentModelInfo
-	for _, provider := range tau.ParseProviders(output) {
-		for _, id := range provider.Models {
-			models = append(models, ports.AgentModelInfo{ID: provider.Name + "/" + id, Label: id, Provider: provider.Name, IsDefault: provider.Default && id == provider.DefaultModel})
-		}
-	}
-	if len(models) == 0 {
-		return nil, fmt.Errorf("tau providers returned no configured models")
-	}
-	return models, nil
-}
-
-func tauConfigPaths(env map[string]string) []string {
-	home := envValue(env, "TAU_HOME")
-	if home == "" {
-		homeKey := "HOME"
-		if runtime.GOOS == "windows" {
-			homeKey = "USERPROFILE"
-		}
-		userHome := envValue(env, homeKey)
-		if userHome == "" {
-			userHome, _ = os.UserHomeDir()
-		}
-		home = filepath.Join(userHome, ".tau")
-	}
-	return []string{filepath.Join(home, "providers.json"), filepath.Join(home, "catalog.toml"), filepath.Join(home, "models-store.json"), filepath.Join(home, "codex-models-store.json")}
 }

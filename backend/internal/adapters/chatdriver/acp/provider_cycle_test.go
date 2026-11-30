@@ -51,7 +51,7 @@ func TestACPProviderCycleAfterTurnSettlesAndStaysOutOfTheNextTurn(t *testing.T) 
 		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}, nil
 	}
 	driver := New(Config{
-		Harness:          domain.HarnessAgy,
+		Harness:          domain.HarnessCodex,
 		Capabilities:     ports.ChatCapabilities{ports.ChatCapabilityStreaming: true, ports.ChatCapabilityTools: true},
 		Probe:            func(context.Context) error { return nil },
 		Launch:           func(context.Context, LaunchConfig) (Launch, error) { return Launch{Command: "fake"}, nil },

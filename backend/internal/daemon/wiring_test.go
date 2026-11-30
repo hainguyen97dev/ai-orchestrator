@@ -80,10 +80,6 @@ func TestInstalledAgentHarnessMapsManagedHarnessInstalls(t *testing.T) {
 		{target: systeminstall.TargetClaudeCode, harness: "claude-code", ok: true},
 		{target: systeminstall.TargetCodex, harness: "codex", ok: true},
 		{target: systeminstall.TargetOpencode, harness: "opencode", ok: true},
-		{target: systeminstall.TargetCopilot, harness: "copilot", ok: true},
-		{target: systeminstall.TargetKiro, harness: "kiro", ok: true},
-		{target: systeminstall.TargetPi, harness: "pi", ok: true},
-		{target: systeminstall.TargetVibe, harness: "vibe", ok: true},
 		{target: systeminstall.TargetTmux},
 		{target: systeminstall.TargetGH},
 	} {
@@ -197,159 +193,6 @@ func TestWiring_WriteFlowsToBroadcaster(t *testing.T) {
 	}
 	if !sawSession {
 		t.Fatalf("expected a change_log event for %s to reach the broadcaster, got %d events", rec.ID, len(got))
-	}
-}
-
-// TestWiring_AgentResolverResolvesRealAdapters asserts buildAgentResolver wires a
-// real registry-backed per-session resolver: each harness resolves to the
-// matching registered adapter, while empty and unknown harnesses miss.
-func TestWiring_AgentResolverResolvesRealAdapters(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	resolver, err := buildAgentResolver("", log) // empty default → claude-code
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		harness domain.AgentHarness
-		wantID  string
-	}{
-		{domain.HarnessClaudeCode, "claude-code"},
-		{domain.HarnessCodex, "codex"},
-		{domain.HarnessOpenCode, "opencode"},
-		{domain.HarnessGrok, "grok"},
-		{domain.HarnessCursor, "cursor"},
-		{domain.HarnessQwen, "qwen"},
-		{domain.HarnessCopilot, "copilot"},
-		{domain.HarnessKimi, "kimi"},
-		{domain.HarnessMuse, "muse"},
-		{domain.HarnessDroid, "droid"},
-		{domain.HarnessAmp, "amp"},
-		{domain.HarnessAgy, "agy"},
-		{domain.HarnessCrush, "crush"},
-		{domain.HarnessAider, "aider"},
-		{domain.HarnessGoose, "goose"},
-		{domain.HarnessAuggie, "auggie"},
-		{domain.HarnessContinue, "continue"},
-		{domain.HarnessDevin, "devin"},
-		{domain.HarnessCline, "cline"},
-		{domain.HarnessKiro, "kiro"},
-		{domain.HarnessKilocode, "kilocode"},
-		{domain.HarnessVibe, "vibe"},
-		{domain.HarnessPi, "pi"},
-		{domain.HarnessPrimeAgent, "prime-agent"},
-		{domain.HarnessAutohand, "autohand"},
-		{domain.HarnessFX, "fx"},
-		{domain.HarnessUnreal, "unreal-agent"},
-		{domain.HarnessCommandCode, "command-code"},
-		{domain.HarnessOpenInterpreter, "open-interpreter"},
-		{domain.HarnessMemcode, "memcode"},
-		{domain.HarnessStakpak, "stakpak"},
-	} {
-		agent, ok := resolver.Agent(tc.harness)
-		if !ok {
-			t.Fatalf("resolver has no agent for harness %q", tc.harness)
-		}
-		described, ok := agent.(adapters.Adapter)
-		if !ok {
-			t.Fatalf("agent for harness %q is %T, not a registered adapters.Adapter", tc.harness, agent)
-		}
-		if got := described.Manifest().ID; got != tc.wantID {
-			t.Fatalf("harness %q resolved to adapter %q, want %q", tc.harness, got, tc.wantID)
-		}
-	}
-	if _, ok := resolver.Agent("definitely-not-an-agent"); ok {
-		t.Fatal("unknown harness resolved to an agent; want a miss")
-	}
-	if _, ok := resolver.Agent(""); ok {
-		t.Fatal("empty harness resolved to an agent; want a miss")
-	}
-}
-
-// TestWiring_ActiveTurnSteeringComesFromAdapters asserts the active-turn
-// steering policy lifecycle consumes is resolved from the agent adapters
-// (ports.ActiveTurnSteerer) rather than from any harness knowledge baked into
-// the shared domain package. A harness whose adapter does not declare the
-// capability — and an unresolvable one — must answer false, so an unknown
-// harness is never written to mid-turn.
-func TestWiring_ActiveTurnSteeringComesFromAdapters(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	agents, err := buildAgentResolver(config.DefaultAgent, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	steers := activeTurnSteering(agents)
-
-	if !steers(domain.HarnessCodex) {
-		t.Error("codex declares SteersActiveTurn; want true from the adapter-backed policy")
-	}
-	if !steers(domain.HarnessPrimeAgent) {
-		t.Error("prime-agent declares SteersActiveTurn; want true from the adapter-backed policy")
-	}
-	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessAider, "definitely-not-an-agent", ""} {
-		if steers(harness) {
-			t.Errorf("harness %q must not be steerable mid-turn", harness)
-		}
-	}
-	if activeTurnSteering(nil)(domain.HarnessCodex) {
-		t.Error("a nil resolver must answer false, not steer")
-	}
-}
-
-func TestWiring_StartupSignalGateComesFromAdapters(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	agents, err := buildAgentResolver(config.DefaultAgent, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gates := startupSignalGatesInput(agents)
-
-	if !gates(domain.HarnessCursor) {
-		t.Error("cursor declares startup-ready signaling; want its TUI input gated")
-	}
-	for _, harness := range []domain.AgentHarness{domain.HarnessAider, domain.HarnessOMP, "definitely-not-an-agent", ""} {
-		if gates(harness) {
-			t.Errorf("harness %q must not require a startup signal", harness)
-		}
-	}
-	if startupSignalGatesInput(nil)(domain.HarnessCursor) {
-		t.Error("a nil resolver must leave startup input ungated")
-	}
-}
-
-// TestWiring_UrgentNudgeGateComesFromAdapters asserts the urgent merge-conflict
-// nudge is fail-closed at a waiting_input prompt: it is only safe on a harness
-// that reports a permission dialog AS blocked (ports.BlockedActivitySignaler),
-// so a waiting_input prompt there is a genuine idle composer rather than a
-// masked permission decision. Codex, Droid, and the shared-hook harnesses all
-// fold permission prompts into waiting_input and must stay suppressed; only
-// blocked-signalling adapters (claude-code, kimchi) open the boundary.
-func TestWiring_UrgentNudgeGateComesFromAdapters(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	agents, err := buildAgentResolver(config.DefaultAgent, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	safe := urgentNudgeWaitingInputSafe(agents)
-
-	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessKimchi} {
-		if !safe(harness) {
-			t.Errorf("harness %q reports permission dialogs as blocked; urgent nudge must be allowed at waiting_input", harness)
-		}
-	}
-	// Codex maps permission-request to waiting_input; Droid folds both permission
-	// decisions and idle notifications into waiting_input; Goose/Devin ride the
-	// shared name-only StandardDeriveActivityState with no blocked signal. All
-	// must keep urgent delivery suppressed at a waiting_input prompt.
-	for _, harness := range []domain.AgentHarness{
-		domain.HarnessCodex, domain.HarnessDroid, domain.HarnessGoose, domain.HarnessDevin,
-		"definitely-not-an-agent", "",
-	} {
-		if safe(harness) {
-			t.Errorf("harness %q cannot distinguish a masked permission prompt from an idle composer; urgent nudge must stay fail-closed", harness)
-		}
-	}
-	if urgentNudgeWaitingInputSafe(nil)(domain.HarnessClaudeCode) {
-		t.Error("a nil resolver must fail closed, not open the waiting_input boundary")
 	}
 }
 
@@ -1210,5 +1053,125 @@ func writeFakeExecutable(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatalf("write fake executable %s: %v", path, err)
+	}
+}
+
+// TestWiring_AgentResolverResolvesRealAdapters asserts buildAgentResolver wires a
+// real registry-backed per-session resolver: each harness resolves to the
+// matching registered adapter, while empty and unknown harnesses miss.
+func TestWiring_AgentResolverResolvesRealAdapters(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	resolver, err := buildAgentResolver("", log) // empty default → claude-code
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		harness domain.AgentHarness
+		wantID  string
+	}{
+		{domain.HarnessClaudeCode, "claude-code"},
+		{domain.HarnessCodex, "codex"},
+		{domain.HarnessOpenCode, "opencode"},
+		{domain.HarnessGemini, "gemini"},
+	} {
+		agent, ok := resolver.Agent(tc.harness)
+		if !ok {
+			t.Fatalf("resolver has no agent for harness %q", tc.harness)
+		}
+		described, ok := agent.(adapters.Adapter)
+		if !ok {
+			t.Fatalf("agent for harness %q is %T, not a registered adapters.Adapter", tc.harness, agent)
+		}
+		if got := described.Manifest().ID; got != tc.wantID {
+			t.Fatalf("harness %q resolved to adapter %q, want %q", tc.harness, got, tc.wantID)
+		}
+	}
+	if _, ok := resolver.Agent("definitely-not-an-agent"); ok {
+		t.Fatal("unknown harness resolved to an agent; want a miss")
+	}
+	if _, ok := resolver.Agent(""); ok {
+		t.Fatal("empty harness resolved to an agent; want a miss")
+	}
+}
+
+// TestWiring_ActiveTurnSteeringComesFromAdapters asserts the active-turn
+// steering policy lifecycle consumes is resolved from the agent adapters
+// (ports.ActiveTurnSteerer) rather than from any harness knowledge baked into
+// the shared domain package. A harness whose adapter does not declare the
+// capability — and an unresolvable one — must answer false, so an unknown
+// harness is never written to mid-turn.
+func TestWiring_ActiveTurnSteeringComesFromAdapters(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	agents, err := buildAgentResolver(config.DefaultAgent, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steers := activeTurnSteering(agents)
+
+	if !steers(domain.HarnessCodex) {
+		t.Error("codex declares SteersActiveTurn; want true from the adapter-backed policy")
+	}
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessOpenCode, "definitely-not-an-agent", ""} {
+		if steers(harness) {
+			t.Errorf("harness %q must not be steerable mid-turn", harness)
+		}
+	}
+	if activeTurnSteering(nil)(domain.HarnessCodex) {
+		t.Error("a nil resolver must answer false, not steer")
+	}
+}
+
+func TestWiring_StartupSignalGateComesFromAdapters(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	agents, err := buildAgentResolver(config.DefaultAgent, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gates := startupSignalGatesInput(agents)
+
+	for _, harness := range []domain.AgentHarness{domain.HarnessCodex, domain.HarnessGemini, domain.HarnessClaudeCode, "definitely-not-an-agent", ""} {
+		if gates(harness) {
+			t.Errorf("harness %q must not require a startup signal", harness)
+		}
+	}
+	if startupSignalGatesInput(nil)(domain.HarnessCodex) {
+		t.Error("a nil resolver must leave startup input ungated")
+	}
+}
+
+// TestWiring_UrgentNudgeGateComesFromAdapters asserts the urgent merge-conflict
+// nudge is fail-closed at a waiting_input prompt: it is only safe on a harness
+// that reports a permission dialog AS blocked (ports.BlockedActivitySignaler),
+// so a waiting_input prompt there is a genuine idle composer rather than a
+// masked permission decision. Codex, Droid, and the shared-hook harnesses all
+// fold permission prompts into waiting_input and must stay suppressed; only
+// blocked-signalling adapters (claude-code, kimchi) open the boundary.
+func TestWiring_UrgentNudgeGateComesFromAdapters(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	agents, err := buildAgentResolver(config.DefaultAgent, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe := urgentNudgeWaitingInputSafe(agents)
+
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode} {
+		if !safe(harness) {
+			t.Errorf("harness %q reports permission dialogs as blocked; urgent nudge must be allowed at waiting_input", harness)
+		}
+	}
+	// Codex maps permission-request to waiting_input; Droid folds both permission
+	// decisions and idle notifications into waiting_input; Goose/Devin ride the
+	// shared name-only StandardDeriveActivityState with no blocked signal. All
+	// must keep urgent delivery suppressed at a waiting_input prompt.
+	for _, harness := range []domain.AgentHarness{
+		domain.HarnessCodex, domain.HarnessGemini, domain.HarnessOpenCode, domain.HarnessOpenCodeV2,
+		"definitely-not-an-agent", "",
+	} {
+		if safe(harness) {
+			t.Errorf("harness %q cannot distinguish a masked permission prompt from an idle composer; urgent nudge must stay fail-closed", harness)
+		}
+	}
+	if urgentNudgeWaitingInputSafe(nil)(domain.HarnessClaudeCode) {
+		t.Error("a nil resolver must fail closed, not open the waiting_input boundary")
 	}
 }

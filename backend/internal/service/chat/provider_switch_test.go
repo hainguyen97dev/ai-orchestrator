@@ -615,78 +615,6 @@ func TestProviderSwitchBackToClaudeOnAutoClearsTheSavedCompactionWindow(t *testi
 	}
 }
 
-func TestProviderSwitchTargetPermissionMode(t *testing.T) {
-	for _, tt := range []struct {
-		name    string
-		target  domain.AgentHarness
-		refused ports.PermissionMode // a mode the target will not run in, like Kimi
-		picked  domain.PermissionMode
-		want    ports.PermissionMode
-	}{
-		{"under the chat's mode", domain.HarnessClaudeCode, "", "", ports.PermissionModeBypassPermissions},
-		{"default when it refuses the chat's", domain.HarnessKimi, ports.PermissionModeBypassPermissions, "", ports.PermissionModeDefault},
-		{"stale auto pick", domain.HarnessKimi, ports.PermissionModeAuto, domain.PermissionModeAuto, ports.PermissionModeDefault},
-		{"the mode picked for it", domain.HarnessClaudeCode, "", domain.PermissionModeAcceptEdits, ports.PermissionModeAcceptEdits},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			h, _, driver := newEditHarness(t, false)
-			ctx := context.Background()
-			if _, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
-				ApprovalMode: domain.PermissionModeBypassPermissions,
-			}); err != nil {
-				t.Fatalf("SetTurnSettings: %v", err)
-			}
-			driver.mu.Lock()
-			driver.refusedMode = tt.refused
-			driver.mu.Unlock()
-			if err := h.svc.SwitchProvider(ctx, testSession, domain.ProviderSwitchRequest{
-				TargetHarness: tt.target, PermissionMode: tt.picked,
-			}); err != nil {
-				t.Fatalf("SwitchProvider: %v", err)
-			}
-			if got := lastStart(driver).Permissions; got != tt.want {
-				t.Fatalf("target permissions = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestProviderSwitchStartsATargetThatRunsOnlyBypassedWithPermissionsBypassed(t *testing.T) {
-	h, _, driver := newEditHarness(t, false)
-	ctx := context.Background()
-	if _, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
-		ApprovalMode: domain.PermissionModeAuto,
-	}); err != nil {
-		t.Fatalf("SetTurnSettings: %v", err)
-	}
-	// Like Pi, the target cannot ask before acting.
-	driver.mu.Lock()
-	driver.onlyMode = ports.PermissionModeBypassPermissions
-	driver.mu.Unlock()
-	modes, err := h.svc.PermissionModes(ctx, domain.HarnessPi)
-	if err != nil || len(modes) != 1 || modes[0] != ports.PermissionModeBypassPermissions {
-		t.Fatalf("PermissionModes = %v, %v; want only bypass-permissions", modes, err)
-	}
-
-	if err := h.svc.SwitchProvider(ctx, testSession, domain.ProviderSwitchRequest{TargetHarness: domain.HarnessPi}); err != nil {
-		t.Fatalf("SwitchProvider: %v", err)
-	}
-	if got := lastStart(driver).Permissions; got != ports.PermissionModeBypassPermissions {
-		t.Fatalf("target permissions = %q, want the only mode the agent runs in", got)
-	}
-
-	// Leaving it goes back to the chat's own mode, not the one Pi needed.
-	driver.mu.Lock()
-	driver.onlyMode = ""
-	driver.mu.Unlock()
-	if err := h.svc.SwitchProvider(ctx, testSession, domain.ProviderSwitchRequest{TargetHarness: domain.HarnessClaudeCode}); err != nil {
-		t.Fatalf("switch back: %v", err)
-	}
-	if got := lastStart(driver).Permissions; got != ports.PermissionModeAuto {
-		t.Fatalf("permissions after leaving Pi = %q, want the chat's auto", got)
-	}
-}
-
 func TestResumeStartsAnUnansweredSwitchBranchFresh(t *testing.T) {
 	h, _, _ := newEditHarness(t, false)
 	ctx := context.Background()
@@ -1027,4 +955,38 @@ func TestForcedSettingsChangeOnTheRunningAgentStopsItsTurn(t *testing.T) {
 	h.awaitSnapshot(t, func(snapshot store.ConversationSnapshot) bool {
 		return len(snapshot.Turns) == 2 && snapshot.Turns[0].State.Terminal() && snapshot.Turns[1].State.Terminal()
 	})
+}
+
+func TestProviderSwitchTargetPermissionMode(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		target  domain.AgentHarness
+		refused ports.PermissionMode // a mode the target will not run in, like Kimi
+		picked  domain.PermissionMode
+		want    ports.PermissionMode
+	}{
+		{"under the chat's mode", domain.HarnessClaudeCode, "", "", ports.PermissionModeBypassPermissions},
+		{"the mode picked for it", domain.HarnessClaudeCode, "", domain.PermissionModeAcceptEdits, ports.PermissionModeAcceptEdits},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _, driver := newEditHarness(t, false)
+			ctx := context.Background()
+			if _, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
+				ApprovalMode: domain.PermissionModeBypassPermissions,
+			}); err != nil {
+				t.Fatalf("SetTurnSettings: %v", err)
+			}
+			driver.mu.Lock()
+			driver.refusedMode = tt.refused
+			driver.mu.Unlock()
+			if err := h.svc.SwitchProvider(ctx, testSession, domain.ProviderSwitchRequest{
+				TargetHarness: tt.target, PermissionMode: tt.picked,
+			}); err != nil {
+				t.Fatalf("SwitchProvider: %v", err)
+			}
+			if got := lastStart(driver).Permissions; got != tt.want {
+				t.Fatalf("target permissions = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

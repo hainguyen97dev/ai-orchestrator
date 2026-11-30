@@ -1654,11 +1654,8 @@ describe("Sidebar", () => {
 		mockAgentReadinessResponse({
 			data: {
 				agents: [
-					agentReadiness("goose", "Goose"),
-					agentReadiness("devin", "Devin"),
-					agentReadiness("aider", "Aider"),
+					agentReadiness("gemini", "Gemini"),
 					agentReadiness("opencode", "OpenCode"),
-					agentReadiness("cursor", "Cursor"),
 				],
 			},
 			error: undefined,
@@ -1671,13 +1668,13 @@ describe("Sidebar", () => {
 		expect(screen.queryByRole("combobox", { name: "Worker agent" })).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Create and start" }));
-		// Cursor leads AO's priority among these but is not an unattended-safe
-		// reviewer; OpenCode is the best one installed, so it reviews.
+		// OpenCode leads AO's priority among these and is an unattended-safe
+		// reviewer, so it works, orchestrates and reviews.
 		await waitFor(() =>
 			expect(onCreateProject).toHaveBeenCalledWith(
 				expect.objectContaining({
-					workerAgent: "cursor",
-					orchestratorAgent: "cursor",
+					workerAgent: "opencode",
+					orchestratorAgent: "opencode",
 					reviewerAgent: "opencode",
 				}),
 			),

@@ -171,3 +171,10 @@ Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit
 - `python3 .github/scripts/contributor-project/scripts/check_areas.py --ref HEAD`: chỉ được còn 8 dead glob có sẵn; glob của file đã xoá thì xoá khỏi `path-areas.json`.
 - `frontend/scripts/ci-vitest-always-run.txt`: bỏ file test đã xoá.
 - `node scripts/feature-map/feature-map.mjs && node scripts/ddd-spec/check-consistency.mjs`
+
+## Kết quả 4a
+
+- Đã xoá 39 adapter agent, 15 chat driver, khoảng 30 reviewer adapter, 18 giá trị reviewer harness và hằng số domain tương ứng. Đã xoá khoảng 200 test riêng của harness bị xoá; test dùng chung được đổi sang harness còn lại, giữ giá trị mong đợi.
+- 3 test Review Focus (backend) pass. `go vet`, `gofmt` sạch; `golangci-lint` chỉ còn 2 `unconvert` của `procmem`. OpenAPI không đổi path, chỉ bớt giá trị enum.
+- Sự cố: lệnh `git checkout main -- .` chạy nhầm đã ghi đè sửa đổi chưa commit; đã khôi phục bằng `git reset --hard HEAD` rồi làm lại, không mất commit WIP của Codex.
+- Việc còn lại cho 4b: `systeminstall` (`Target*`, installer, kế hoạch update của harness bị xoá), parser `observe/usage` cùng `SourceRoots`, và các chuỗi kiểu `"cursor"` còn sót ở `session_manager`/`shellterm`.

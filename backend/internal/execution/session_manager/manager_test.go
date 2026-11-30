@@ -20,10 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/amp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/memcode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/agentlaunch"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/execution/lifecycle"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
@@ -1591,44 +1589,13 @@ func (m *fakeMessenger) Send(_ context.Context, id domain.SessionID, msg string)
 	return m.err
 }
 
-func TestSend_WrapsCopilotOrchestratorMessageWithDelegationDirective(t *testing.T) {
-	st := newFakeStore()
-	st.sessions["mer-1"] = pastStartupGate(domain.SessionRecord{
-		ID:        "mer-1",
-		ProjectID: "mer",
-		Kind:      domain.KindOrchestrator,
-		Harness:   domain.HarnessCopilot,
-	})
-	msg := &fakeMessenger{}
-	m := New(Deps{Store: st, Messenger: msg})
-
-	if err := m.SendWithOptions(ctx, "mer-1", "make the button red", nil, ports.MessageDeliveryOptions{AuthoredByUser: true}); err != nil {
-		t.Fatal(err)
-	}
-	if len(msg.msgs) != 1 {
-		t.Fatalf("messages = %d, want 1", len(msg.msgs))
-	}
-	got := msg.msgs[0]
-	for _, want := range []string{
-		"AO ORCHESTRATOR DIRECTIVE",
-		"Do not implement code changes",
-		"ao spawn --project mer",
-		"After spawning or redirecting, report the worker session id and stop",
-		"USER MESSAGE:\nmake the button red",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("wrapped message missing %q:\n%s", want, got)
-		}
-	}
-}
-
 func TestSend_DoesNotWrapCopilotWorkerMessage(t *testing.T) {
 	st := newFakeStore()
 	st.sessions["mer-2"] = pastStartupGate(domain.SessionRecord{
 		ID:        "mer-2",
 		ProjectID: "mer",
 		Kind:      domain.KindWorker,
-		Harness:   domain.HarnessCopilot,
+		Harness:   domain.HarnessCodex,
 	})
 	msg := &fakeMessenger{}
 	m := New(Deps{Store: st, Messenger: msg})
@@ -1805,21 +1772,6 @@ func mkLive(id domain.SessionID) domain.SessionRecord {
 	return domain.SessionRecord{ID: id, ProjectID: "mer", Metadata: domain.SessionMetadata{WorkspacePath: "/ws/" + string(id), RuntimeHandleID: "h1"}, Activity: domain.Activity{State: domain.ActivityActive}}
 }
 
-func TestMemcodeIgnoresInheritedModelFromPreviousHarness(t *testing.T) {
-	cfg := domain.ProjectConfig{
-		AgentConfig: domain.AgentConfig{Model: "claude-opus-4-1"},
-		Worker:      domain.RoleOverride{Harness: domain.HarnessCodex, AgentConfig: domain.AgentConfig{Model: "gpt-5"}},
-	}
-	if got := effectiveAgentConfig(domain.HarnessMemcode, domain.KindWorker, cfg).Model; got != "" {
-		t.Fatalf("inherited foreign model = %q, want native selection", got)
-	}
-	cfg.Worker.Harness = domain.HarnessMemcode
-	cfg.Worker.AgentConfig.Model = "opus"
-	if got := effectiveAgentConfig(domain.HarnessMemcode, domain.KindWorker, cfg).Model; got != "opus" {
-		t.Fatalf("memcode project choice = %q, want opus", got)
-	}
-}
-
 func TestSpawn_RefusesAnAccountWithoutAccountService(t *testing.T) {
 	m, _, _, _ := newManager()
 	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, AgentAccountID: "acct-1"})
@@ -1942,7 +1894,7 @@ func (g *rejectingHarnessUseGate) TryBeginHarnessUse(harness domain.AgentHarness
 func TestSpawnHarnessGateUsesResolvedProjectDefault(t *testing.T) {
 	m, st, rt, _ := newManager()
 	project := st.projects["mer"]
-	project.Config.Worker.Harness = domain.HarnessDroid
+	project.Config.Worker.Harness = domain.HarnessCodex
 	st.projects["mer"] = project
 	gate := &rejectingHarnessUseGate{}
 	m.SetHarnessUseGate(gate)
@@ -1951,7 +1903,7 @@ func TestSpawnHarnessGateUsesResolvedProjectDefault(t *testing.T) {
 	if !errors.Is(err, ErrHarnessInstallActive) {
 		t.Fatalf("Spawn error = %v, want ErrHarnessInstallActive", err)
 	}
-	if gate.harness != domain.HarnessDroid {
+	if gate.harness != domain.HarnessCodex {
 		t.Fatalf("gated harness = %q, want resolved Droid default", gate.harness)
 	}
 	if rt.created != 0 {
@@ -1988,148 +1940,6 @@ func TestResumeHarnessGateRejectsCodexMaintenance(t *testing.T) {
 	}
 	if gate.harness != domain.HarnessCodex {
 		t.Fatalf("gated harness = %q, want codex", gate.harness)
-	}
-}
-
-// TestSpawnModelValidation asserts spawn rejects models a fixed-catalog harness
-// cannot honor, while harnesses that accept arbitrary model ids pass through.
-func TestSpawnModelValidation(t *testing.T) {
-	st := newFakeStore()
-	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: domain.ProjectConfig{
-		Worker: domain.RoleOverride{Harness: domain.HarnessAmp},
-	}}
-	agent := &recordingAgent{}
-	rt := &fakeRuntime{}
-	ws := &fakeWorkspace{}
-	lookPath := func(string) (string, error) { return "/bin/true", nil }
-	m := New(Deps{Runtime: rt, Agents: singleAgent{agent: agent}, Workspace: ws, Store: st, Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: lookPath})
-
-	// Amp has a fixed mode list; "high" is valid. The spawn model override is
-	// routed into AgentConfig.Mode so adapters that read Mode receive the value.
-	if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, AgentConfig: ports.AgentConfig{Model: "high"}}); err != nil {
-		t.Fatalf("amp spawn with model high failed: %v", err)
-	}
-	if agent.lastConfig.Mode != "high" {
-		t.Fatalf("amp launch mode = %q, want high", agent.lastConfig.Mode)
-	}
-	if agent.lastConfig.Model != "" {
-		t.Fatalf("amp launch model = %q, want empty after routing to mode", agent.lastConfig.Model)
-	}
-
-	// Amp rejects a model outside its mode list.
-	before := len(st.sessions)
-	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, AgentConfig: ports.AgentConfig{Model: "invalid-mode"}})
-	if err == nil {
-		t.Fatal("expected amp to reject invalid-mode")
-	}
-	if !errors.Is(err, ErrUnsupportedModel) {
-		t.Fatalf("err = %v, want ErrUnsupportedModel", err)
-	}
-	if len(st.sessions) != before {
-		t.Fatalf("invalid model left a session row behind: %d sessions, want %d", len(st.sessions), before)
-	}
-
-	// Codex accepts arbitrary custom model ids.
-	st.projects["codex-proj"] = domain.ProjectRecord{ID: "codex-proj", Config: domain.ProjectConfig{
-		Worker: domain.RoleOverride{Harness: domain.HarnessCodex},
-	}}
-	if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "codex-proj", Kind: domain.KindWorker, AgentConfig: ports.AgentConfig{Model: "custom-snapshot-id"}}); err != nil {
-		t.Fatalf("codex spawn with custom model failed: %v", err)
-	}
-}
-
-// TestSpawnAmpModelOverrideLaunchArgv uses the real Amp adapter to verify that
-// a spawn model override for Amp ends up as `--mode <value>` in the actual
-// launch argv instead of silently being dropped because Amp reads Config.Mode.
-func TestSpawnAmpModelOverrideLaunchArgv(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("PATH setup differs on windows")
-	}
-	st := newFakeStore()
-	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: domain.ProjectConfig{
-		Worker: domain.RoleOverride{Harness: domain.HarnessAmp},
-	}}
-
-	dir := t.TempDir()
-	fakeAmp := filepath.Join(dir, "amp")
-	if err := os.WriteFile(fakeAmp, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("write fake amp binary: %v", err)
-	}
-	t.Setenv("PATH", dir+string(filepath.ListSeparator)+os.Getenv("PATH"))
-
-	wsDir := t.TempDir()
-	rt := &fakeRuntime{}
-	ws := &fakeWorkspace{path: wsDir}
-	lookPath := func(string) (string, error) { return fakeAmp, nil }
-	m := New(Deps{Runtime: rt, Agents: singleAgent{agent: amp.New()}, Workspace: ws, Store: st, Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: lookPath,
-		Executable: func() (string, error) { return "/opt/ao", nil }, NewLaunchID: func() string { return "amp-launch" },
-	})
-
-	if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, AgentConfig: ports.AgentConfig{Model: "high"}}); err != nil {
-		t.Fatalf("amp spawn with model high failed: %v", err)
-	}
-
-	want := []string{"/opt/ao", "agent-process", "supervise", "--session", "mer-1", "--launch", "amp-launch", "--", fakeAmp, "--mode", "high"}
-	if !reflect.DeepEqual(rt.lastCfg.Argv, want) {
-		t.Fatalf("launch argv = %#v, want %#v", rt.lastCfg.Argv, want)
-	}
-
-	// The user-visible resolved model is still persisted, not cleared by the
-	// adapter-facing normalization that moved it into Mode.
-	if len(st.sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(st.sessions))
-	}
-	var rec domain.SessionRecord
-	for _, r := range st.sessions {
-		rec = r
-	}
-	if rec.Metadata.Model != "high" {
-		t.Fatalf("persisted metadata model = %q, want high", rec.Metadata.Model)
-	}
-}
-
-// TestSpawnAmpProjectDefaultModePersistsAsModel verifies that when Amp's mode
-// comes from project/role config (not an explicit spawn --model override), the
-// resolved value is still reported as metadata.Model instead of appearing as
-// the agent default.
-func TestSpawnAmpProjectDefaultModePersistsAsModel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("PATH setup differs on windows")
-	}
-	st := newFakeStore()
-	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: domain.ProjectConfig{
-		Worker: domain.RoleOverride{
-			Harness:     domain.HarnessAmp,
-			AgentConfig: domain.AgentConfig{Mode: "high"},
-		},
-	}}
-
-	dir := t.TempDir()
-	fakeAmp := filepath.Join(dir, "amp")
-	if err := os.WriteFile(fakeAmp, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("write fake amp binary: %v", err)
-	}
-	t.Setenv("PATH", dir+string(filepath.ListSeparator)+os.Getenv("PATH"))
-
-	wsDir := t.TempDir()
-	rt := &fakeRuntime{}
-	ws := &fakeWorkspace{path: wsDir}
-	lookPath := func(string) (string, error) { return fakeAmp, nil }
-	m := New(Deps{Runtime: rt, Agents: singleAgent{agent: amp.New()}, Workspace: ws, Store: st, Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: lookPath,
-		Executable: func() (string, error) { return "/opt/ao", nil }, NewLaunchID: func() string { return "amp-launch" },
-	})
-
-	rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker})
-	if err != nil {
-		t.Fatalf("amp spawn with project default mode failed: %v", err)
-	}
-
-	want := []string{"/opt/ao", "agent-process", "supervise", "--session", "mer-1", "--launch", "amp-launch", "--", fakeAmp, "--mode", "high"}
-	if !reflect.DeepEqual(rt.lastCfg.Argv, want) {
-		t.Fatalf("launch argv = %#v, want %#v", rt.lastCfg.Argv, want)
-	}
-	if rec.Metadata.Model != "high" {
-		t.Fatalf("persisted metadata model = %q, want high (project default mode should be reported)", rec.Metadata.Model)
 	}
 }
 
@@ -2399,7 +2209,7 @@ func TestRestore_RotatesSupervisedAgentGeneration_Agy(t *testing.T) {
 	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: testRoleAgents()}
 	seedTerminal(st, "mer-1", domain.SessionMetadata{WorkspacePath: "/ws/mer-1", Branch: "b", AgentSessionID: "agent-x", RuntimeLaunchID: "launch-old"})
 	rec := st.sessions["mer-1"]
-	rec.Harness = domain.HarnessAgy
+	rec.Harness = domain.HarnessCodex
 	st.sessions["mer-1"] = rec
 	rt := &fakeRuntime{}
 	agent := supervisedLaunchAgent{launchArgvAgent{argv: []string{"agy", "--conversation", "agent-x"}}}
@@ -3162,194 +2972,6 @@ func TestNativeModelConfirmationIgnoresRawScrollback(t *testing.T) {
 	}
 	if rt.outputCalls != 0 {
 		t.Fatal("model confirmation read raw scrollback")
-	}
-}
-
-type modelCheckingMemcodeAgent struct {
-	recordingAgent
-	hookModel string
-}
-
-func (a *modelCheckingMemcodeAgent) GetAgentHooks(ctx context.Context, cfg ports.WorkspaceHookConfig) error {
-	a.hookModel = cfg.Config.Model
-	return memcode.New().GetAgentHooks(ctx, cfg)
-}
-
-func (a *modelCheckingMemcodeAgent) GetLaunchCommand(ctx context.Context, cfg ports.LaunchConfig) ([]string, error) {
-	// Exercise Memcode's real launch validation without requiring its executable.
-	if _, err := memcode.New().AfterStartCommand(ctx, cfg); err != nil {
-		return nil, err
-	}
-	return a.recordingAgent.GetLaunchCommand(ctx, cfg)
-}
-
-func TestRestoreMemcodeModelFollowsNativeEndpointConfiguration(t *testing.T) {
-	for _, test := range []struct {
-		name            string
-		model           string
-		endpoint        string
-		globalEndpoint  bool
-		daemonEndpoint  bool
-		workspaceConfig string
-		want            string
-		wantError       bool
-	}{
-		{name: "unsupported saved model", model: "claude-opus-4-1"},
-		{name: "native catalog model", model: "opus", want: "opus"},
-		{name: "project endpoint", model: "opus", endpoint: "http://127.0.0.1:11434/v1"},
-		{name: "daemon endpoint", model: "opus", daemonEndpoint: true},
-		{name: "global endpoint", model: "opus", globalEndpoint: true},
-		{name: "workspace endpoint", model: "opus", workspaceConfig: `{"endpoints":[{"name":"local","base_url":"http://127.0.0.1:11434/v1","last_model":"local-model"}]}`},
-		{name: "workspace without endpoints", model: "opus", workspaceConfig: `{"endpoints":[]}`, want: "opus"},
-		{name: "malformed workspace config", model: "opus", workspaceConfig: `{`, wantError: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			configHome := t.TempDir()
-			t.Setenv("XDG_CONFIG_HOME", configHome)
-			t.Setenv("MEMCODE_ENDPOINT_URL", "")
-			if test.daemonEndpoint {
-				t.Setenv("MEMCODE_ENDPOINT_URL", "http://127.0.0.1:11434/v1")
-			}
-			if test.globalEndpoint {
-				if err := os.MkdirAll(filepath.Join(configHome, "memcode"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(configHome, "memcode", ".env"), []byte("MEMCODE_ENDPOINT_URL=http://127.0.0.1:11434/v1\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			workspace := t.TempDir()
-			if test.workspaceConfig != "" {
-				if err := os.MkdirAll(filepath.Join(workspace, ".memcode"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(workspace, ".memcode", "config.json"), []byte(test.workspaceConfig), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			st := newFakeStore()
-			config := testRoleAgents()
-			config.Env = map[string]string{"MEMCODE_ENDPOINT_URL": test.endpoint}
-			st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: config}
-			st.sessions["mer-1"] = domain.SessionRecord{
-				ID: "mer-1", ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessMemcode, IsTerminated: true,
-				Metadata: domain.SessionMetadata{WorkspacePath: workspace, Branch: "b", Model: test.model, Prompt: "saved task"},
-			}
-			agent := &modelCheckingMemcodeAgent{}
-			m := New(Deps{DataDir: t.TempDir(), Runtime: &fakeRuntime{}, Agents: singleAgent{agent: agent}, Workspace: &fakeWorkspace{path: workspace}, Store: st,
-				Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: func(string) (string, error) { return "/bin/true", nil }})
-			_, err := m.RestoreWithMode(ctx, "mer-1")
-			if test.wantError {
-				if err == nil || !strings.Contains(err.Error(), "read memcode model configuration") || agent.launchCalls != 0 {
-					t.Fatalf("malformed configuration reached launch: err=%v, launches=%d", err, agent.launchCalls)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if agent.launchCalls != 1 || agent.lastConfig.Model != test.want {
-				t.Fatalf("restored model = %q, want %q (saved %q, endpoint %q)", agent.lastConfig.Model, test.want, test.model, test.endpoint)
-			}
-		})
-	}
-}
-
-func TestSpawnMemcodeCustomEndpointClearsOnlyInheritedModels(t *testing.T) {
-	for _, source := range []string{"project environment", "daemon environment", "global settings", "workspace settings", "no endpoint", "malformed settings"} {
-		for _, modelSource := range []string{"project default", "role default", "explicit override"} {
-			t.Run(source+"/"+modelSource, func(t *testing.T) {
-				configHome := t.TempDir()
-				t.Setenv("XDG_CONFIG_HOME", configHome)
-				t.Setenv("MEMCODE_ENDPOINT_URL", "")
-				workspace := t.TempDir()
-				config := testRoleAgents()
-				config.Worker.Harness = domain.HarnessMemcode
-				spawn := ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker}
-				switch modelSource {
-				case "project default":
-					config.AgentConfig.Model = "opus"
-				case "role default":
-					config.Worker.AgentConfig.Model = "opus"
-				case "explicit override":
-					config.AgentConfig.Model = "sonnet"
-					spawn.AgentConfig.Model = "opus"
-				}
-				endpoint := "http://127.0.0.1:11434/v1"
-				switch source {
-				case "project environment":
-					config.Env = map[string]string{"MEMCODE_ENDPOINT_URL": endpoint}
-				case "daemon environment":
-					t.Setenv("MEMCODE_ENDPOINT_URL", endpoint)
-				case "global settings":
-					if err := os.MkdirAll(filepath.Join(configHome, "memcode"), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(configHome, "memcode", ".env"), []byte("MEMCODE_ENDPOINT_URL="+endpoint+"\n"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				case "workspace settings", "malformed settings":
-					if err := os.MkdirAll(filepath.Join(workspace, ".memcode"), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					contents := `{"endpoints":[{"name":"local","base_url":"http://127.0.0.1:11434/v1"}]}`
-					if source == "malformed settings" {
-						contents = `{`
-					}
-					if err := os.WriteFile(filepath.Join(workspace, ".memcode", "config.json"), []byte(contents), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				st := newFakeStore()
-				st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: config}
-				agent := &modelCheckingMemcodeAgent{}
-				rt := &fakeRuntime{}
-				m := New(Deps{DataDir: t.TempDir(), Runtime: rt, Agents: singleAgent{agent: agent}, Workspace: &fakeWorkspace{path: workspace}, Store: st,
-					Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: func(string) (string, error) { return "/bin/true", nil }})
-				rec, _, _, err := m.Spawn(ctx, spawn)
-				if source == "malformed settings" || (source != "no endpoint" && modelSource == "explicit override") {
-					if err == nil || rt.created != 0 || agent.launchCalls != 0 {
-						t.Fatalf("incompatible selection reached launch: err=%v, runtimes=%d, launches=%d", err, rt.created, agent.launchCalls)
-					}
-					if source != "malformed settings" && !errors.Is(err, ErrUnsupportedModel) {
-						t.Fatalf("explicit model error = %v, want ErrUnsupportedModel", err)
-					}
-					if source == "malformed settings" && !strings.Contains(err.Error(), "read memcode model configuration") {
-						t.Fatalf("malformed model configuration error = %v", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				want := ""
-				if source == "no endpoint" {
-					want = "opus"
-				}
-				if rt.created != 1 || agent.launchCalls != 1 || agent.lastConfig.Model != want || agent.hookModel != want || rec.Metadata.Model != want {
-					t.Fatalf("spawn: runtimes=%d, launches=%d, launch model=%q, hook model=%q, saved model=%q; want model=%q",
-						rt.created, agent.launchCalls, agent.lastConfig.Model, agent.hookModel, rec.Metadata.Model, want)
-				}
-			})
-		}
-	}
-}
-
-func TestMemcodeWithoutPromptOrModelSkipsReadiness(t *testing.T) {
-	agent := memcode.New()
-	cfg := ports.LaunchConfig{}
-	hints, err := agent.PromptReadinessHints(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rt := &fakeRuntime{outputs: hints.Patterns}
-	msg := &fakeMessenger{}
-	m := New(Deps{Runtime: rt, Messenger: msg})
-	if err := m.deliverAfterStartPrompt(ctx, agent, cfg, ports.RuntimeHandle{}, "mer-1", ""); err != nil {
-		t.Fatal(err)
-	}
-	if rt.outputCalls != 0 || len(msg.msgs) != 0 {
-		t.Fatalf("empty startup performed %d readiness reads and sent %#v", rt.outputCalls, msg.msgs)
 	}
 }
 
@@ -6816,62 +6438,6 @@ func TestSpawnWorker_FallsBackToInlineWhenPromptFileUnavailable(t *testing.T) {
 	}
 }
 
-func TestSpawnWorker_PromptFileFailureBlocksFileOnlyHarness(t *testing.T) {
-	st := newFakeStore()
-	agent := &recordingAgent{}
-	dataDir := blockedDataDir(t)
-	lookPath := func(string) (string, error) { return "/bin/true", nil }
-	m := New(Deps{
-		Runtime:   &fakeRuntime{},
-		Agents:    singleAgent{agent: agent},
-		Workspace: &fakeWorkspace{},
-		Store:     st,
-		Messenger: &fakeMessenger{},
-		Lifecycle: &fakeLCM{store: st},
-		DataDir:   dataDir,
-		LookPath:  lookPath,
-	})
-
-	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessAider, Prompt: "do it"})
-	if err == nil {
-		t.Fatal("Spawn succeeded, want prompt-file error for file-only harness")
-	}
-	if !strings.Contains(err.Error(), "system prompt file") {
-		t.Fatalf("Spawn err = %v, want system prompt file error", err)
-	}
-	if _, ok := st.sessions["mer-1"]; ok {
-		t.Fatal("seed row still exists after prompt-file failure")
-	}
-}
-
-func TestSpawnWorker_PromptFileFailureBlocksCommandCode(t *testing.T) {
-	st := newFakeStore()
-	agent := &recordingAgent{}
-	dataDir := blockedDataDir(t)
-	lookPath := func(string) (string, error) { return "/bin/true", nil }
-	m := New(Deps{
-		Runtime:   &fakeRuntime{},
-		Agents:    singleAgent{agent: agent},
-		Workspace: &fakeWorkspace{},
-		Store:     st,
-		Messenger: &fakeMessenger{},
-		Lifecycle: &fakeLCM{store: st},
-		DataDir:   dataDir,
-		LookPath:  lookPath,
-	})
-
-	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessCommandCode, Prompt: "do it"})
-	if err == nil {
-		t.Fatal("Spawn succeeded, want prompt-file error for Command Code")
-	}
-	if !strings.Contains(err.Error(), "system prompt file") {
-		t.Fatalf("Spawn err = %v, want system prompt file error", err)
-	}
-	if _, ok := st.sessions["mer-1"]; ok {
-		t.Fatal("seed row still exists after prompt-file failure")
-	}
-}
-
 func TestSpawnWorker_SkipsTerminatedOrchestratorContact(t *testing.T) {
 	st := newFakeStore()
 	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: testRoleAgents()}
@@ -7425,35 +6991,6 @@ func TestRestore_FallsBackToInlineWhenPromptFileUnavailable(t *testing.T) {
 	}
 }
 
-func TestRestore_PromptFileFailureBlocksFileOnlyHarness(t *testing.T) {
-	st := newFakeStore()
-	st.sessions["mer-1"] = domain.SessionRecord{
-		ID: "mer-1", ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessAider, IsTerminated: true,
-		Metadata: domain.SessionMetadata{WorkspacePath: "/ws/mer-1", Branch: "b", AgentSessionID: "agent-x", Prompt: "do it"},
-	}
-	agent := &recordingAgent{}
-	dataDir := blockedDataDir(t)
-	lookPath := func(string) (string, error) { return "/bin/true", nil }
-	m := New(Deps{
-		Runtime:   &fakeRuntime{},
-		Agents:    singleAgent{agent: agent},
-		Workspace: &fakeWorkspace{},
-		Store:     st,
-		Messenger: &fakeMessenger{},
-		Lifecycle: &fakeLCM{store: st},
-		DataDir:   dataDir,
-		LookPath:  lookPath,
-	})
-
-	_, err := m.RestoreWithMode(ctx, "mer-1")
-	if err == nil {
-		t.Fatal("Restore succeeded, want prompt-file error for file-only harness")
-	}
-	if !strings.Contains(err.Error(), "system prompt file") {
-		t.Fatalf("Restore err = %v, want system prompt file error", err)
-	}
-}
-
 // TestRestore_FallbackLaunchCarriesSystemPrompt: when the agent has no native
 // session to resume, the fresh-launch fallback must carry the re-derived
 // system prompt alongside the persisted task prompt.
@@ -7645,8 +7182,8 @@ func TestRestore_AgyAndCopilotWithoutAgentSessionIDFallBackToSavedPrompt(t *test
 		name    string
 		harness domain.AgentHarness
 	}{
-		{name: "agy", harness: domain.HarnessAgy},
-		{name: "copilot", harness: domain.HarnessCopilot},
+		{name: "agy", harness: domain.HarnessCodex},
+		{name: "copilot", harness: domain.HarnessGemini},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := newFakeStore()
@@ -7693,8 +7230,8 @@ func TestRestore_AgyAndCopilotWithAgentSessionIDUseNativeResume(t *testing.T) {
 		name    string
 		harness domain.AgentHarness
 	}{
-		{name: "agy", harness: domain.HarnessAgy},
-		{name: "copilot", harness: domain.HarnessCopilot},
+		{name: "agy", harness: domain.HarnessCodex},
+		{name: "copilot", harness: domain.HarnessGemini},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := newFakeStore()
@@ -7745,8 +7282,8 @@ func TestRestore_AgyAndCopilotPromptlessWorkersWithoutAgentSessionIDNotResumable
 		name    string
 		harness domain.AgentHarness
 	}{
-		{name: "agy", harness: domain.HarnessAgy},
-		{name: "copilot", harness: domain.HarnessCopilot},
+		{name: "agy", harness: domain.HarnessCodex},
+		{name: "copilot", harness: domain.HarnessGemini},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := newFakeStore()
@@ -8581,39 +8118,6 @@ func TestSpawn_RejectsUnsupportedClaudeTUIEffortBeforeSessionRow(t *testing.T) {
 	}
 }
 
-func TestSpawn_RejectsExplicitEffortForUnsupportedHarnessBeforeSessionRow(t *testing.T) {
-	m, st, rt, ws := newManager()
-	m.SetModelCatalog(tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
-		{ID: "gemini-2.5-pro", IsDefault: true, Efforts: []string{"low", "high"}},
-	}}})
-
-	// TUI is the default session mode: an explicit --effort for a harness that
-	// cannot honor it must fail before any durable state exists, not ride
-	// along unused while the CLI reports success.
-	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
-		ProjectID:     "mer",
-		Kind:          domain.KindWorker,
-		Harness:       domain.HarnessDroid,
-		RequestedMode: domain.SessionModeTUI,
-		AgentConfig: ports.AgentConfig{
-			Model: "gemini-2.5-pro", Effort: "high",
-		},
-		EffortOverride: true,
-	})
-	if !errors.Is(err, ports.ErrUnsupportedEffort) {
-		t.Fatalf("err = %v, want ErrUnsupportedEffort", err)
-	}
-	if len(st.sessions) != 0 {
-		t.Fatalf("no session row should be created, got %d", len(st.sessions))
-	}
-	if ws.lastCfg.SessionID != "" || ws.destroyed != 0 {
-		t.Fatal("workspace must not be created for an unsupported harness effort")
-	}
-	if rt.created != 0 {
-		t.Fatal("runtime must not be created for an unsupported harness effort")
-	}
-}
-
 // TestSpawn_TUICodexEffortIsResolvedAndPersisted asserts a TUI codex spawn
 // with an explicit effort override resolves and validates it against the model
 // catalog and persists the resolved selection durably, so a later rebuild can
@@ -8650,95 +8154,6 @@ func TestSpawn_TUICodexEffortIsResolvedAndPersisted(t *testing.T) {
 	}
 	if stored.Metadata.Effort != "high" {
 		t.Fatalf("persisted effort = %q, want high (explicit override must be durable for a TUI rebuild)", stored.Metadata.Effort)
-	}
-}
-
-// TestSpawn_TUIPiInheritedEffortIsValidated asserts a Pi or Prime Agent TUI
-// spawn validates an effort inherited from role settings: a level the model
-// advertises reaches the adapter, and a stale one is cleared before --thinking.
-func TestSpawn_TUIPiInheritedEffortIsValidated(t *testing.T) {
-	for _, harness := range []domain.AgentHarness{domain.HarnessPi, domain.HarnessPrimeAgent} {
-		for inherited, want := range map[string]string{"high": "high", "max": ""} {
-			m, st, _, _ := newManager()
-			agent := &recordingAgent{}
-			m.agents = singleAgent{agent: agent}
-			m.SetModelCatalog(tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
-				{ID: "openai/gpt-6.1-sol", IsDefault: true, Efforts: []string{"low", "high"}},
-			}}})
-			project := st.projects["mer"]
-			project.Config.Worker = domain.RoleOverride{AgentConfig: domain.AgentConfig{Model: "openai/gpt-6.1-sol", Effort: inherited}}
-			st.projects["mer"] = project
-
-			if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
-				ProjectID: "mer", Kind: domain.KindWorker, Harness: harness,
-				RequestedMode: domain.SessionModeTUI, Prompt: "do the work",
-			}); err != nil {
-				t.Fatalf("harness %q inherited %q spawn: %v", harness, inherited, err)
-			}
-			if agent.lastConfig.Effort != want {
-				t.Fatalf("harness %q inherited %q launch effort = %q, want %q", harness, inherited, agent.lastConfig.Effort, want)
-			}
-		}
-	}
-}
-
-func TestSpawn_TUIPiInheritedEffortWithoutModel(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	for _, harness := range []domain.AgentHarness{domain.HarnessPi, domain.HarnessPrimeAgent} {
-		for _, source := range []string{"project", "role"} {
-			for _, mode := range []domain.SessionMode{"", domain.SessionModeTUI} {
-				for _, tc := range []struct {
-					name    string
-					catalog *tuningCatalog
-					want    string
-				}{
-					{name: "no catalog", want: "high"},
-					{name: "no saved models", catalog: &tuningCatalog{}, want: "high"},
-					{name: "no default", catalog: &tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
-						{ID: "fixture/other", Efforts: []string{"low"}},
-					}}}, want: "high"},
-					{name: "catalog read error", catalog: &tuningCatalog{err: errors.New("saved catalog unavailable")}, want: "high"},
-					{name: "default supports effort", catalog: &tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
-						{ID: "fixture/default", IsDefault: true, Efforts: []string{"low", "high"}},
-					}}}, want: "high"},
-					{name: "default rejects effort", catalog: &tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
-						{ID: "fixture/default", IsDefault: true, Efforts: []string{"low"}},
-					}}}},
-				} {
-					t.Run(fmt.Sprintf("%s/%s/%s/%s", harness, source, mode, tc.name), func(t *testing.T) {
-						m, st, rt, _ := newManager()
-						m.dataDir = t.TempDir()
-						agent := &recordingAgent{}
-						m.agents = singleAgent{agent: agent}
-						if tc.catalog != nil {
-							m.SetModelCatalog(tc.catalog)
-						}
-						project := st.projects["mer"]
-						project.Config = domain.ProjectConfig{Worker: domain.RoleOverride{Harness: harness}}
-						if source == "project" {
-							project.Config.AgentConfig.Effort = "high"
-						} else {
-							project.Config.Worker.AgentConfig.Effort = "high"
-						}
-						st.projects["mer"] = project
-
-						rec, _, _, err := m.Spawn(t.Context(), ports.SpawnConfig{
-							ProjectID: "mer", Kind: domain.KindWorker, Harness: harness,
-							RequestedMode: mode, Prompt: "do the work",
-						})
-						if err != nil {
-							t.Fatal(err)
-						}
-						if agent.lastConfig.Effort != tc.want || agent.launchCalls != 1 || rt.created != 1 {
-							t.Fatalf("launch effort=%q, launches=%d, runtimes=%d; want %q, 1, 1", agent.lastConfig.Effort, agent.launchCalls, rt.created, tc.want)
-						}
-						if got := st.sessions[rec.ID].Metadata.Effort; got != tc.want {
-							t.Fatalf("saved effort=%q, want %q", got, tc.want)
-						}
-					})
-				}
-			}
-		}
 	}
 }
 
@@ -8898,23 +8313,6 @@ func TestSpawn_HookPATHPinUnavailable(t *testing.T) {
 				t.Fatalf("expected a 'not pinned' warning in the log, got %q", logBuf.String())
 			}
 		})
-	}
-}
-
-// TestSpawn_ProjectPATHIsPinBase asserts a project's PATH override survives the
-// pin as its base rather than being clobbered or clobbering: the daemon dir
-// still comes first.
-func TestValidateSpawnModelOnlyRejectsUnknownStaticChoices(t *testing.T) {
-	if err := validateSpawnModel(domain.HarnessAmp, "high"); err != nil {
-		t.Fatalf("known Amp mode: %v", err)
-	}
-	if err := validateSpawnModel(domain.HarnessAmp, "not-a-mode"); err == nil {
-		t.Fatal("unknown Amp mode: want validation error")
-	}
-	for _, harness := range []domain.AgentHarness{"opencode", "grok", "codex"} {
-		if err := validateSpawnModel(harness, "agent-owned-model"); err != nil {
-			t.Fatalf("%s dynamic model should be validated by the agent: %v", harness, err)
-		}
 	}
 }
 
@@ -11532,7 +10930,7 @@ func TestReconcileLive_ScratchChatReattachesPersistentController(t *testing.T) {
 	})
 	rec := domain.SessionRecord{
 		ID: "scratch-chat", ProjectID: "scratch", Kind: domain.KindWorker,
-		Harness: domain.HarnessCursor, Mode: domain.SessionModeChat,
+		Harness: domain.HarnessCodex, Mode: domain.SessionModeChat,
 		Metadata: domain.SessionMetadata{
 			WorkspacePath: "/ws/scratch-chat", ProviderConversationID: "cursor-thread",
 			ControllerGeneration: "generation-old",
@@ -12658,7 +12056,7 @@ func TestSend_ExitedAgentRejectsDelivery(t *testing.T) {
 func TestSend_TUIStartupPendingRejectsDelivery(t *testing.T) {
 	st := newFakeStore()
 	st.sessions["s1"] = domain.SessionRecord{
-		ID: "s1", Harness: domain.HarnessCursor, Mode: domain.SessionModeTUI,
+		ID: "s1", Harness: domain.HarnessCodex, Mode: domain.SessionModeTUI,
 		Activity: domain.Activity{State: domain.ActivityIdle},
 		Metadata: domain.SessionMetadata{RuntimeHandleID: "h1"},
 	}
@@ -12677,7 +12075,7 @@ func TestSend_TUIStartupPendingRejectsDelivery(t *testing.T) {
 func TestSend_HooklessTUIStartupAllowsDelivery(t *testing.T) {
 	st := newFakeStore()
 	st.sessions["s1"] = domain.SessionRecord{
-		ID: "s1", Harness: domain.HarnessAider, Mode: domain.SessionModeTUI,
+		ID: "s1", Harness: domain.HarnessCodex, Mode: domain.SessionModeTUI,
 		Activity: domain.Activity{State: domain.ActivityIdle},
 		Metadata: domain.SessionMetadata{RuntimeHandleID: "h1"},
 	}
@@ -13418,5 +12816,38 @@ func TestAOSkillPointerNeverOffersDeviceTools(t *testing.T) {
 				t.Fatalf("chat=%v: prompt still names %q:\n%s", chat, gone, pointer)
 			}
 		}
+	}
+}
+
+func TestSpawn_RejectsExplicitEffortForUnsupportedHarnessBeforeSessionRow(t *testing.T) {
+	m, st, rt, ws := newManager()
+	m.SetModelCatalog(tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
+		{ID: "gemini-2.5-pro", IsDefault: true, Efforts: []string{"low", "high"}},
+	}}})
+
+	// TUI is the default session mode: an explicit --effort for a harness that
+	// cannot honor it must fail before any durable state exists, not ride
+	// along unused while the CLI reports success.
+	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+		ProjectID:     "mer",
+		Kind:          domain.KindWorker,
+		Harness:       domain.HarnessGemini,
+		RequestedMode: domain.SessionModeTUI,
+		AgentConfig: ports.AgentConfig{
+			Model: "gemini-2.5-pro", Effort: "high",
+		},
+		EffortOverride: true,
+	})
+	if !errors.Is(err, ports.ErrUnsupportedEffort) {
+		t.Fatalf("err = %v, want ErrUnsupportedEffort", err)
+	}
+	if len(st.sessions) != 0 {
+		t.Fatalf("no session row should be created, got %d", len(st.sessions))
+	}
+	if ws.lastCfg.SessionID != "" || ws.destroyed != 0 {
+		t.Fatal("workspace must not be created for an unsupported harness effort")
+	}
+	if rt.created != 0 {
+		t.Fatal("runtime must not be created for an unsupported harness effort")
 	}
 }

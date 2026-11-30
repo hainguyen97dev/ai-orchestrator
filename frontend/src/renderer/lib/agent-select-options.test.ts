@@ -240,14 +240,10 @@ describe("defaultProjectAgents", () => {
 		});
 	});
 
-	it("reviews with the most preferred unattended-safe reviewer when the top agent is not one", () => {
-		expect(defaultProjectAgents([agent("cursor"), agent("opencode"), agent("codex", "unknown", "unknown")])).toEqual({
-			workerAgent: "cursor",
-			orchestratorAgent: "cursor",
-			reviewerAgent: "opencode",
-		});
-		// A ready reviewer outranks one AO has not checked yet.
-		expect(defaultProjectAgents([agent("cursor"), agent("opencode", "unknown", "unknown"), agent("kimchi")]).reviewerAgent).toBe("kimchi");
+	it("prefers a ready reviewer over one AO has not checked yet", () => {
+		// opencode and codex are both unattended-safe reviewers; the ready one wins
+		// even though opencode ranks lower in the default priority than codex is here.
+		expect(defaultProjectAgents([agent("opencode", "unknown", "unknown"), agent("codex")]).reviewerAgent).toBe("codex");
 	});
 
 	it("reviews with Claude Code when no unattended-safe reviewer is usable", () => {

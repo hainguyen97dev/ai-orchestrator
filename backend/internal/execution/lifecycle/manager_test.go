@@ -1534,38 +1534,6 @@ func TestActivity_StopWithoutCurrentPromptNeverPairsWithPriorTurn(t *testing.T) 
 	}
 }
 
-func TestActivity_AgyTUIStopRetainsCheckpointForNativeHistoryReplay(t *testing.T) {
-	m, store, _ := newManager()
-	rec := working("mer-1")
-	rec.Harness = domain.HarnessAgy
-	rec.Mode = domain.SessionModeTUI
-	rec.Metadata.RuntimeLaunchID = "launch-current"
-	rec.Metadata.AgentSessionID = "native-current"
-	rec.Metadata.AgentSessionIDLaunchID = "launch-current"
-	rec.Metadata.LatestUserPrompt = "prior Chat prompt"
-	rec.Metadata.LatestUserPromptAt = time.Unix(122, 0).UTC()
-	rec.Metadata.LatestAssistantUpdate = "prior Chat answer"
-	rec.Metadata.ConversationCheckpointState = domain.ConversationCheckpointComplete
-	rec.Metadata.ConversationCheckpointGeneration = "old-chat-generation"
-	rec.Metadata.ConversationCheckpointNativeID = "native-current"
-	store.sessions[rec.ID] = rec
-
-	if err := m.ApplyActivitySignal(ctx, rec.ID, ports.ActivitySignal{
-		Valid: true, State: domain.ActivityIdle, Event: "stop",
-		LaunchID: "launch-current", AgentSessionID: "native-current",
-		LatestAssistantUpdate: "TUI answer without a prompt-boundary hook",
-	}); err != nil {
-		t.Fatalf("ApplyActivitySignal stop: %v", err)
-	}
-	got := store.sessions[rec.ID].Metadata
-	if got.LatestUserPrompt != rec.Metadata.LatestUserPrompt ||
-		got.LatestAssistantUpdate != rec.Metadata.LatestAssistantUpdate ||
-		got.ConversationCheckpointState != rec.Metadata.ConversationCheckpointState ||
-		got.ConversationCheckpointUnsettled {
-		t.Fatalf("Agy Stop changed the trusted checkpoint or marked it unsettled: %+v", got)
-	}
-}
-
 func TestActivity_NonBoundaryEventCannotReplaceConversationCheckpoint(t *testing.T) {
 	m, store, _ := newManager()
 	rec := working("mer-1")
@@ -3745,8 +3713,8 @@ func TestLifecycleNudgeStartupGateUsesAdapterCapability(t *testing.T) {
 		gate     bool
 		wantSent bool
 	}{
-		{name: "startup-signaling adapter is gated", harness: domain.HarnessCursor, gate: true, wantSent: false},
-		{name: "hookless adapter remains deliverable", harness: domain.HarnessAider, gate: false, wantSent: true},
+		{name: "startup-signaling adapter is gated", harness: domain.HarnessCodex, gate: true, wantSent: false},
+		{name: "hookless adapter remains deliverable", harness: domain.HarnessGemini, gate: false, wantSent: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -5294,7 +5262,7 @@ func TestScopedPostAgentRefreshesIdleProofWithoutStateTransition(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, st, _ := newManager()
 			at := time.Now().Add(-time.Minute)
-			rec := domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Harness: domain.HarnessVibe, Mode: domain.SessionModeTUI,
+			rec := domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Harness: domain.HarnessCodex, Mode: domain.SessionModeTUI,
 				Activity: domain.Activity{State: domain.ActivityIdle, LastActivityAt: at}, FirstSignalAt: at,
 				Metadata: domain.SessionMetadata{RuntimeLaunchID: "launch-1", AgentSessionID: "native-1", AgentSessionIDLaunchID: "launch-1"}}
 			st.sessions["mer-1"] = rec
