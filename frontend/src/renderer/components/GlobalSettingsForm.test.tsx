@@ -11,7 +11,6 @@ import { useSoundNotificationsStore } from "../stores/sound-notifications-store"
 import { useTerminalShellStore } from "../stores/terminal-shell-store";
 import { useUiStore } from "../stores/ui-store";
 import { useTelemetryPolicyStore } from "../stores/telemetry-policy-store";
-import { useAnalyticsOptOutStore } from "../stores/analytics-opt-out-store";
 import { TooltipProvider } from "./ui/tooltip";
 
 const { harnessSettingsSectionMock, triageLaunch } = vi.hoisted(() => ({
@@ -57,8 +56,6 @@ const {
 	getTelemetryPolicy,
 	setTelemetryEvents,
 	onTelemetryPolicy,
-	getAnalyticsOptOut,
-	setAnalyticsOptOut,
 	isMacPlatform,
 	isWindowsPlatform,
 	getEditors,
@@ -90,8 +87,6 @@ const {
 	getTelemetryPolicy: vi.fn().mockResolvedValue(undefined),
 	setTelemetryEvents: vi.fn(),
 	onTelemetryPolicy: vi.fn(),
-	getAnalyticsOptOut: vi.fn(),
-	setAnalyticsOptOut: vi.fn(),
 	isMacPlatform: vi.fn(() => false),
 	isWindowsPlatform: vi.fn(() => true),
 	getEditors: vi.fn(),
@@ -145,7 +140,7 @@ vi.mock("../lib/bridge", () => ({
 		},
 		featureBuilds: { list: featListBuilds, getActive: featGetActive },
 		editorHandoff: { getEditors, setPreferredEditor },
-		telemetry: { getPolicy: getTelemetryPolicy, setEventsEnabled: setTelemetryEvents, onPolicy: onTelemetryPolicy, getBootstrap: vi.fn(), capture: vi.fn(), getAnalyticsOptOut, setAnalyticsOptOut },
+		telemetry: { getPolicy: getTelemetryPolicy, setEventsEnabled: setTelemetryEvents, onPolicy: onTelemetryPolicy, getBootstrap: vi.fn(), capture: vi.fn() },
 	},
 }));
 
@@ -189,8 +184,6 @@ beforeEach(async () => {
 		getTelemetryPolicy,
 		setTelemetryEvents,
 		onTelemetryPolicy,
-		getAnalyticsOptOut,
-		setAnalyticsOptOut,
 		isMacPlatform,
 		isWindowsPlatform,
 		getEditors,
@@ -229,8 +222,6 @@ beforeEach(async () => {
 	getTelemetryPolicy.mockResolvedValue({ eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true });
 	setTelemetryEvents.mockResolvedValue({ eventsEnabled: true, consentGeneration: "generation-on", updatedAt: "2026-08-28T10:15:31.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true });
 	onTelemetryPolicy.mockReturnValue(() => undefined);
-	getAnalyticsOptOut.mockResolvedValue(false);
-	setAnalyticsOptOut.mockImplementation(async (optedOut: boolean) => optedOut);
 	getEditors.mockResolvedValue({
 		editors: [
 			{ id: "cursor", name: "Cursor", kind: "editor" },
@@ -251,7 +242,6 @@ beforeEach(async () => {
 	});
 	useUiStore.setState({ developerMode: false, diagnostics: false, windowTranslucency: false, chatSendKeyMode: "enter", navigationGestures: false });
 	useTelemetryPolicyStore.setState({ view: { eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: true, state: "applied", environmentVeto: false, durabilitySupported: true }, loaded: true, saving: false, saveError: false });
-	useAnalyticsOptOutStore.setState({ optedOut: false, loaded: false, saving: false, loadError: false, saveError: false });
 	document.documentElement.lang = "en";
 });
 
@@ -452,28 +442,9 @@ describe("GlobalSettingsForm", () => {
 		expect(await screen.findByText("Telemetry is off locally. Daemon cleanup is still pending.")).toBeInTheDocument();
 	});
 
-	it("opts out of PostHog usage analytics from the Privacy section, independent of error events", async () => {
-		const user = userEvent.setup();
-		renderForm();
-		const toggle = await screen.findByRole("switch", { name: "Share usage analytics" });
-		await waitFor(() => expect(toggle).toBeEnabled());
-		expect(toggle).toBeChecked();
-		expect(screen.getByText(/your email is used only as a person property/)).toBeInTheDocument();
 
-		await user.click(toggle);
 
-		await waitFor(() => expect(setAnalyticsOptOut).toHaveBeenCalledWith(true));
-		await waitFor(() => expect(toggle).not.toBeChecked());
-		// The error-event policy is a separate control and was not touched.
-		expect(setTelemetryEvents).not.toHaveBeenCalled();
-	});
 
-	it("labels an analytics preference load failure as a load failure", async () => {
-		getAnalyticsOptOut.mockRejectedValueOnce(new Error("unavailable"));
-		renderForm();
-		expect(await screen.findByText("Could not load the analytics preference.")).toHaveAttribute("role", "alert");
-		expect(screen.queryByText("Could not save the analytics preference.")).not.toBeInTheDocument();
-	});
 
 	it("names the platform restriction instead of claiming cleanup keeps retrying", async () => {
 		useTelemetryPolicyStore.setState({ view: { eventsEnabled: false, consentGeneration: "generation-off", updatedAt: "2026-08-28T10:15:30.000Z", acknowledged: false, state: "cleanup_failed", environmentVeto: false, durabilitySupported: false, reason: "durability_unsupported" }, loaded: true });

@@ -1,5 +1,5 @@
 import type { SideLaunchSnapshot, SideSnapshotCoverage } from "./side-close";
-import { captureMainError, ExpectedIpcError } from "./main-error-capture";
+import { ExpectedIpcError } from "./main-error-capture";
 
 export interface SideLaunchAttachment {
 	generation: number;
@@ -121,9 +121,6 @@ export class SideLaunchRecovery {
 	captureCloseInBackground(): void { void this.captureForClose().catch(error => this.report(error)); }
 
 	private report(error: unknown): void {
-		if (!(error instanceof RecoveryHTTPError && (error.status < 500 || error.status === 503 || error.status === 504))) {
-			captureMainError({ category: "side_chat", reason: "recovery", error });
-		}
 		this.options.onError(error);
 	}
 

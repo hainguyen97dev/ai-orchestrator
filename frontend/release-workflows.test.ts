@@ -172,13 +172,7 @@ run: |
     expect(contents).not.toContain("VITE_WORKOS_CLIENT_ID");
   });
 
-  it("marks artifacts as published builds and hands Sentry source maps to the conductor", async () => {
-    const contents = await readFile(artifactBuilder, "utf8");
 
-    expect(contents).toContain('AO_PUBLISHED_BUILD: "1"');
-    expect(contents).toContain("name: sentry-sourcemaps-${{ matrix.platform }}");
-    expect(contents).toContain("frontend/.vite/renderer/main_window/assets/*.js.map");
-  });
 
   it("builds the Linux arm64 host package natively in every release build", async () => {
     const builder = await readFile(artifactBuilder, "utf8");

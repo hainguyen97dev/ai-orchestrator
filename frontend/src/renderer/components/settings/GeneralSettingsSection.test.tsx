@@ -57,6 +57,15 @@ beforeEach(() => {
 	updateRetentionMock.mockReset();
 });
 
+describe("settings rows", () => {
+	it("omits usage analytics while retaining other settings", () => {
+		settingsMock.mockReturnValue(settings({ sessionRetentionDays: 14 }));
+		renderSection();
+		expect(screen.queryByRole("switch", { name: "Share usage analytics" })).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Delete archived sessions" })).toHaveTextContent("After 14 days");
+	});
+});
+
 describe("archived session retention", () => {
 	it("saves the chosen number of days", async () => {
 		settingsMock.mockReturnValue(settings({ sessionRetentionDays: 0 }));

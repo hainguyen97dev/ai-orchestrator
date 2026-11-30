@@ -1,15 +1,9 @@
 import { ONBOARDING_STEPS, onboardingStepIndex, type OnboardingStep } from "./onboarding-steps";
 import { ONBOARDING_ACTIONS, ONBOARDING_FAILURE_REASONS } from "../../shared/onboarding-failures";
 
-// The onboarding funnel's closed vocabulary and its per-event property
-// allowlist. telemetry.ts hands every ao.onboarding.* event here, so a value
-// outside these lists never reaches PostHog whatever a call site passes. Only
-// enums, booleans, small counts, buckets and durations are kept: never a path,
-// repository name or URL, username, email or error message.
-//
-// Pure (no imports from telemetry.ts) so telemetry.ts can import it. The
-// actions and failure reasons live in shared/ so Electron main's Sentry
-// allowlist reads the same lists.
+// Closed onboarding vocabularies and per-event property allowlists. Only
+// enums, booleans, small counts, buckets and durations are retained: never a
+// path, repository name or URL, username, email or error message.
 
 export { ONBOARDING_ACTIONS, ONBOARDING_FAILURE_REASONS };
 export type { OnboardingAction, OnboardingFailureReason } from "../../shared/onboarding-failures";

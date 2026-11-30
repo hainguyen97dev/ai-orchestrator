@@ -11,18 +11,17 @@ import { mergeUnreadNotification, unreadNotificationsQueryKey } from "./lib/noti
 import { playNotificationSound } from "./lib/notification-sound-player";
 import { createAppRouter } from "./router";
 import { TelemetryBoundary } from "./components/TelemetryBoundary";
-import { applyAnalyticsOptOut, applyRendererTelemetryPolicy, bindRendererErrorHandlers, clearRendererTelemetryQueues, initTelemetry, isDeniedEvent } from "./lib/telemetry";
+import { applyRendererTelemetryPolicy, bindRendererErrorHandlers, clearRendererTelemetryQueues, initTelemetry, isDeniedEvent } from "./lib/telemetry";
 import { aoBridge } from "./lib/bridge";
 import { startDaemonFailureTelemetry } from "./lib/daemon-telemetry";
 import { startUpdateTelemetry } from "./lib/update-telemetry";
 import { startSessionManagementTelemetry } from "./lib/session-management-telemetry";
-import { applyPerformanceOptOut, startPerformanceTelemetry } from "./lib/performance-telemetry";
-import { discardUiUsage, startUiUsageTelemetry } from "./lib/ui-usage-telemetry";
+import { startPerformanceTelemetry } from "./lib/performance-telemetry";
+import { startUiUsageTelemetry } from "./lib/ui-usage-telemetry";
 import { appI18n } from "./i18n";
 import { useLocaleStore } from "./stores/locale-store";
 import { useSoundNotificationsStore } from "./stores/sound-notifications-store";
 import { useTelemetryPolicyStore } from "./stores/telemetry-policy-store";
-import { useAnalyticsOptOutStore } from "./stores/analytics-opt-out-store";
 
 // Bind before the first render: errors during route setup and the first
 // render used to fire before TelemetryBoundary's effect bound these. Captures
@@ -41,22 +40,6 @@ aoBridge.notifications.onPlaySound(() => {
 });
 aoBridge.telemetry.onPolicy((view) => applyRendererTelemetryPolicy(view.eventsEnabled && view.acknowledged && view.state === "applied"));
 
-// The analytics opt-out lives in main (shared with the daemon and mobile). Apply
-// it to this renderer's PostHog client at launch and whenever Settings flips it.
-void aoBridge.telemetry.getAnalyticsOptOut().then((optedOut) => {
-	if (!optedOut) return;
-	void applyAnalyticsOptOut(true);
-	applyPerformanceOptOut(true);
-	discardUiUsage();
-}).catch(() => undefined);
-aoBridge.telemetry.onAnalyticsOptOut((optedOut) => {
-	useAnalyticsOptOutStore.setState({ optedOut, loaded: true });
-	void applyAnalyticsOptOut(optedOut);
-	applyPerformanceOptOut(optedOut);
-	// Either way the UI usage window starts over: nothing counted before an
-	// opt-out is sent, and no time from while it was off is counted after.
-	discardUiUsage();
-});
 
 if (import.meta.env.DEV) {
 	const w = window as never as Record<string, unknown>;

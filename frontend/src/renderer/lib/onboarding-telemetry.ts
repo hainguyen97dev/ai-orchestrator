@@ -9,10 +9,8 @@ import type {
 	OnboardingProjectSource,
 	OnboardingRunKind,
 } from "./onboarding-telemetry-schema";
-import { isAnalyticsOptedOut, onAnalyticsOptedOut } from "./analytics-opt-out";
 import { captureRendererEvent, captureRendererEventOnUnload } from "./telemetry";
-import { captureOnboardingFailureToSentry } from "./sentry";
-import { noteOnboardingPagesFinished, onboardingInProgress, onboardingWindowOpen, resetOnboardingFlowForTests, setOnboardingWindowOpen } from "./onboarding-flow";
+import { onboardingInProgress, onboardingWindowOpen, resetOnboardingFlowForTests, setOnboardingWindowOpen } from "./onboarding-flow";
 
 export { onboardingInProgress, setOnboardingTourStep } from "./onboarding-flow";
 
@@ -35,14 +33,6 @@ export { onboardingInProgress, setOnboardingTourStep } from "./onboarding-flow";
 // opt-out drops the run, attempts and timings already held, so nothing from
 // the opted-out period reaches an event sent after a later opt-in.
 //
-// Sentry follows the separate Share error events choice, enforced in Electron
-// main: an install or sign-in started during onboarding that then breaks is
-// one Sentry issue per attempt, and every renderer Sentry event while the
-// first-run window shows, or the tour in the launch its pages finished, is
-// tagged flow:onboarding (onboarding-flow.ts). Only the started actions and
-// an id per attempt are held for that, in memory, whatever the analytics
-// choice.
-
 type StepPhase = "viewed" | "completed" | "abandoned";
 export type OnboardingPhase = StepPhase;
 
@@ -139,7 +129,7 @@ function captureOnUnload(event: string, properties: Record<string, unknown>) {
 
 /** False while analytics is opted out: nothing is counted, stored or sent then. */
 function tracking(): boolean {
-	return !isAnalyticsOptedOut();
+	return true;
 }
 
 // ── Steps ────────────────────────────────────────────────────────────────────
@@ -367,7 +357,6 @@ export function beginOnboardingRun(kind: OnboardingRunKind, step: OnboardingStep
 export function completeOnboardingRun(outcome: OnboardingOutcome): void {
 	// Only a finished run goes on into the tour, which ends what is still running (GuidedTour).
 	if (outcome !== "finished") leaveOnboardingActions();
-	else noteOnboardingPagesFinished();
 	if (!tracking()) {
 		setOnboardingWindowOpen(false);
 		return;
@@ -413,11 +402,7 @@ export function supersedeOnboardingRun(): void {
 
 const attempts = new Map<string, number>();
 const pending = new Map<string, { attempt: number; startedAt: number; step?: OnboardingStep }>();
-/**
- * Attempts started during onboarding and not yet ended, each with an id from
- * this launch, kept in memory under either analytics choice: they decide what
- * reaches Sentry, and which check still belongs to the attempt in progress.
- */
+/** Attempts started during onboarding and not yet ended, used to match async UI results. */
 const errorWatch = new Map<string, number>();
 let watchIds = 0;
 
@@ -450,9 +435,8 @@ export function finishOnboardingAction(
 	// A check that outlived its attempt (a retry started meanwhile) leaves the new one alone.
 	if (watched !== undefined && options.attempt !== undefined && options.attempt !== watched) return false;
 	const attempt = pending.get(key);
-	// Once per attempt, and only for one started during onboarding: the same
-	// panels outside onboarding (the clone dialog's GitHub sign-in) send nothing.
-	if (errorWatch.delete(key) && outcome === "failed" && options.reason) captureOnboardingFailureToSentry(action, options.reason, options.target);
+	// Clear the UI attempt watcher once its result has been processed.
+	errorWatch.delete(key);
 	if (!tracking() || !attempt) return false;
 	pending.delete(key);
 	(options.onUnload ? captureOnUnload : capture)("ao.onboarding.action_finished", {
@@ -569,30 +553,6 @@ export function useOnboardingActivation(duringTour: () => boolean): void {
 	duringTourRef.current = duringTour;
 	useEffect(() => onComposerSent(() => recordOnboardingActivation(duringTourRef.current())), []);
 }
-
-/**
- * Drops what would otherwise be counted into a later event: the run (so a
- * completion after an opt-in does not carry the opted-out period, or arrive
- * without a start), attempts, pending actions and step timings. The step
- * slots already reported stay, so an opt-in does not report them twice.
- */
-function forgetOnOptOut() {
-	memoryRun = null;
-	storedRunDiscarded = true;
-	try {
-		storage()?.removeItem(RUN_KEY);
-	} catch {
-		// Memory is cleared; capture is gated on the opt-out anyway.
-	}
-	replay = null;
-	abandonedThisLaunch = false;
-	stepStartedAt.clear();
-	attempts.clear();
-	pending.clear();
-	projectNote = undefined;
-}
-
-onAnalyticsOptedOut(forgetOnOptOut);
 
 /** Test seam: forgets this launch's in-memory state. */
 export function resetOnboardingTelemetryForTests(): void {

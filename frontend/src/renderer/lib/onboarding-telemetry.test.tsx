@@ -8,13 +8,6 @@ const unload = vi.hoisted(() => vi.fn((event: string, props?: unknown) => {
 	return true;
 }));
 vi.mock("./telemetry", () => ({ captureRendererEvent: capture, captureRendererEventOnUnload: unload }));
-const sentry = vi.hoisted(() => ({
-	failure: vi.fn((_action: string, _reason: string, _target?: string) => undefined),
-}));
-vi.mock("./sentry", () => ({ captureOnboardingFailureToSentry: sentry.failure }));
-
-import { setAnalyticsOptedOut } from "./analytics-opt-out";
-import { onboardingSentryFlow } from "./onboarding-flow";
 import { notifyComposerSent } from "./guided-tour-signals";
 import {
 	beginOnboardingRun,
@@ -48,7 +41,6 @@ describe("onboarding step telemetry", () => {
 	beforeEach(() => {
 		capture.mockClear();
 		unload.mockClear();
-		setAnalyticsOptedOut(false);
 		window.localStorage.clear();
 		resetOnboardingTelemetryForTests();
 	});
@@ -179,7 +171,6 @@ describe("onboarding run telemetry", () => {
 	beforeEach(() => {
 		capture.mockClear();
 		unload.mockClear();
-		setAnalyticsOptedOut(false);
 		window.localStorage.clear();
 		resetOnboardingTelemetryForTests();
 	});
@@ -316,7 +307,6 @@ describe("onboarding action telemetry", () => {
 	beforeEach(() => {
 		capture.mockClear();
 		unload.mockClear();
-		setAnalyticsOptedOut(false);
 		window.localStorage.clear();
 		resetOnboardingTelemetryForTests();
 	});
@@ -416,7 +406,6 @@ describe("onboarding activation telemetry", () => {
 	beforeEach(() => {
 		capture.mockClear();
 		unload.mockClear();
-		setAnalyticsOptedOut(false);
 		window.localStorage.clear();
 		resetOnboardingTelemetryForTests();
 	});
@@ -467,184 +456,5 @@ describe("onboarding activation telemetry", () => {
 		capture.mockClear();
 		recordOnboardingActivation(false);
 		expect(capture.mock.calls).toEqual([["ao.onboarding.activated", expect.objectContaining({ during_tour: false })]]);
-	});
-});
-
-describe("onboarding telemetry while opted out", () => {
-	beforeEach(() => {
-		capture.mockClear();
-		unload.mockClear();
-		setAnalyticsOptedOut(false);
-		window.localStorage.clear();
-		resetOnboardingTelemetryForTests();
-	});
-	afterEach(() => {
-		setAnalyticsOptedOut(false);
-		vi.useRealTimers();
-	});
-
-	it("counts nothing while opted out, and drops the run and attempts held before it", () => {
-		vi.useFakeTimers();
-		beginOnboardingRun("first_run", "welcome");
-		startOnboardingAction("agent_install", { target: "codex", step: "tools" });
-		capture.mockClear();
-		setAnalyticsOptedOut(true);
-		reportOnboardingStep("tools", "viewed");
-		reportOnboardingBack("tools", "welcome");
-		skipOnboardingStep("sign_in", "already_done");
-		startOnboardingAction("agent_install", { target: "codex", step: "tools" });
-		vi.advanceTimersByTime(21 * 60_000);
-		window.dispatchEvent(new Event("pagehide"));
-		expect(capture).not.toHaveBeenCalled();
-		expect(window.localStorage.getItem("ao.telemetry.onboardingRun")).toBeNull();
-
-		setAnalyticsOptedOut(false);
-		// No completion without its start, and nothing from the opted-out period.
-		completeOnboardingRun("finished");
-		expect(events()).not.toContain("ao.onboarding.completed");
-		// The pending attempt went with the opt-out, and the count starts again.
-		expect(finishOnboardingAction("agent_install", "succeeded", { target: "codex" })).toBe(false);
-		startOnboardingAction("agent_install", { target: "codex", step: "tools" });
-		expect(lastProps("ao.onboarding.action_started")).toMatchObject({ attempt: 1 });
-		// A step viewed while opted out was not used up.
-		reportOnboardingStep("tools", "viewed");
-		expect(events()).toContain("ao.onboarding.step_viewed");
-	});
-
-	it("does not bring back a run that storage failed to remove at the opt-out", () => {
-		beginOnboardingRun("first_run", "welcome");
-		// The test setup installs its own localStorage, so the spy goes on that object.
-		const removeItem = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
-			throw new Error("SecurityError");
-		});
-		try {
-			setAnalyticsOptedOut(true);
-		} finally {
-			removeItem.mockRestore();
-		}
-		expect(window.localStorage.getItem("ao.telemetry.onboardingRun")).not.toBeNull();
-		setAnalyticsOptedOut(false);
-		capture.mockClear();
-		completeOnboardingRun("finished");
-		expect(capture).not.toHaveBeenCalled();
-	});
-
-	it("does not note a project added while opted out", () => {
-		setAnalyticsOptedOut(true);
-		reportOnboardingProjectAdded("clone", "repo-a");
-		setAnalyticsOptedOut(false);
-		expect(onboardingProjectSource("repo-a", true)).toBe("other");
-	});
-
-	it("does not start a run while opted out", () => {
-		setAnalyticsOptedOut(true);
-		const end = beginOnboardingRun("first_run", "welcome");
-		end();
-		setAnalyticsOptedOut(false);
-		expect(capture).not.toHaveBeenCalled();
-		expect(window.localStorage.getItem("ao.telemetry.onboardingRun")).toBeNull();
-	});
-});
-
-describe("onboarding Sentry reports", () => {
-	beforeEach(() => {
-		capture.mockClear();
-		sentry.failure.mockClear();
-		setAnalyticsOptedOut(false);
-		window.localStorage.clear();
-		resetOnboardingTelemetryForTests();
-	});
-	afterEach(() => setAnalyticsOptedOut(false));
-
-	it("reports each broken attempt once, by action and reason", () => {
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "install_failed" });
-		finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "install_failed" });
-		expect(sentry.failure.mock.calls).toEqual([["gh_install", "install_failed", "gh"]]);
-		// A retry that breaks again is its own report.
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "lost_contact" });
-		expect(sentry.failure.mock.calls.at(-1)).toEqual(["gh_install", "lost_contact", "gh"]);
-	});
-
-	it("sends nothing for an attempt that succeeded, was cancelled or timed out", () => {
-		for (const outcome of ["succeeded", "cancelled", "timed_out"] as const) {
-			startOnboardingAction("agent_sign_in", { target: "codex", step: "tools" });
-			finishOnboardingAction("agent_sign_in", outcome, { target: "codex" });
-		}
-		expect(sentry.failure).not.toHaveBeenCalled();
-	});
-
-	it("passes setup states on for the Sentry helper to drop", () => {
-		startOnboardingAction("agent_sign_in", { target: "codex", step: "tools" });
-		finishOnboardingAction("agent_sign_in", "failed", { target: "codex", reason: "not_signed_in" });
-		// The helper owns the reported-reasons list; the attempt is used up either way.
-		expect(sentry.failure.mock.calls).toEqual([["agent_sign_in", "not_signed_in", "codex"]]);
-		finishOnboardingAction("agent_sign_in", "failed", { target: "codex", reason: "start_failed" });
-		expect(sentry.failure).toHaveBeenCalledOnce();
-	});
-
-	it("sends nothing for the same panel outside onboarding, with no attempt started there", () => {
-		finishOnboardingAction("gh_sign_in", "failed", { target: "gh", reason: "start_failed" });
-		expect(sentry.failure).not.toHaveBeenCalled();
-	});
-
-	it("leaves a newer attempt alone when a stale check answers", () => {
-		startOnboardingAction("gh_sign_in", { target: "gh", step: "github_auth" });
-		const stale = onboardingActionAttempt("gh_sign_in", "gh");
-		finishOnboardingAction("gh_sign_in", "cancelled", { target: "gh" });
-		startOnboardingAction("gh_sign_in", { target: "gh", step: "github_auth" });
-		expect(finishOnboardingAction("gh_sign_in", "failed", { target: "gh", reason: "not_signed_in", attempt: stale })).toBe(false);
-		finishOnboardingAction("gh_sign_in", "failed", { target: "gh", reason: "start_failed" });
-		expect(sentry.failure.mock.calls).toEqual([["gh_sign_in", "start_failed", "gh"]]);
-	});
-
-	it("leaves a newer attempt alone when a stale check answers, with analytics off too", () => {
-		setAnalyticsOptedOut(true);
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		const stale = onboardingActionAttempt("gh_install", "gh");
-		expect(stale).toBeDefined();
-		// Back, then a retry, while attempt 1's poll is still out.
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		expect(finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "interrupted", attempt: stale })).toBe(false);
-		expect(sentry.failure).not.toHaveBeenCalled();
-		finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "install_failed", attempt: onboardingActionAttempt("gh_install", "gh") });
-		expect(sentry.failure.mock.calls).toEqual([["gh_install", "install_failed", "gh"]]);
-	});
-
-	it("still reports while analytics is opted out: Share error events governs Sentry", () => {
-		setAnalyticsOptedOut(true);
-		startOnboardingAction("dependency_install", { target: "tmux", step: "dependencies" });
-		finishOnboardingAction("dependency_install", "failed", { target: "tmux", reason: "start_failed" });
-		expect(sentry.failure.mock.calls).toEqual([["dependency_install", "start_failed", "tmux"]]);
-		expect(capture).not.toHaveBeenCalled();
-	});
-
-	it("stops watching an attempt that was left, so its later failure is not an onboarding issue", () => {
-		setAnalyticsOptedOut(true);
-		startOnboardingAction("gh_install", { target: "gh", step: "tools" });
-		leaveOnboardingActions();
-		finishOnboardingAction("gh_install", "failed", { target: "gh", reason: "install_failed" });
-		expect(sentry.failure).not.toHaveBeenCalled();
-		expect(capture).not.toHaveBeenCalled();
-	});
-
-	it("tags Sentry with the onboarding flow for the window, and for the tour that follows it this launch", () => {
-		const close = beginOnboardingRun("first_run", "welcome");
-		expect(onboardingSentryFlow()).toBe("onboarding");
-		completeOnboardingRun("finished");
-		close();
-		expect(onboardingSentryFlow()).toBeUndefined();
-		setOnboardingTourStep("tour_project");
-		expect(onboardingSentryFlow()).toBe("onboarding");
-		setOnboardingTourStep(undefined);
-		expect(onboardingSentryFlow()).toBeUndefined();
-	});
-
-	it("does not tag Sentry for a tour restored on a later launch", () => {
-		// The tour card stays until dismissed; this launch never showed the pages.
-		setOnboardingTourStep("tour_project");
-		expect(onboardingInProgress()).toBe(true);
-		expect(onboardingSentryFlow()).toBeUndefined();
 	});
 });
