@@ -91,13 +91,6 @@ func (m *Manager) applyImportedConfigEnv(ctx context.Context, rec domain.Session
 	if key == "" {
 		return
 	}
-	if rec.Harness == domain.HarnessKimchi {
-		// Kimchi ignores this override. Keep the import's actual source root as
-		// a launch assertion: its ACP binding rejects an incompatible child HOME
-		// rather than accepting an account home that only links the transcript.
-		setProtectedEnv(env, key, source.ConfigDir, envKeysCaseInsensitive)
-		return
-	}
 	if agent, ok := m.agents.Agent(rec.Harness); ok {
 		if provider, ok := agent.(ports.AgentNativeSessionConfigProvider); ok {
 			if current, err := provider.NativeSessionConfigDir(ctx, env); err == nil {
@@ -238,9 +231,9 @@ func sameDirectory(a, b string) bool {
 // holds the conversation: Codex keeps a writer lock per loaded thread, Claude
 // Code registers each live session, and older writers keep the transcript open.
 //
-// Lock-less providers such as Pi and Kimchi have no such signal, so a
-// conversation still open in their CLI/TUI is not detected and importing it
-// can interleave turns with the other writer (see writableTranscriptOwner).
+// Gemini has no such signal, so a conversation still open in its CLI is not
+// detected and importing it can interleave turns with the other writer (see
+// writableTranscriptOwner).
 func importOwnedElsewhere(ctx context.Context, rec domain.SessionRecord) bool {
 	source := rec.Metadata.ImportSource
 	if source == nil {
@@ -258,22 +251,6 @@ func importOwnedElsewhere(ctx context.Context, rec domain.SessionRecord) bool {
 		if claudeSessionLive(ctx, filepath.Join(source.ConfigDir, "sessions"), source.NativeID, rec.Metadata.WorkspacePath) {
 			return true
 		}
-	case domain.HarnessQwen:
-		return qwenSessionLive(ctx, source.ConfigDir, source.NativeID, rec.Metadata.WorkspacePath)
-	case domain.HarnessOMP:
-		if ompSessionLocked(ctx, source.ConfigDir, source.NativeID) {
-			return true
-		}
-	case domain.HarnessKimchi:
-		// Lock-less like Pi (see above); AO resumes from its own relocated copy
-		// of the transcript, not the original.
-		return false
-	case domain.HarnessOpenCode:
-		// OpenCode keeps all conversations in one shared SQLite store with no
-		// per-session lock or live-session registry, and its transcript path is a
-		// row id rather than a writable file. With no positive evidence that
-		// another process holds this conversation, report not-owned.
-		return false
 	}
 	// A writer holds the plain file; Codex restores a compressed one on resume.
 	return writableTranscriptOwner(ctx, strings.TrimSuffix(rec.Metadata.NativeTranscriptPath, ".zst"))
@@ -296,14 +273,6 @@ func adoptedOwnedElsewhere(ctx context.Context, rec domain.SessionRecord) bool {
 		return claudeSessionLive(ctx, filepath.Join(source.ConfigDir, "sessions"), nativeID, rec.Metadata.WorkspacePath)
 	case domain.HarnessCodex:
 		return providerLockHeld(filepath.Join(source.ConfigDir, "thread-writer-locks", nativeID+".lock"))
-	case domain.HarnessQwen:
-		return qwenSessionLive(ctx, source.ConfigDir, nativeID, rec.Metadata.WorkspacePath)
-	case domain.HarnessCopilot:
-		// Copilot has no process-bound live-session registry. A writable log
-		// descriptor is positive evidence; idle clients cannot always be detected.
-		return writableTranscriptOwner(ctx, rec.Metadata.NativeTranscriptPath)
-	case domain.HarnessOMP:
-		return ompSessionLocked(ctx, source.ConfigDir, nativeID)
 	}
 	return false
 }
@@ -423,10 +392,8 @@ func claudeProcessLive(ctx context.Context, pid int, registeredAtMillis int64, v
 // writableTranscriptOwner is the fallback for writers without a lock or registry.
 // Read-only descriptors are not ownership.
 //
-// It cannot see a live Pi or Kimchi owner: they open and close the session
-// file for each entry rather than holding it open, keep no writer lock or
-// live-session registry, and their ACP session/load does not refuse a second
-// writer. See importOwnedElsewhere.
+// It cannot see a writer that opens and closes the session file for each
+// entry rather than holding it open. See importOwnedElsewhere.
 func writableTranscriptOwner(ctx context.Context, path string) bool {
 	return writableTranscriptOwnerMatching(ctx, path, func(_ context.Context, _ int, command string) bool {
 		for _, name := range importedProcessNames {
@@ -840,8 +807,7 @@ type chatPermissionModeLister interface {
 
 // importedChatPermissions is the permission mode an imported chat opens in. An
 // import never chose one, so it would inherit the project default, which some
-// harnesses cannot run: Pi cannot ask for approval, so it only runs bypassing
-// permissions. The project default is kept when the harness accepts it;
+// harnesses cannot run, such as one that only runs bypassing permissions. The project default is kept when the harness accepts it;
 // otherwise the strictest mode the harness accepts is used, as a new chat on
 // that harness would offer.
 func (m *Manager) importedChatPermissions(ctx context.Context, rec domain.SessionRecord, configured ports.PermissionMode) ports.PermissionMode {
@@ -897,27 +863,12 @@ func importChanges(ctx context.Context, repo string) ([]string, error) {
 	var paths []string
 	for _, path := range strings.Split(string(tracked)+string(untracked), "\x00") {
 		// A nested repository is listed as a directory.
-		if path != "" && !strings.HasSuffix(path, "/") && !importNativeDatabasePath(path) {
+		if path != "" && !strings.HasSuffix(path, "/") {
 			paths = append(paths, filepath.FromSlash(path))
 		}
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
-}
-
-// Native Crush databases are prepared separately, selecting one conversation.
-// Transferring the raw store would leak unrelated history and block preparation.
-func importNativeDatabasePath(path string) bool {
-	path = filepath.FromSlash(path)
-	if filepath.Base(filepath.Dir(path)) != ".crush" {
-		return false
-	}
-	switch filepath.Base(path) {
-	case "crush.db", "crush.db-wal", "crush.db-shm", "crush.db-journal":
-		return true
-	default:
-		return false
-	}
 }
 
 // importFacts records each changed path as it is now; a path missing from the
@@ -1050,9 +1001,7 @@ func copyImportedWorkspace(ctx context.Context, source, destination string, over
 		if err != nil {
 			return err
 		}
-		staged, err := importGit(ctx, state.source, "diff", "--cached", "--binary", "--full-index", "HEAD", "--", ".",
-			":(glob,exclude)**/.crush/crush.db", ":(glob,exclude)**/.crush/crush.db-wal",
-			":(glob,exclude)**/.crush/crush.db-shm", ":(glob,exclude)**/.crush/crush.db-journal")
+		staged, err := importGit(ctx, state.source, "diff", "--cached", "--binary", "--full-index", "HEAD", "--", ".")
 		if err != nil {
 			return err
 		}

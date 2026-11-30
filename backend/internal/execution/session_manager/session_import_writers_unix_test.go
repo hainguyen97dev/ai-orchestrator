@@ -20,8 +20,8 @@ func TestSharedImportWriterNamesDoNotClaimUnrelatedProcesses(t *testing.T) {
 	}{
 		{"unrelated Python", "python3", "w", false},
 		{"FX substring", "prefixfxsuffix", "w", false},
-		{"FX native", "fx", "w", true},
-		{"FX executable", "fx.exe", "u", true},
+		{"Gemini writer", "gemini", "w", true},
+		{"Gemini executable", "gemini.exe", "u", true},
 		{"FX read only", "fx", "r", false},
 		{"existing Node writer", "node", "w", true},
 		{"existing Claude writer", "claude", "w", true},
