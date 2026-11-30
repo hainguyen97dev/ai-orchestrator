@@ -6,28 +6,10 @@ package reviewer
 import (
 	"fmt"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/agy"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/aider"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/amp"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/auggie"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/autohand"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/claudecode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/cline"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/copilot"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/crush"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/cursor"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/devin"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/droid"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/grok"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/kilocode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/kimchi"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/kimi"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/kiro"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/muse"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/opencode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/opencodev2"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/pi"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )
@@ -42,28 +24,10 @@ type Adapter interface {
 // here (and to domain.AllReviewerHarnesses) to register it.
 func Constructors() []Adapter {
 	return []Adapter{
-		aider.New(),
-		agy.New(),
-		amp.New(),
-		auggie.New(),
-		autohand.New(),
 		claudecode.New(),
-		cline.New(),
 		codex.New(),
-		copilot.New(),
-		cursor.New(),
-		devin.New(),
-		droid.New(),
-		crush.New(),
-		grok.New(),
-		kimchi.New(),
-		kilocode.New(),
-		kiro.New(),
-		kimi.New(),
-		muse.New(),
 		opencode.New(),
 		opencodev2.New(),
-		pi.New(),
 	}
 }
 

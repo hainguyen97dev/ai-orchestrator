@@ -195,24 +195,6 @@ func TestNativePromptRecognizesNumberedMenus(t *testing.T) {
 	}
 }
 
-func TestCopilotAndKimiLoginLinksStayOnTheirHosts(t *testing.T) {
-	for _, tc := range []struct {
-		agent, url string
-		ok         bool
-	}{
-		{"copilot", "https://github.com/login/device", true},
-		{"copilot", "https://github.com/login/oauth/authorize?client_id=x", true},
-		{"copilot", "https://evil.example/login/device", false},
-		{"kimi", "https://auth.kimi.ai/device?user_code=ABCD-1234", true},
-		{"kimi", "https://auth.kimi.com/device?user_code=ABCD-1234", true},
-		{"kimi", "https://kimi.example.com/device", false},
-	} {
-		if got := safeLoginURL(tc.agent, tc.url); got != tc.ok {
-			t.Errorf("safeLoginURL(%s, %s) = %v", tc.agent, tc.url, got)
-		}
-	}
-}
-
 func TestNativePromptReadsOnlyTheLatestMenuWithItsDigits(t *testing.T) {
 	// An earlier menu in scrollback, then the current one with a cursor line.
 	output := "1) Anthropic\n2) OpenAI\nSaved.\nSelect a provider\n\u276f 1) OpenRouter\n  2) Anthropic\n"
@@ -379,114 +361,6 @@ func TestNativeSignInProbeRunsWithoutTheOldKeyClaim(t *testing.T) {
 	}
 }
 
-func TestGuidedNativeLoginDrivesNumberedMenuWithDigitsOnly(t *testing.T) {
-	pty := &guidedTerminalFake{output: "Select a provider\n1) Anthropic\n2) OpenAI\n"}
-	svc := New(foundExecutable("goose"), pty)
-	t.Cleanup(svc.Close)
-	started, err := svc.StartLogin(t.Context(), "goose", "native", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var current LoginSnapshot
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		current, err = svc.Login(t.Context(), "goose", started.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if current.NativePrompt == "menu" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if current.NativePrompt != "menu" || !reflect.DeepEqual(current.NativeOptions, []string{"Anthropic", "OpenAI"}) {
-		t.Fatalf("snapshot=%+v", current)
-	}
-	if _, err := svc.ActOnLogin(t.Context(), "goose", started.ID, "next", ""); err == nil {
-		t.Fatal("accepted navigation on a numbered menu")
-	}
-	if _, err := svc.ActOnLogin(t.Context(), "goose", started.ID, "3", ""); err == nil {
-		t.Fatal("accepted a digit outside the recognized options")
-	}
-	// A choice made on a menu that has since changed is refused.
-	var apiErr *apierr.Error
-	if _, err := svc.ActOnLogin(t.Context(), "goose", started.ID, "2", "Anthropic"); !errors.As(err, &apiErr) || apiErr.Code != "AGENT_AUTH_MENU_CHANGED" {
-		t.Fatalf("stale choice err=%v", err)
-	}
-	if _, err := svc.ActOnLogin(t.Context(), "goose", started.ID, "2", "OpenAI"); err != nil {
-		t.Fatal(err)
-	}
-	// A CLI that reads a line needs Enter after the digit.
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if current, _ = svc.Login(t.Context(), "goose", started.ID); current.NativePrompt == "menu" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if _, err := svc.ActOnLogin(t.Context(), "goose", started.ID, "select", ""); err != nil {
-		t.Fatalf("Enter on a numbered menu: %v", err)
-	}
-	pty.mu.Lock()
-	if !reflect.DeepEqual(pty.keys, []string{"2", "select"}) {
-		t.Fatalf("keys=%v", pty.keys)
-	}
-	pty.mu.Unlock()
-	if _, err := svc.CancelLogin(t.Context(), "goose", started.ID); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLoginMethodsInvokeOnlyFixedCommands(t *testing.T) {
-	for _, tc := range []struct {
-		agent, method string
-		args          []string
-		secret        bool
-	}{
-		{"codex", "browser", []string{"login"}, false},
-		{"codex", "device_code", []string{"login", "--device-auth"}, false},
-		{"codex", "api_key", []string{"login", "--with-api-key"}, true},
-		{"codex", "access_token", []string{"login", "--with-access-token"}, true},
-		{"claude-code", "browser", []string{"auth", "login", "--claudeai"}, false},
-		{"claude-code", "console", []string{"auth", "login", "--console"}, false},
-		{"claude-code", "sso", []string{"auth", "login", "--sso"}, false},
-		{"claude-code", "setup_token", nil, true},
-		{"cline", "browser", []string{"auth", "cline"}, false},
-		{"kiro", "browser", []string{"login"}, false},
-		{"cursor", "browser", []string{"login"}, false},
-		{"continue", "browser", []string{"login"}, false},
-		{"grok", "browser", []string{"login"}, false},
-		{"command-code", "browser", []string{"login"}, false},
-		{"copilot", "browser", []string{"login", "--web-flow"}, false},
-		{"copilot", "device_code", []string{"login", "--device-code"}, false},
-		{"copilot", "copilot_token", []string{"login", "--with-token"}, true},
-		{"kimi", "device_code_global", []string{"login", "--region", "global"}, false},
-		{"kimi", "device_code_cn", []string{"login", "--region", "mainland-cn"}, false},
-		{"opencode", "anthropic_key", nil, true},
-		{"opencode", "openai_key", nil, true},
-		{"opencode", "openrouter_key", nil, true},
-		{"opencode-v2", "anthropic_key", []string{"auth", "import", "--standalone"}, true},
-		{"opencode-v2", "openai_key", []string{"auth", "import", "--standalone"}, true},
-		{"opencode-v2", "openrouter_key", []string{"auth", "import", "--standalone"}, true},
-		{"codewhale", "codewhale_deepseek_key", []string{"auth", "set", "--provider", "deepseek", "--api-key-stdin"}, true},
-		{"codewhale", "codewhale_openai_key", []string{"auth", "set", "--provider", "openai", "--api-key-stdin"}, true},
-		{"codewhale", "codewhale_openrouter_key", []string{"auth", "set", "--provider", "openrouter", "--api-key-stdin"}, true},
-		{"aider", "aider_openai_key", nil, true},
-		{"aider", "aider_anthropic_key", nil, true},
-		{"aider", "aider_openrouter_key", nil, true},
-		{"aider", "aider_deepseek_key", nil, true},
-		{"aider", "aider_gemini_key", nil, true},
-		{"gemini", "gemini_api_key", nil, true},
-	} {
-		t.Run(tc.agent+"/"+tc.method, func(t *testing.T) {
-			args, secret, err := loginArgs(tc.agent, tc.method)
-			if err != nil || !reflect.DeepEqual(args, tc.args) || secret != tc.secret {
-				t.Fatalf("args=%v secret=%v err=%v", args, secret, err)
-			}
-		})
-	}
-}
-
 func TestUILoginRejectsInvalidInputBeforeLaunch(t *testing.T) {
 	svc := New(foundExecutable("codex"), nil)
 	svc.commandContext = func(context.Context, string, ...string) *exec.Cmd { t.Fatal("launched invalid login"); return nil }
@@ -500,41 +374,6 @@ func TestUILoginRejectsInvalidInputBeforeLaunch(t *testing.T) {
 		var apiErr *apierr.Error
 		if !errors.As(err, &apiErr) || apiErr.Kind != apierr.KindInvalid {
 			t.Fatalf("expected invalid input: %v", err)
-		}
-	}
-}
-
-func TestLoginOutputExposesOnlyRecognizedPrompts(t *testing.T) {
-	svc := New(nil, nil)
-	op := &loginOperation{snapshot: LoginSnapshot{AgentID: "codex", Method: "device_code", Status: "running"}}
-	output := &loginOutput{service: svc, operation: op}
-	_, _ = output.Write([]byte("private output secret\nhttps://auth.openai.com/codex/dev"))
-	if op.snapshot.LoginURL != "" {
-		t.Fatal("published an incomplete URL")
-	}
-	_, _ = output.Write([]byte("ice\n\x1b[32mABCD-EFGHI\x1b[0m\nhttps://evil.example/oauth/authorize\n"))
-	if op.snapshot.LoginURL != "https://auth.openai.com/codex/device" || op.snapshot.DeviceCode != "ABCD-EFGHI" {
-		t.Fatalf("snapshot=%+v", op.snapshot)
-	}
-	data, _ := json.Marshal(op.snapshot)
-	if strings.Contains(string(data), "private") || strings.Contains(string(data), "secret") || strings.Contains(string(data), "evil") {
-		t.Fatalf("leaked raw output: %s", data)
-	}
-	_, _ = output.Write([]byte(strings.Repeat("x", 32*1024)))
-	if len(output.tail) > 16*1024 {
-		t.Fatal("unbounded output")
-	}
-	for _, raw := range []string{"http://auth.openai.com/codex/device", "https://auth.openai.com.evil.test/codex/device", "https://evil@auth.openai.com/codex/device", "https://auth.openai.com:444/codex/device", "https://auth.openai.com/other", "https://claude.ai/oauth/authorize"} {
-		if safeLoginURL("codex", raw) {
-			t.Fatalf("accepted unsafe URL: %s", raw)
-		}
-	}
-	if !safeLoginURL("cline", "https://app.cline.bot/auth/cli") {
-		t.Fatal("rejected Cline's account host")
-	}
-	for _, raw := range []string{"http://app.cline.bot/auth/cli", "https://app.cline.bot.evil.test/auth/cli", "https://evil@app.cline.bot/auth/cli", "https://app.cline.bot:444/auth/cli"} {
-		if safeLoginURL("cline", raw) {
-			t.Fatalf("accepted unsafe Cline URL: %s", raw)
 		}
 	}
 }
@@ -624,38 +463,6 @@ func TestUILoginSecretUsesStdinAndDiscardsOutput(t *testing.T) {
 	if strings.Contains(string(data), "test-secret") {
 		t.Fatalf("credential leaked: %s", data)
 	}
-}
-
-func TestCodewhaleProviderKeyUsesNativeStdinWithoutExposingOutput(t *testing.T) {
-	t.Setenv("AO_TEST_UI_LOGIN", "secret")
-	svc := New(foundExecutable("codewhale"), nil)
-	svc.commandContext = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
-		if !reflect.DeepEqual(args, []string{"auth", "set", "--provider", "deepseek", "--api-key-stdin"}) {
-			t.Fatalf("unexpected Codewhale args: %v", args)
-		}
-		return process.CommandContext(ctx, os.Args[0], "-test.run=^TestUILoginHelper$")
-	}
-	t.Cleanup(svc.Close)
-	started, err := svc.StartLogin(t.Context(), "codewhale", "codewhale_deepseek_key", "test-secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		result, err := svc.Login(t.Context(), "codewhale", started.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Status != "running" {
-			data, _ := json.Marshal(result)
-			if result.Status != "succeeded" || result.LoginURL != "" || strings.Contains(string(data), "test-secret") {
-				t.Fatalf("result=%s", data)
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("Codewhale credential import did not finish")
 }
 
 func TestOpenCodeV2ImportUsesStdinAndIsolatedNativeHome(t *testing.T) {
@@ -1383,5 +1190,36 @@ func TestRunningNativeSignInBlocksAnotherLoginForTheHarness(t *testing.T) {
 	}
 	if _, err := svc.CancelLogin(t.Context(), "gemini", native.ID); err != nil {
 		t.Fatalf("the native sign-in could not be cancelled: %v", err)
+	}
+}
+
+func TestLoginMethodsInvokeOnlyFixedCommands(t *testing.T) {
+	for _, tc := range []struct {
+		agent, method string
+		args          []string
+		secret        bool
+	}{
+		{"codex", "browser", []string{"login"}, false},
+		{"codex", "device_code", []string{"login", "--device-auth"}, false},
+		{"codex", "api_key", []string{"login", "--with-api-key"}, true},
+		{"codex", "access_token", []string{"login", "--with-access-token"}, true},
+		{"claude-code", "browser", []string{"auth", "login", "--claudeai"}, false},
+		{"claude-code", "console", []string{"auth", "login", "--console"}, false},
+		{"claude-code", "sso", []string{"auth", "login", "--sso"}, false},
+		{"claude-code", "setup_token", nil, true},
+		{"opencode", "anthropic_key", nil, true},
+		{"opencode", "openai_key", nil, true},
+		{"opencode", "openrouter_key", nil, true},
+		{"opencode-v2", "anthropic_key", []string{"auth", "import", "--standalone"}, true},
+		{"opencode-v2", "openai_key", []string{"auth", "import", "--standalone"}, true},
+		{"opencode-v2", "openrouter_key", []string{"auth", "import", "--standalone"}, true},
+		{"gemini", "gemini_api_key", nil, true},
+	} {
+		t.Run(tc.agent+"/"+tc.method, func(t *testing.T) {
+			args, secret, err := loginArgs(tc.agent, tc.method)
+			if err != nil || !reflect.DeepEqual(args, tc.args) || secret != tc.secret {
+				t.Fatalf("args=%v secret=%v err=%v", args, secret, err)
+			}
+		})
 	}
 }

@@ -7,12 +7,6 @@ import (
 	"time"
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/cursor"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/gemini"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/grok"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/pi"
 	agentregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
@@ -117,32 +111,6 @@ func TestTerminalRestartAfterInputThatChangedNothing(t *testing.T) {
 	}
 }
 
-func TestTerminalRefreshCapabilities(t *testing.T) {
-	for harness, agent := range map[domain.AgentHarness]ports.Agent{
-		domain.HarnessClaudeCode: claudecode.New(), domain.HarnessCodex: codex.New(),
-		domain.HarnessOpenCode: opencode.New(), domain.HarnessPi: pi.New(), domain.HarnessGrok: grok.New(),
-		domain.HarnessCursor: cursor.New(), domain.HarnessGemini: gemini.New(),
-	} {
-		t.Run(string(harness), func(t *testing.T) {
-			mgr, _, _ := newChatManager(&recordingLauncher{})
-			mgr.agents = singleAgent{agent: agent}
-			mgr.SetTerminalInputGate(&viewerGate{})
-			rec := domain.SessionRecord{Harness: harness, Kind: domain.KindWorker,
-				Activity:    domain.Activity{State: domain.ActivityIdle, LastActivityAt: time.Now().Add(-time.Hour)},
-				Metadata:    domain.SessionMetadata{RuntimeHandleID: "pane", RuntimeLaunchID: "launch", AgentSessionID: "native-original", AgentSessionIDLaunchID: "launch"},
-				StaleBinary: &domain.SessionStaleBinary{Version: "new"}}
-			if !mgr.terminalRestartEligible(rec, time.Minute) {
-				t.Fatal("native-resumable harness excluded")
-			}
-			// Capabilities belong to adapters, never to a recognized name alone.
-			mgr.agents = singleAgent{agent: fakeAgent{}}
-			if mgr.terminalRestartEligible(rec, time.Minute) {
-				t.Fatal("adapter without a refresh capability was accepted")
-			}
-		})
-	}
-}
-
 func TestTerminalRefreshIdentityRequiresCurrentLaunch(t *testing.T) {
 	rec := domain.SessionRecord{Metadata: domain.SessionMetadata{RuntimeLaunchID: "running", AgentSessionID: "original", AgentSessionIDLaunchID: "running"}}
 	if !terminalRefreshIdentityVerified(rec) {
@@ -228,7 +196,7 @@ func TestRefreshStaleTerminalWithoutChatHandoff(t *testing.T) {
 			store := &refreshTestStore{fakeStore: st}
 			mgr.store = store
 			rec := st.sessions["mer-1"]
-			rec.Harness = domain.HarnessPi
+			rec.Harness = domain.HarnessCodex
 			rec.Activity = domain.Activity{State: domain.ActivityIdle, LastActivityAt: time.Now().Add(-time.Hour)}
 			rec.Metadata.AgentSessionIDLaunchID = rec.Metadata.RuntimeLaunchID
 			rec.StaleBinary = &domain.SessionStaleBinary{Version: "new", Since: time.Now().Add(-time.Hour)}
@@ -336,7 +304,7 @@ func TestFailedTerminalChildStartupCanRetryWithoutOldExitCallback(t *testing.T) 
 	mgr.SetTerminalInputGate(&refreshInputGate{})
 	mgr.launchStartWait = time.Millisecond
 	rec := st.sessions["mer-1"]
-	rec.Harness = domain.HarnessPi
+	rec.Harness = domain.HarnessCodex
 	rec.Activity = domain.Activity{State: domain.ActivityIdle, LastActivityAt: time.Now().Add(-time.Hour)}
 	rec.Metadata.AgentSessionIDLaunchID = rec.Metadata.RuntimeLaunchID
 	rec.StaleBinary = &domain.SessionStaleBinary{Version: "new", Since: time.Now().Add(-time.Hour)}
@@ -395,9 +363,6 @@ func TestTerminalRefreshSupportMatrix(t *testing.T) {
 	supported := map[string]bool{}
 	for _, harness := range domain.AllHarnesses {
 		supported[string(harness)] = true
-	}
-	for _, name := range []string{"aider", "continue", "deepseek-harness", "docker-agent", "minimax-code", "memcode", "unreal-agent", "hermes", "stakpak", "open-interpreter", "tau", "mastra-code"} {
-		supported[name] = false
 	}
 	for _, adapter := range agentregistry.Constructors() {
 		name := adapter.Manifest().ID

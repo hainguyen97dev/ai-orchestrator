@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	usagesvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/service/usage"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 )
 
@@ -139,55 +138,5 @@ func TestParseGooseRejectsCacheExceedingInput(t *testing.T) {
 	}
 	if len(result.Events) != 0 || result.Cursor.AnomalyCount != 1 {
 		t.Fatalf("result = %+v", result)
-	}
-}
-
-func TestIngestorReadsGooseLedgerIncrementally(t *testing.T) {
-	ctx := context.Background()
-	now := time.Unix(1700000000, 0).UTC()
-	path, writer := gooseFixtureDB(t)
-	insertGooseLedgerRow(t, writer, "20261103_1", "claude-sonnet-4-5", 100, 20, 30, 10, 0.0125, "provider_reported")
-	store, session := seedUsageTestSession(
-		t, t.TempDir(), "usage", domain.HarnessGoose, domain.ActivityActive, "20261103_1", now,
-	)
-	binding := seedUsageTestBinding(t, store, session, "20261103_1", domain.UsageBindingActive, now)
-	identity, err := usagesvc.SourceIdentity(ctx, path)
-	mustNoError(t, err)
-	source, err := store.InsertUsageSource(ctx, domain.UsageSourceRecord{
-		BindingID:       binding.ID,
-		Kind:            domain.UsageSourceGooseLedger,
-		NativeSessionID: "20261103_1",
-		ArtifactPath:    path,
-		FileIdentity:    identity,
-		State:           domain.UsageSourcePending,
-		UpdatedAt:       now,
-	})
-	mustNoError(t, err)
-	ingestor := NewIngestor(store, IngestorConfig{Clock: func() time.Time { return now }})
-
-	result, err := ingestor.Ingest(ctx, source.ID)
-	mustNoError(t, err)
-	if result.More || result.RetryAt != nil {
-		t.Fatalf("first result = %+v, want one complete read and no poll", result)
-	}
-	assertTokenAggregate(t, store, session.ID, 120)
-
-	insertGooseLedgerRow(t, writer, "20261103_1", "claude-sonnet-4-5", 40, 4, 0, 0, nil, "")
-	_, err = ingestor.Ingest(ctx, source.ID)
-	mustNoError(t, err)
-	assertTokenAggregate(t, store, session.ID, 164)
-	persisted, ok, err := store.GetUsageSourceForIngestion(ctx, source.ID)
-	mustNoError(t, err)
-	if !ok || persisted.Source.ByteOffset != 2 || persisted.Source.State != domain.UsageSourceActive {
-		t.Fatalf("source cursor = %+v", persisted.Source)
-	}
-	now = now.Add(time.Minute)
-	_, err = ingestor.Ingest(ctx, source.ID)
-	mustNoError(t, err)
-	assertTokenAggregate(t, store, session.ID, 164)
-	polled, ok, err := store.GetUsageSourceForIngestion(ctx, source.ID)
-	mustNoError(t, err)
-	if !ok || !polled.Source.UpdatedAt.Equal(persisted.Source.UpdatedAt) {
-		t.Fatalf("empty poll rewrote the cursor: %+v after %+v", polled.Source, persisted.Source)
 	}
 }

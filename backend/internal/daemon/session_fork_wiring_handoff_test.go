@@ -40,7 +40,7 @@ func (r *recordingForkNotes) ForkHandoffNote(_ context.Context, source domain.Se
 // the end of its screen, given to a fresh agent as text.
 func TestTerminalAgentWithoutForkCommandForksAsText(t *testing.T) {
 	ctx := context.Background()
-	rec := domain.SessionRecord{ID: "copilot-1", Mode: domain.SessionModeTUI, Harness: domain.HarnessCopilot}
+	rec := domain.SessionRecord{ID: "copilot-1", Mode: domain.SessionModeTUI, Harness: domain.HarnessCodex}
 	for _, refusal := range []string{sessionfork.CodeAgentUnsupported, sessionfork.CodeNativeMissing} {
 		notes := &recordingForkNotes{}
 		sources := forkSources{terminal: fakeTerminalForkSources{source: sessionfork.Source{Refusal: refusal}, output: "$ ls"}, notes: notes}

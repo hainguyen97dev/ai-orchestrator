@@ -715,41 +715,6 @@ func TestSplitSnippetConvertsSentinels(t *testing.T) {
 	}
 }
 
-func TestCoverageReportsUnsupportedHarnesses(t *testing.T) {
-	f := newFixture(t, sessionsearch.TranscriptRoots{})
-	ctx := context.Background()
-	if err := f.store.UpsertProject(ctx, domain.ProjectRecord{
-		ID: "proj", Path: "/tmp/proj", RegisteredAt: testNow,
-	}); err != nil {
-		t.Fatalf("UpsertProject: %v", err)
-	}
-	if _, err := f.store.CreateSession(ctx, domain.SessionRecord{
-		ID:        "sess-tui",
-		ProjectID: "proj",
-		Kind:      domain.KindWorker,
-		Harness:   domain.HarnessAider,
-		Mode:      domain.SessionModeTUI,
-		Activity:  domain.Activity{State: domain.ActivityIdle, LastActivityAt: testNow},
-		CreatedAt: testNow,
-		UpdatedAt: testNow,
-	}); err != nil {
-		t.Fatalf("CreateSession: %v", err)
-	}
-	if _, err := f.svc.IndexAll(ctx); err != nil {
-		t.Fatalf("IndexAll: %v", err)
-	}
-	coverage, err := f.svc.Coverage(ctx)
-	if err != nil {
-		t.Fatalf("Coverage: %v", err)
-	}
-	if coverage.UnsupportedSources != 1 {
-		t.Fatalf("unsupported sources = %d, want 1", coverage.UnsupportedSources)
-	}
-	if len(coverage.UnindexedHarnesses) != 1 || coverage.UnindexedHarnesses[0] != "aider" {
-		t.Fatalf("unindexed harnesses = %v, want [aider]", coverage.UnindexedHarnesses)
-	}
-}
-
 func TestBrowseOrdersByRecencyWithoutAQuery(t *testing.T) {
 	f := newFixture(t, sessionsearch.TranscriptRoots{})
 	older := seedChatSession(t, f.store, "proj", "sess-old", "conv-old")

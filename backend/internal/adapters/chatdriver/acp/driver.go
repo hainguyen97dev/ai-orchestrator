@@ -374,11 +374,7 @@ func (d *Driver) discoverConfigOptions(ctx context.Context, workingDir string) (
 	if err != nil {
 		return nil, normalizeACPError("ACP session/new", err)
 	}
-	if d.cfg.Harness != domain.HarnessHermes {
-		return normalizeConfigOptions(resp.ConfigOptions), nil
-	}
-	// Hermes lists its model catalog only in the legacy response field.
-	return normalizeSessionOptions(d.suppressedModeOptions(resp.ConfigOptions), conv.legacyWire.modelState(), d.sessionModes(resp.Modes)), nil
+	return normalizeConfigOptions(resp.ConfigOptions), nil
 }
 
 // sessionModes drops a legacy session-mode list whose catalog the binding

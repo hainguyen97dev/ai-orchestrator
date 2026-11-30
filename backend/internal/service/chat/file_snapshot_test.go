@@ -300,33 +300,3 @@ func TestForksKeepArtifactsAtEachTurnStart(t *testing.T) {
 		t.Fatalf("artifacts kept under turns %v, want the turn being started", keptFor[0])
 	}
 }
-
-// An agent that can fork only its latest turn never forks from an older
-// turn's snapshot, so its turns don't wait for one, even with forks on.
-func TestForksDontSnapshotAnAgentThatOnlyForksItsLatestTurn(t *testing.T) {
-	chatsvc.EnableForkSnapshots(true)
-	var mu sync.Mutex
-	artifactSnapshots := 0
-	chatsvc.SetTurnArtifactSnapshot(func(context.Context, domain.SessionID, []string) {
-		mu.Lock()
-		defer mu.Unlock()
-		artifactSnapshots++
-	})
-	t.Cleanup(func() {
-		chatsvc.EnableForkSnapshots(false)
-		chatsvc.SetTurnArtifactSnapshot(nil)
-	})
-	workspace := gitWorkspace(t)
-	h := newGitHarnessFor(t, nil, workspace, domain.HarnessCopilot)
-	completeTurn(t, h, "only", "provider-turn-1")
-	h.awaitSnapshot(t, func(s store.ConversationSnapshot) bool { return len(s.Messages) == 2 })
-
-	if refs := gitOutputIn(t, workspace, "for-each-ref", "refs/ao/"); refs != "" {
-		t.Fatalf("snapshot refs = %q, want none", refs)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if artifactSnapshots != 0 {
-		t.Fatalf("artifacts were kept %d times, want none", artifactSnapshots)
-	}
-}

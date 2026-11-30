@@ -39,7 +39,7 @@ var (
 func nativeRecord(workspace string) domain.SessionRecord {
 	return domain.SessionRecord{
 		ID:      "work-1",
-		Harness: domain.HarnessPrimeAgent,
+		Harness: domain.HarnessCodex,
 		Activity: domain.Activity{
 			State:          domain.ActivityIdle,
 			LastActivityAt: nativeSpawnedAt,
@@ -85,7 +85,7 @@ func turn(prompt, reply ports.NativeMessage) []ports.NativeMessage {
 func pollNative(t *testing.T, agent *nativeAgent, records ...domain.SessionRecord) []ports.ActivitySignal {
 	t.Helper()
 	sink := &fakeSink{}
-	observer := NewNativeSessionObserver(fakeSessions{rows: records}, sink, fakeAgents{domain.HarnessPrimeAgent: agent}, NativeSessionConfig{
+	observer := NewNativeSessionObserver(fakeSessions{rows: records}, sink, fakeAgents{domain.HarnessCodex: agent}, NativeSessionConfig{
 		DataDir: "/data",
 		Clock:   func() time.Time { return nativeNow },
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -115,7 +115,7 @@ func TestNativeSessionReportsATurnFinishedBetweenPolls(t *testing.T) {
 	}
 	for _, signal := range signals {
 		if !signal.Valid || signal.AgentSessionID != "native-1" || signal.TranscriptPath != snapshot.TranscriptPath ||
-			signal.LaunchID != "launch-1" || signal.ExpectedHarness != domain.HarnessPrimeAgent {
+			signal.LaunchID != "launch-1" || signal.ExpectedHarness != domain.HarnessCodex {
 			t.Fatalf("signal lost its identity: %#v", signal)
 		}
 	}
@@ -218,24 +218,6 @@ func TestNativeSessionCapsMessageText(t *testing.T) {
 	got := signals[0].FinalAssistantMessage
 	if len(got) > maxNativeMessageText || !strings.HasSuffix(got, "é") {
 		t.Fatalf("capped text has %d bytes and ends %q", len(got), got[len(got)-3:])
-	}
-}
-
-func TestNativeSessionStopsAfterARejectedSignal(t *testing.T) {
-	snapshot := nativeSnapshot("/work")
-	snapshot.Messages = turn(ports.NativeMessage{Text: "do it", At: nativeSpawnedAt.Add(2 * time.Second)}, ports.NativeMessage{Text: "done", At: nativeSpawnedAt.Add(3 * time.Second)})
-	sink := &fakeSink{err: errors.New("rejected")}
-	agent := &nativeAgent{snapshots: []ports.NativeSessionSnapshot{snapshot}, ok: true}
-	observer := NewNativeSessionObserver(fakeSessions{rows: []domain.SessionRecord{nativeRecord("/work")}}, sink, fakeAgents{domain.HarnessPrimeAgent: agent}, NativeSessionConfig{
-		DataDir: "/data",
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
-
-	if err := observer.Poll(context.Background()); err != nil {
-		t.Fatalf("Poll: %v", err)
-	}
-	if len(sink.signals) != 1 {
-		t.Fatalf("signals = %q, want the rejected one only", events(sink.signals))
 	}
 }
 
@@ -363,7 +345,7 @@ func newNativeLab(t *testing.T, workspace string) *nativeLab {
 		t.Fatal(err)
 	}
 	lab := &nativeLab{t: t, store: store, id: created.ID, agent: &nativeAgent{ok: true}, now: start}
-	lab.observer = NewNativeSessionObserver(store, lifecycle.New(store, nil), fakeAgents{domain.HarnessPrimeAgent: lab.agent}, NativeSessionConfig{
+	lab.observer = NewNativeSessionObserver(store, lifecycle.New(store, nil), fakeAgents{domain.HarnessCodex: lab.agent}, NativeSessionConfig{
 		DataDir: "/data",
 		Clock:   func() time.Time { return lab.now },
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),

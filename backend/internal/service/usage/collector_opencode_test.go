@@ -43,77 +43,6 @@ func TestDefaultSourceRootsResolvesOpenCodeAndKiloData(t *testing.T) {
 	}
 }
 
-func TestCollectorRegistersOpenCodeFamilyDatabaseForNativeSession(t *testing.T) {
-	const nativeID = "ses_1fd2e72e8ffeUicgn3R3RsfdYt"
-	tests := []struct {
-		harness domain.AgentHarness
-		dbName  string
-		kind    domain.UsageSourceKind
-		roots   func(string) SourceRoots
-	}{
-		{domain.HarnessOpenCode, "opencode.db", domain.UsageSourceOpenCodeDB, func(root string) SourceRoots { return SourceRoots{OpenCodeData: root} }},
-		{domain.HarnessKilocode, "kilo.db", domain.UsageSourceKiloDB, func(root string) SourceRoots { return SourceRoots{KiloData: root} }},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.harness), func(t *testing.T) {
-			if !SupportedHarness(tt.harness) {
-				t.Fatalf("%s usage is not reported as supported", tt.harness)
-			}
-			store := collectorTestStore(t)
-			session := collectorTestSession(t, store, tt.harness, nativeID, false)
-			root := t.TempDir()
-			path := filepath.Join(root, tt.dbName)
-			writeOpenCodeSessionDB(t, path, nativeID)
-			collector := NewCollector(store, tt.roots(root), nil)
-
-			mustNoError(t, collector.RecordHook(context.Background(), session.ID, HookSignal{
-				Harness: tt.harness, Event: "session-start", NativeSessionID: nativeID,
-			}))
-			bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
-			if err != nil || len(bindings) != 1 || bindings[0].NativeRootID != nativeID {
-				t.Fatalf("bindings=%+v err=%v", bindings, err)
-			}
-			sources, err := store.ListUsageSourcesForBinding(context.Background(), bindings[0].ID)
-			if err != nil || len(sources) != 1 || sources[0].Kind != tt.kind ||
-				sources[0].NativeSessionID != nativeID || sources[0].ArtifactPath != canonicalUsagePath(t, path) {
-				t.Fatalf("sources=%+v err=%v", sources, err)
-			}
-		})
-	}
-}
-
-func TestValidateOpenCodeFamilySourceRejectsOtherDatabases(t *testing.T) {
-	root := t.TempDir()
-	openCodeDB := filepath.Join(root, "opencode.db")
-	export := filepath.Join(root, "session-export.db")
-	writeUsageFixture(t, openCodeDB, "SQLite format 3\x00")
-	writeUsageFixture(t, export, "SQLite format 3\x00")
-	collector := NewCollector(collectorTestStore(t), SourceRoots{OpenCodeData: root, KiloData: root}, nil)
-	const nativeID = "ses_1fd2e72e8ffeUicgn3R3RsfdYt"
-
-	resolved, _, _, err := collector.validateSourcePath(context.Background(), domain.HarnessKilocode, "", openCodeDB)
-	mustNoError(t, err)
-	kilo := domain.UsageBindingRecord{Harness: domain.HarnessKilocode, NativeRootID: nativeID}
-	if err := validateSourceAttribution(
-		context.Background(), kilo, domain.UsageSourceKiloDB, nativeID, "", resolved, "",
-	); err == nil {
-		t.Fatal("accepted OpenCode's database as Kilo's")
-	}
-	resolved, _, _, err = collector.validateSourcePath(context.Background(), domain.HarnessOpenCode, "", export)
-	mustNoError(t, err)
-	openCode := domain.UsageBindingRecord{Harness: domain.HarnessOpenCode, NativeRootID: nativeID}
-	if err := validateSourceAttribution(
-		context.Background(), openCode, domain.UsageSourceOpenCodeDB, nativeID, "", resolved, "",
-	); err == nil {
-		t.Fatal("accepted a database other than OpenCode's opencode.db")
-	}
-	if _, _, _, err := collector.validateSourcePath(
-		context.Background(), domain.HarnessOpenCode, "", filepath.Join(root, "opencode.jsonl"),
-	); err == nil {
-		t.Fatal("accepted a non-database OpenCode source")
-	}
-}
-
 func writeOpenCodeSessionDB(t *testing.T, path string, ids ...string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path)
@@ -150,5 +79,69 @@ func TestCollectorFindsTheReleaseChannelDatabaseHoldingTheSession(t *testing.T) 
 		if got := openCodeFamilyDBName(name, kiloApp); got != want {
 			t.Errorf("openCodeFamilyDBName(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestCollectorRegistersOpenCodeFamilyDatabaseForNativeSession(t *testing.T) {
+	const nativeID = "ses_1fd2e72e8ffeUicgn3R3RsfdYt"
+	tests := []struct {
+		harness domain.AgentHarness
+		dbName  string
+		kind    domain.UsageSourceKind
+		roots   func(string) SourceRoots
+	}{
+		{domain.HarnessOpenCode, "opencode.db", domain.UsageSourceOpenCodeDB, func(root string) SourceRoots { return SourceRoots{OpenCodeData: root} }},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.harness), func(t *testing.T) {
+			if !SupportedHarness(tt.harness) {
+				t.Fatalf("%s usage is not reported as supported", tt.harness)
+			}
+			store := collectorTestStore(t)
+			session := collectorTestSession(t, store, tt.harness, nativeID, false)
+			root := t.TempDir()
+			path := filepath.Join(root, tt.dbName)
+			writeOpenCodeSessionDB(t, path, nativeID)
+			collector := NewCollector(store, tt.roots(root), nil)
+
+			mustNoError(t, collector.RecordHook(context.Background(), session.ID, HookSignal{
+				Harness: tt.harness, Event: "session-start", NativeSessionID: nativeID,
+			}))
+			bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
+			if err != nil || len(bindings) != 1 || bindings[0].NativeRootID != nativeID {
+				t.Fatalf("bindings=%+v err=%v", bindings, err)
+			}
+			sources, err := store.ListUsageSourcesForBinding(context.Background(), bindings[0].ID)
+			if err != nil || len(sources) != 1 || sources[0].Kind != tt.kind ||
+				sources[0].NativeSessionID != nativeID || sources[0].ArtifactPath != canonicalUsagePath(t, path) {
+				t.Fatalf("sources=%+v err=%v", sources, err)
+			}
+		})
+	}
+}
+
+func TestValidateOpenCodeFamilySourceRejectsOtherDatabases(t *testing.T) {
+	root := t.TempDir()
+	openCodeDB := filepath.Join(root, "opencode.db")
+	export := filepath.Join(root, "session-export.db")
+	writeUsageFixture(t, openCodeDB, "SQLite format 3\x00")
+	writeUsageFixture(t, export, "SQLite format 3\x00")
+	collector := NewCollector(collectorTestStore(t), SourceRoots{OpenCodeData: root}, nil)
+	const nativeID = "ses_1fd2e72e8ffeUicgn3R3RsfdYt"
+
+	var resolved string
+	var err error
+	resolved, _, _, err = collector.validateSourcePath(context.Background(), domain.HarnessOpenCode, "", export)
+	mustNoError(t, err)
+	openCode := domain.UsageBindingRecord{Harness: domain.HarnessOpenCode, NativeRootID: nativeID}
+	if err := validateSourceAttribution(
+		context.Background(), openCode, domain.UsageSourceOpenCodeDB, nativeID, "", resolved, "",
+	); err == nil {
+		t.Fatal("accepted a database other than OpenCode's opencode.db")
+	}
+	if _, _, _, err := collector.validateSourcePath(
+		context.Background(), domain.HarnessOpenCode, "", filepath.Join(root, "opencode.jsonl"),
+	); err == nil {
+		t.Fatal("accepted a non-database OpenCode source")
 	}
 }

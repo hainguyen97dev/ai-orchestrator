@@ -103,7 +103,7 @@ func startScriptedHostConversationWith(
 		}
 	}()
 	driver := New(Config{
-		Harness: domain.HarnessAgy,
+		Harness: domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{
 			ports.ChatCapabilityStreaming: true, ports.ChatCapabilityResume: true, ports.ChatCapabilityInterrupt: true,
 		},

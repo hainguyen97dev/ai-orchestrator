@@ -22,7 +22,6 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/tau"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/agentlaunch"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/tmuxbin"
@@ -87,31 +86,6 @@ var harnessProbeSpecs = map[string]harnessProbeSpec{
 	"claude-code": {BinaryName: "claude", VersionArg: "--version"},
 	"codex":       {BinaryName: "codex", VersionArg: "--version"},
 	"opencode":    {BinaryName: "opencode", VersionArg: "--version"},
-	"muse":        {BinaryName: "muse", VersionArg: "--version", ExpectedVersionPrefix: "Muse Code "},
-	"aider":       {BinaryName: "aider", VersionArg: "--version"},
-	"goose":       {BinaryName: "goose", VersionArg: "--version"},
-	"grok":        {BinaryName: "grok", VersionArg: "--version"},
-	"devin":       {BinaryName: "devin", VersionArg: "--version"},
-	"kimi":        {BinaryName: "kimi", VersionArg: "--version"},
-	"kiro":        {BinaryName: "kiro-cli", VersionArg: "--version"},
-	"kilocode":    {BinaryName: "kilocode", VersionArg: "--version"},
-	"omp":         {BinaryName: "omp", VersionArg: "--version"},
-	"codewhale":   {BinaryName: "codewhale", VersionArg: "--version"},
-	"cursor":      {BinaryName: "cursor-agent"},
-	"continue":    {BinaryName: "cn"},
-	// Command Code's binary is `cmd` on Unix and `cmdc` on Windows, where `cmd`
-	// is the built-in shell; the full name resolves on every platform.
-	"memcode":      {BinaryName: "memcode", VersionArg: "--version"},
-	"mastra-code":  {BinaryName: "mastracode"},
-	"command-code": {BinaryName: "command-code", VersionArg: "--version"},
-	"hermes":       {BinaryName: "hermes", VersionArg: "--version"},
-	"stakpak":      {BinaryName: "stakpak", VersionArg: "--version"},
-	// MiniMax Code's CLI is `mcode`, not its harness ID.
-	"minimax-code": {BinaryName: "mcode", VersionArg: "--version"},
-	// Open Interpreter is pinned to its inspected Rust release; the older Python
-	// CLI also installs `interpreter`, so the version line must identify it.
-	"open-interpreter": {BinaryName: "interpreter", VersionArg: "--version", ExpectedVersionPrefix: "interpreter 0.0.56"},
-	"tau":              {BinaryName: "tau", VersionArg: "--version", VersionCheck: tau.CheckVersion},
 }
 
 func newDoctorCommand(ctx *commandContext) *cobra.Command {

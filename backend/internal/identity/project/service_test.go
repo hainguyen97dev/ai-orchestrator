@@ -868,12 +868,12 @@ func TestManager_AddLeavesRolesEmptyWhenPreferredAgentFindsNone(t *testing.T) {
 
 	// Partial add keeps the explicit worker and leaves the orchestrator empty
 	// instead of persisting an uninstalled default fallback.
-	cfg := domain.ProjectConfig{Worker: domain.RoleOverride{Harness: domain.HarnessAider}}
+	cfg := domain.ProjectConfig{Worker: domain.RoleOverride{Harness: domain.HarnessCodex}}
 	proj, err := m.Add(ctx, project.AddInput{Path: gitRepo(t), ProjectID: ptr("partial"), Config: &cfg})
 	if err != nil {
 		t.Fatalf("Add partial: %v", err)
 	}
-	if proj.Config == nil || proj.Config.Worker.Harness != domain.HarnessAider || proj.Config.Orchestrator.Harness != "" {
+	if proj.Config == nil || proj.Config.Worker.Harness != domain.HarnessCodex || proj.Config.Orchestrator.Harness != "" {
 		t.Fatalf("partial config = %#v, want worker=aider orchestrator=\"\"", proj.Config)
 	}
 

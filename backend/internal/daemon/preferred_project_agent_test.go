@@ -60,7 +60,7 @@ func TestPreferredProjectAgentRechecksCachedNotInstalledWithinDisplayTTL(t *test
 	fake := &mutablePreferredAgent{}
 	fake.auth.Store(ports.AgentAuthStatusAuthorized)
 	agentSvc := agentsvc.NewWithAgents([]agentregistry.HarnessAgent{{
-		Harness:  domain.HarnessAider,
+		Harness:  domain.HarnessCodex,
 		Manifest: adapters.Manifest{Name: "Aider"},
 		Agent:    fake,
 	}})
@@ -73,8 +73,8 @@ func TestPreferredProjectAgentRechecksCachedNotInstalledWithinDisplayTTL(t *test
 
 	// Installing the binary immediately after must bypass the cached not_installed entry.
 	fake.installed.Store(true)
-	if got := pick(ctx); got != domain.HarnessAider {
-		t.Fatalf("after install within display TTL: pick = %q, want %q", got, domain.HarnessAider)
+	if got := pick(ctx); got != domain.HarnessCodex {
+		t.Fatalf("after install within display TTL: pick = %q, want %q", got, domain.HarnessCodex)
 	}
 }
 

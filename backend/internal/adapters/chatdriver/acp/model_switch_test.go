@@ -275,7 +275,7 @@ func TestSendTurnSplitsAVariantModelOntoEitherReasoningOption(t *testing.T) {
 				selectConfigOption(levelOption, "Thinking", "thought_level", "high", "low", "medium", "high", "xhigh"),
 			}}
 			driver := New(Config{
-				Harness:      domain.HarnessAgy,
+				Harness:      domain.HarnessCodex,
 				Capabilities: ports.ChatCapabilities{ports.ChatCapabilityStreaming: true},
 				Probe:        func(context.Context) error { return nil },
 				Launch:       func(context.Context, LaunchConfig) (Launch, error) { return Launch{Command: "fake"}, nil },

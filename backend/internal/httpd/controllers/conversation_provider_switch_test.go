@@ -102,7 +102,7 @@ func TestProviderSwitchRouteNamesTheModeAnAgentNeeds(t *testing.T) {
 	refusal := &domain.ProviderSwitchError{
 		Kind: domain.ProviderSwitchRefusalUnsupported, Detail: "pi lacks approvals",
 		Cause: &ports.ChatCapabilityError{
-			Harness: domain.HarnessPi, Missing: []ports.ChatCapability{ports.ChatCapabilityApprovals},
+			Harness: domain.HarnessCodex, Missing: []ports.ChatCapability{ports.ChatCapabilityApprovals},
 			AllowedPermissionModes: []ports.PermissionMode{ports.PermissionModeBypassPermissions},
 		},
 	}
@@ -218,39 +218,19 @@ type unavailableChatService struct {
 
 func (s *unavailableChatService) ChatUnavailable(_ context.Context, harnesses []domain.AgentHarness) map[domain.AgentHarness]string {
 	s.asked = harnesses
-	return map[domain.AgentHarness]string{domain.HarnessPi: "pi-acp is not installed"}
-}
-
-func TestUnavailableChatAgentsRouteListsMissingAdapters(t *testing.T) {
-	svc := &unavailableChatService{}
-	status, body := providerSwitchRouteRequest(t, svc, http.MethodGet, "/agents/chat/unavailable?agents=codex,%20pi,,", "")
-	if status != http.StatusOK || string(bytes.TrimSpace(body)) != `{"agents":[{"agent":"pi","reason":"pi-acp is not installed"}]}` {
-		t.Fatalf("unavailable = %d %s", status, body)
-	}
-	if len(svc.asked) != 2 || svc.asked[0] != domain.HarnessCodex || svc.asked[1] != domain.HarnessPi {
-		t.Fatalf("asked = %v, want codex and pi", svc.asked)
-	}
+	return map[domain.AgentHarness]string{domain.HarnessGemini: "gemini ACP is not installed"}
 }
 
 type permissionModesChatService struct{ fakeConversationService }
 
 func (permissionModesChatService) PermissionModes(_ context.Context, harness domain.AgentHarness) ([]ports.PermissionMode, error) {
 	switch harness {
-	case domain.HarnessPi:
+	case domain.HarnessGemini:
 		return []ports.PermissionMode{ports.PermissionModeBypassPermissions}, nil
-	case domain.HarnessKimi:
+	case domain.HarnessOpenCode:
 		return []ports.PermissionMode{ports.PermissionModeDefault}, nil
 	}
 	return nil, ports.ErrChatUnsupported
-}
-
-func TestChatPermissionModesRouteListsEachAgentsModes(t *testing.T) {
-	status, body := providerSwitchRouteRequest(t, &permissionModesChatService{}, http.MethodGet,
-		"/agents/chat/permission-modes?agents=pi,kimi,unknown", "")
-	want := `{"agents":[{"agent":"pi","modes":["bypass-permissions"]},{"agent":"kimi","modes":["default"]}]}`
-	if status != http.StatusOK || string(bytes.TrimSpace(body)) != want {
-		t.Fatalf("permission modes = %d %s\nwant 200 %s", status, body, want)
-	}
 }
 
 type fakeSwitchCatalog struct{ catalog ports.AgentModelCatalog }
@@ -306,5 +286,25 @@ func TestProviderSwitchReportsWhatAForcedSwitchStopped(t *testing.T) {
 	status, body := providerSwitchRouteRequest(t, svc, http.MethodPost, "/sessions/p1-1/provider-switch", `{"targetHarness":"codex","force":true}`)
 	if status != http.StatusOK || string(bytes.TrimSpace(body)) != `{"status":"ok","stoppedTurn":true,"cancelledQueuedMessages":2,"failedPendingApprovals":true}` {
 		t.Fatalf("switch = %d %s", status, body)
+	}
+}
+
+func TestUnavailableChatAgentsRouteListsMissingAdapters(t *testing.T) {
+	svc := &unavailableChatService{}
+	status, body := providerSwitchRouteRequest(t, svc, http.MethodGet, "/agents/chat/unavailable?agents=codex,%20gemini,,", "")
+	if status != http.StatusOK || string(bytes.TrimSpace(body)) != `{"agents":[{"agent":"gemini","reason":"gemini ACP is not installed"}]}` {
+		t.Fatalf("unavailable = %d %s", status, body)
+	}
+	if len(svc.asked) != 2 || svc.asked[0] != domain.HarnessCodex || svc.asked[1] != domain.HarnessGemini {
+		t.Fatalf("asked = %v, want codex and gemini", svc.asked)
+	}
+}
+
+func TestChatPermissionModesRouteListsEachAgentsModes(t *testing.T) {
+	status, body := providerSwitchRouteRequest(t, &permissionModesChatService{}, http.MethodGet,
+		"/agents/chat/permission-modes?agents=gemini,opencode,unknown", "")
+	want := `{"agents":[{"agent":"gemini","modes":["bypass-permissions"]},{"agent":"opencode","modes":["default"]}]}`
+	if status != http.StatusOK || string(bytes.TrimSpace(body)) != want {
+		t.Fatalf("permission modes = %d %s\nwant 200 %s", status, body, want)
 	}
 }

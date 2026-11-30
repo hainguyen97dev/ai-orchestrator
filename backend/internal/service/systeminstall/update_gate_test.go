@@ -55,27 +55,6 @@ func TestLiveSession(t *testing.T) {
 	}
 }
 
-func TestOMPUpdateIgnoresArchivedAndExitedSessions(t *testing.T) {
-	s := newTestService("windows")
-	records := []domain.SessionRecord{
-		{ID: "archived", Harness: domain.HarnessOMP, IsTerminated: true, Activity: domain.Activity{State: domain.ActivityIdle}},
-		{ID: "exited", Harness: domain.HarnessOMP, Activity: domain.Activity{State: domain.ActivityExited}},
-	}
-	s.sessions = sessionListerStub{sessions: records}
-	plan := Plan{Target: TargetOMP, UpdateWhileRunning: UpdateWhileRunningBlocked}
-	if _, err := s.gateRunningSessions(context.Background(), TargetOMP, AgentOperationUpdate, plan); err != nil {
-		t.Fatalf("archived or exited OMP session blocked update: %v", err)
-	}
-	// A live idle process still uses the executable and must be counted.
-	s.sessions = sessionListerStub{sessions: append(records,
-		domain.SessionRecord{ID: "live", Harness: domain.HarnessOMP, Activity: domain.Activity{State: domain.ActivityIdle}})}
-	_, err := s.gateRunningSessions(context.Background(), TargetOMP, AgentOperationUpdate, plan)
-	var active *HarnessActiveError
-	if !errors.As(err, &active) || active.Count() != 1 || !slices.Equal(active.SessionIDs, []domain.SessionID{"live"}) {
-		t.Fatalf("update blocker = %v, want only the live OMP session", err)
-	}
-}
-
 func TestUpdateWhileRunningLevelMatrix(t *testing.T) {
 	for _, tt := range []struct {
 		goos   string
@@ -86,24 +65,12 @@ func TestUpdateWhileRunningLevelMatrix(t *testing.T) {
 		want   UpdateWhileRunning
 	}{
 		{"darwin", TargetClaudeCode, "official-installer", false, "", UpdateWhileRunningSafe},
-		{"linux", TargetCursor, "official-installer", false, "", UpdateWhileRunningSafe},
-		{"darwin", TargetGrok, "official-installer", false, "", UpdateWhileRunningSafe},
 		{"darwin", TargetCodex, "official-installer", false, "", UpdateWhileRunningWarn},
 		{"linux", TargetOpencode, "official-installer", false, "", UpdateWhileRunningWarn},
-		{"darwin", TargetKimi, "homebrew", false, "kimi-cli", UpdateWhileRunningSafe},
-		{"darwin", TargetOMP, "homebrew", false, "oh-my-pi", UpdateWhileRunningSafe},
 		{"darwin", TargetCodex, "homebrew", true, "codex", UpdateWhileRunningWarn},
 		{"darwin", TargetClaudeCode, "homebrew", true, "claude-code", UpdateWhileRunningSafe},
-		{"darwin", TargetCopilot, "homebrew", true, "copilot-cli", UpdateWhileRunningSafe},
-		{"darwin", TargetDroid, "homebrew", true, "droid", UpdateWhileRunningSafe},
 		// Only the audited cask is known to ship a single binary.
 		{"darwin", TargetClaudeCode, "homebrew", true, "claude-code@latest", UpdateWhileRunningWarn},
-		{"darwin", TargetCopilot, "homebrew", true, "someone/tap/copilot-cli", UpdateWhileRunningWarn},
-		{"darwin", TargetDroid, "homebrew", true, "", UpdateWhileRunningWarn},
-		{"darwin", TargetAuggie, "npm", false, "", UpdateWhileRunningWarn},
-		{"darwin", TargetOMP, "bun", false, "", UpdateWhileRunningWarn},
-		{"linux", TargetAider, "uv", false, "", UpdateWhileRunningWarn},
-		{"linux", TargetAider, "pipx", false, "", UpdateWhileRunningWarn},
 		{"windows", TargetClaudeCode, "official-installer", false, "", UpdateWhileRunningBlocked},
 		{"windows", TargetCodex, "winget", false, "", UpdateWhileRunningBlocked},
 		{"windows", TargetCodex, "npm", false, "", UpdateWhileRunningBlocked},
@@ -155,7 +122,7 @@ func updateWhileRunningService(t *testing.T, sessions []domain.SessionRecord) (*
 	s.sessions = sessionListerStub{sessions: sessions}
 	version := "1.2.0"
 	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/opt/homebrew/Cellar/kimi-code/1.2.0/bin/kimi", Output: version}, nil
+		return VerifyResult{ResolvedPath: "/opt/homebrew/Cellar/codex/1.2.0/bin/codex", Output: version}, nil
 	})
 	s.ownsInstallation = func(context.Context, string, string, string, bool) (bool, error) { return true, nil }
 	var mu sync.Mutex
@@ -173,7 +140,7 @@ func updateWhileRunningService(t *testing.T, sessions []domain.SessionRecord) (*
 }
 
 func TestUpdateWhileRunningDecisionTable(t *testing.T) {
-	live := []domain.SessionRecord{{ID: "kimi-1", Harness: domain.AgentHarness(TargetKimi), Activity: domain.Activity{State: domain.ActivityIdle}}}
+	live := []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode), Activity: domain.Activity{State: domain.ActivityIdle}}}
 	for _, tt := range []struct {
 		name         string
 		sessions     []domain.SessionRecord
@@ -195,18 +162,18 @@ func TestUpdateWhileRunningDecisionTable(t *testing.T) {
 			s.updateWhileRunningDisabled = tt.disabled
 			if tt.method == "npm" {
 				// Kimi has no npm method; Auggie's npm update is the blocked case.
-				s.sessions = sessionListerStub{sessions: []domain.SessionRecord{{ID: "auggie-1", Harness: domain.AgentHarness(TargetAuggie)}}}
+				s.sessions = sessionListerStub{sessions: []domain.SessionRecord{{ID: "auggie-1", Harness: domain.AgentHarness(TargetClaudeCode)}}}
 			}
 			if tt.starting {
-				release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetKimi))
+				release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetOpencode))
 				if !ok {
 					t.Fatal("launch lease rejected")
 				}
 				defer release()
 			}
-			target := TargetKimi
+			target := TargetOpencode
 			if tt.method == "npm" {
-				target = TargetAuggie
+				target = TargetClaudeCode
 			}
 			_, err := s.StartAgentOperation(context.Background(), target, tt.method, AgentOperationUpdate, "")
 			s.workers.Wait()
@@ -233,21 +200,21 @@ func TestUpdateWhileRunningDecisionTable(t *testing.T) {
 func TestSleepingSessionsDoNotBlockUpdates(t *testing.T) {
 	now := time.Now()
 	s, _ := updateWhileRunningService(t, []domain.SessionRecord{
-		{ID: "hibernated", Harness: domain.AgentHarness(TargetKimi), HibernatedAt: &now},
-		{ID: "exited", Harness: domain.AgentHarness(TargetKimi), Activity: domain.Activity{State: domain.ActivityExited}},
+		{ID: "hibernated", Harness: domain.AgentHarness(TargetCodex), HibernatedAt: &now},
+		{ID: "exited", Harness: domain.AgentHarness(TargetCodex), Activity: domain.Activity{State: domain.ActivityExited}},
 	})
 	// Even with the switch off, sessions without a process never block.
 	s.updateWhileRunningDisabled = true
-	if _, err := s.StartAgentOperation(context.Background(), TargetKimi, "homebrew", AgentOperationUpdate, ""); err != nil {
+	if _, err := s.StartAgentOperation(context.Background(), TargetCodex, "homebrew", AgentOperationUpdate, ""); err != nil {
 		t.Fatalf("update with only sleeping sessions = %v", err)
 	}
 	s.workers.Wait()
-	waitForStatus(t, s, TargetKimi, StatusSucceeded)
+	waitForStatus(t, s, TargetCodex, StatusSucceeded)
 }
 
 func TestReinstallNeverRunsAlongsideSessions(t *testing.T) {
-	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "kimi-1", Harness: domain.AgentHarness(TargetKimi)}})
-	_, err := s.StartAgentOperation(context.Background(), TargetKimi, "homebrew", AgentOperationReinstall, "")
+	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetCodex)}})
+	_, err := s.StartAgentOperation(context.Background(), TargetCodex, "homebrew", AgentOperationReinstall, "")
 	var active *HarnessActiveError
 	if !errors.As(err, &active) || active.Level != UpdateWhileRunningBlocked {
 		t.Fatalf("reinstall alongside sessions = %v, want blocked", err)
@@ -260,16 +227,16 @@ func TestHomebrewCleanupDeferredOnlyWithLiveSessions(t *testing.T) {
 		sessions []domain.SessionRecord
 		want     bool
 	}{
-		{name: "live sessions", sessions: []domain.SessionRecord{{ID: "kimi-1", Harness: domain.AgentHarness(TargetKimi)}}, want: true},
+		{name: "live sessions", sessions: []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}}, want: true},
 		{name: "no sessions", sessions: nil, want: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, ran := updateWhileRunningService(t, tt.sessions)
-			if _, err := s.StartAgentOperation(context.Background(), TargetKimi, "homebrew", AgentOperationUpdate, ""); err != nil {
+			if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
 				t.Fatal(err)
 			}
 			s.workers.Wait()
-			waitForStatus(t, s, TargetKimi, StatusSucceeded)
+			waitForStatus(t, s, TargetOpencode, StatusSucceeded)
 			for _, command := range *ran {
 				if got := slices.Contains(command.Env, "HOMEBREW_NO_INSTALL_CLEANUP=1"); got != tt.want {
 					t.Fatalf("%v env has cleanup deferral = %t, want %t", command.Argv, got, tt.want)
@@ -313,7 +280,7 @@ func TestAdvisoryUsesManagedUpdatePlan(t *testing.T) {
 	for _, method := range []struct {
 		name   string
 		target Target
-	}{{"npm", TargetCodex}, {"bun", TargetOMP}, {"uv", TargetVibe}, {"pipx", TargetVibe}} {
+	}{{"npm", TargetOpencode}} {
 		for _, control := range []string{"managed", "disabled", "unmanaged", "old npm runtime", "missing installer runner", "missing script runner", "missing shell", "capability probe failure"} {
 			t.Run(method.name+"/"+control, func(t *testing.T) {
 				s := newTestService("linux", "npm", "bun", "uv", "pipx", "bash", "sh")
@@ -413,7 +380,7 @@ func TestLaunchDropsAdvisoryForBinaryReplacedOutsideAO(t *testing.T) {
 }
 
 func TestLaunchesWaitForAnUpdateInsteadOfFailing(t *testing.T) {
-	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "kimi-1", Harness: domain.AgentHarness(TargetKimi)}})
+	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}})
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	s.installCommands = installCommandRunnerFunc(func(ctx context.Context, command ports.InstallCommand, _, _ io.Writer) error {
@@ -427,16 +394,16 @@ func TestLaunchesWaitForAnUpdateInsteadOfFailing(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := s.StartAgentOperation(context.Background(), TargetKimi, "homebrew", AgentOperationUpdate, ""); err != nil {
+	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	if !harnessHeld(s, domain.AgentHarness(TargetKimi)) {
+	if !harnessHeld(s, domain.AgentHarness(TargetOpencode)) {
 		t.Fatal("a launch could start on a binary being replaced")
 	}
 	launched := make(chan bool, 1)
 	go func() {
-		release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetKimi))
+		release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetOpencode))
 		if ok {
 			release()
 		}

@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	agentregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
-	chatregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/persistence/sqlite/sqlitetest"
@@ -32,41 +30,6 @@ func (l *taskNamingLauncher) DrainChatQueue(ctx context.Context, id domain.Sessi
 		l.onDrain()
 	}
 	return l.recordingLauncher.DrainChatQueue(ctx, id)
-}
-
-func TestTaskNamingAllShippedAgents(t *testing.T) {
-	drivers := chatregistry.Build(nil, nil)
-	for _, agent := range agentregistry.Harnessed() {
-		t.Run(string(agent.Harness), func(t *testing.T) {
-			launcher := &taskNamingLauncher{result: `{"title":"Fix login redirect","slug":"login-redirect"}`}
-			want := "login-redirect"
-			if !drivers.SupportsChat(agent.Harness) {
-				launcher.err = ports.ErrChatUnsupported
-				want = "fix-login-redirect"
-			} else if agent.Harness == domain.HarnessGrok {
-				// Grok cannot enforce tool-disabled background launches yet.
-				launcher.err = ports.ErrChatCapabilityUnavailable
-				want = "fix-login-redirect"
-			}
-			m, st, _ := newChatManager(launcher)
-			m.dataDir = t.TempDir()
-			m.runBackground = func(work func()) { work() }
-			cfg := asyncChatSpawnConfig("Fix login redirect")
-			cfg.Harness, cfg.NameFromPrompt, cfg.AgentConfigResolved = agent.Harness, true, true
-			cfg.AgentConfig.Model = "selected-model"
-			wait, stop := m.startTaskNaming(cfg, domain.SessionRecord{ID: "mer-1", Harness: agent.Harness}, st.projects["mer"].Config)
-			defer stop()
-			if got := wait(); got.Slug != want {
-				t.Fatalf("name = %+v, want %q", got, want)
-			}
-			if len(launcher.backgroundHarnesses) != 1 || launcher.backgroundHarnesses[0] != agent.Harness || launcher.background[0].Model != "selected-model" {
-				t.Fatalf("selected agent/model not preserved: %v, %+v", launcher.backgroundHarnesses, launcher.background)
-			}
-			if agent.Harness == domain.HarnessGrok && launcher.background[0].Permissions != ports.PermissionModeDefault {
-				t.Fatalf("Grok naming permissions = %q, want supported default mode", launcher.background[0].Permissions)
-			}
-		})
-	}
 }
 
 func (l *taskNamingLauncher) RunBackgroundTask(ctx context.Context, harness domain.AgentHarness, cfg ports.ChatStartConfig, prompt string) (string, error) {

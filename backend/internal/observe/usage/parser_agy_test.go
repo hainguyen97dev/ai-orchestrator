@@ -152,7 +152,7 @@ func TestIngestorReadsAgyRowWithSeparatelyBilledRetry(t *testing.T) {
 	insert(1, agyGeneration(1318, 7678, 75, 16627, 19, "2VLbaordO", "",
 		agyUsage(1318, 7000, 0, 0, 0, "failedFirstTry")))
 	store, session := seedUsageTestSession(
-		t, t.TempDir(), "usage", domain.HarnessAgy, domain.ActivityActive, agyTestConversationID, now,
+		t, t.TempDir(), "usage", domain.HarnessCodex, domain.ActivityActive, agyTestConversationID, now,
 	)
 	binding := seedUsageTestBinding(t, store, session, agyTestConversationID, domain.UsageBindingActive, now)
 	identity, err := usagesvc.SourceIdentity(ctx, path)

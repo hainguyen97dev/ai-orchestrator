@@ -1,43 +1,15 @@
 // Package activitydispatch is the single source of truth mapping the agent
 // token in `ao hooks <agent> <event>` onto the function that interprets that
 // agent's hook callbacks as an AO activity state.
-//
-// The hidden `ao hooks` CLI command dispatches a live callback through it. Every
-// adapter that installs `ao hooks <tok>` callbacks must have a deriver
-// registered here — otherwise the adapter writes callbacks that nothing on the
-// receiving side understands, so its activity is silently never reported.
 package activitydispatch
 
 import (
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/activitystate"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/agy"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/aider"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/amp"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/auggie"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/cline"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/commandcode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/continueagent"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/cursor"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/droid"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/fake"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/gemini"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/kimchi"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/kiro"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/mastracode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/memcode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/mimocode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/minimaxcode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/muse"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/omp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/openinterpreter"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/pi"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/primeagent"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/tau"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/vibe"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 )
 
@@ -46,98 +18,27 @@ import (
 type DeriveFunc func(event string, payload []byte) (domain.ActivityState, bool)
 
 // Derivers maps the agent token in `ao hooks <agent> <event>` to its deriver.
-// Per-adapter PRs add their tokens here as they land.
 var Derivers = map[string]DeriveFunc{
-	// Adapters that parse hook payloads for finer-grained state keep their own
-	// deriver; the rest share the name-only StandardDeriveActivityState.
-	"claude-code":      claudecode.DeriveActivityState,
-	"command-code":     commandcode.DeriveActivityState,
-	"mastra-code":      mastracode.DeriveActivityState,
-	"open-interpreter": openinterpreter.DeriveActivityState,
-	"grok":             claudecode.DeriveActivityState,
-	"muse":             muse.DeriveActivityState,
-	"omp":              omp.DeriveActivityState,
-	"codex":            codex.DeriveActivityState,
-	"continue":         continueagent.DeriveActivityState,
-	"droid":            droid.DeriveActivityState,
-	"agy":              agy.DeriveActivityState,
-	"aider":            aider.DeriveActivityState,
-	"kimchi":           kimchi.DeriveActivityState,
-	"opencode":         opencode.DeriveActivityState,
-	"opencode-v2":      opencodev2.DeriveActivityState,
-	"prime-agent":      primeagent.DeriveActivityState,
-	"mimo-code":        mimocode.DeriveActivityState,
-	"minimax-code":     minimaxcode.DeriveActivityState,
-	"memcode":          memcode.DeriveActivityState,
-	"amp":              amp.DeriveActivityState,
-	"pi":               pi.DeriveActivityState,
-	"tau":              tau.DeriveActivityState,
-	"auggie":           auggie.DeriveActivityState,
-	"goose":            activitystate.StandardDeriveActivityState,
-	"openhands":        activitystate.StandardDeriveActivityState,
-	"devin":            activitystate.StandardDeriveActivityState,
-	"cursor":           cursor.DeriveActivityState,
-	"qwen":             activitystate.StandardDeriveActivityState,
-	"gemini":           gemini.DeriveActivityState,
-	"copilot":          activitystate.StandardDeriveActivityState,
-	"kimi":             activitystate.StandardDeriveActivityState,
-	"cline":            cline.DeriveActivityState,
-	"kiro":             kiro.DeriveActivityState,
-	"kilocode":         activitystate.StandardDeriveActivityState,
-	"autohand":         activitystate.StandardDeriveActivityState,
-	"vibe":             vibe.DeriveActivityState,
-	"fake":             fake.DeriveActivityState,
-}
-
-// AgentSessionID extracts a native resumable-session identifier from an
-// adapter's hook payload. Most adapters obtain this metadata through other
-// mechanisms; Cline exposes its root session id in lifecycle hook payloads.
-func AgentSessionID(agent string, payload []byte) (string, bool) {
-	if agent != "cline" {
-		return "", false
-	}
-	return cline.SessionIDFromHook(payload)
+	"claude-code": claudecode.DeriveActivityState,
+	"codex":       codex.DeriveActivityState,
+	"gemini":      gemini.DeriveActivityState,
+	"opencode":    opencode.DeriveActivityState,
+	"opencode-v2": opencodev2.DeriveActivityState,
+	"fake":        fake.DeriveActivityState,
 }
 
 // SignalCoverage describes how much of a harness lifecycle AO can observe.
-// Partial coverage can report useful transitions but cannot prove that silence
-// means a broken pipeline. Complete coverage is eligible for the no_signal
-// watchdog because the harness is expected to report promptly after launch or
-// prompt submission.
 type SignalCoverage uint8
 
+// Signal coverage levels.
 const (
-	// SignalCoverageNone means the harness has no activity callback pipeline.
 	SignalCoverageNone SignalCoverage = iota
-	// SignalCoveragePartial means the harness emits only a subset of lifecycle
-	// transitions, such as Aider's response-ready notification.
 	SignalCoveragePartial
-	// SignalCoverageComplete means the harness emits enough lifecycle callbacks
-	// for prolonged initial silence to indicate a broken pipeline.
 	SignalCoverageComplete
 )
 
-// signalCoverageOverrides records harnesses whose callback coverage cannot be
-// inferred from a same-named Derivers entry. Aider has only a completion
-// callback. Continue's Claude-compatible hooks vary by installed CLI version,
-// so its terminal fallback is useful without treating hook silence as broken.
-// Command Code exposes no permission-request hook, so hook silence cannot
-// prove an idle pipeline either.
-var signalCoverageOverrides = map[domain.AgentHarness]SignalCoverage{
-	domain.HarnessAider:           SignalCoveragePartial,
-	domain.HarnessCommandCode:     SignalCoveragePartial,
-	domain.HarnessOpenInterpreter: SignalCoveragePartial,
-	domain.HarnessContinue:        SignalCoveragePartial,
-	domain.HarnessMemcode:         SignalCoveragePartial,
-}
-
-// CoverageForHarness returns the activity-signal coverage for a selectable
-// harness. Same-named callback pipelines are complete by default; exceptional
-// aliases and partial pipelines are declared above.
+// CoverageForHarness returns the activity-signal coverage for a selectable harness.
 func CoverageForHarness(h domain.AgentHarness) SignalCoverage {
-	if coverage, ok := signalCoverageOverrides[h]; ok {
-		return coverage
-	}
 	if _, ok := Derivers[string(h)]; ok {
 		return SignalCoverageComplete
 	}
@@ -145,25 +46,19 @@ func CoverageForHarness(h domain.AgentHarness) SignalCoverage {
 }
 
 // Derive looks up the deriver for an agent token and applies it. ok=false when
-// the token has no registered deriver or the event carries no activity signal —
-// the caller reports nothing in either case.
+// the token has no registered deriver or the event carries no activity signal.
 func Derive(agent, event string, payload []byte) (domain.ActivityState, bool) {
-	derive, found := Derivers[agent]
-	if !found {
+	derive, ok := Derivers[agent]
+	if !ok {
 		return "", false
 	}
 	return derive(event, payload)
 }
 
-// SupportsHarness reports whether a harness has any activity callback pipeline,
-// including partial coverage and compatibility aliases.
-func SupportsHarness(h domain.AgentHarness) bool {
-	return CoverageForHarness(h) != SignalCoverageNone
-}
+// SupportsHarness reports whether a harness has any activity callback pipeline.
+func SupportsHarness(h domain.AgentHarness) bool { return CoverageForHarness(h) != SignalCoverageNone }
 
-// FullySupportsHarness reports whether a harness has complete activity signal
-// coverage. Status derivation uses this narrower predicate for the no_signal
-// watchdog so a partial pipeline is not penalized for callbacks it cannot emit.
+// FullySupportsHarness reports whether a harness has complete activity signal coverage.
 func FullySupportsHarness(h domain.AgentHarness) bool {
 	return CoverageForHarness(h) == SignalCoverageComplete
 }

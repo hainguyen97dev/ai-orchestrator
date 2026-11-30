@@ -373,7 +373,7 @@ func TestHarnessSignalsCapabilityGate(t *testing.T) {
 	if !s.harnessSignals(domain.HarnessCodex) {
 		t.Fatal("harnessSignals(codex) = false with codex-capable predicate")
 	}
-	if s.harnessSignals(domain.HarnessAmp) {
+	if s.harnessSignals(domain.HarnessGemini) {
 		t.Fatal("harnessSignals(amp) = true with codex-only predicate")
 	}
 }

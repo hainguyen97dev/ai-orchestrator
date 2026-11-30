@@ -699,40 +699,6 @@ func TestCollectorHookLifecycleTransitions(t *testing.T) {
 	}
 }
 
-func TestCollectorIgnoresIneligibleHooks(t *testing.T) {
-	tests := []struct {
-		name, event string
-		harness     domain.AgentHarness
-		activity    domain.ActivityState
-		terminated  bool
-		withPath    bool
-	}{
-		{"terminated session", "process-exited", domain.HarnessClaudeCode, domain.ActivityIdle, true, true},
-		{"terminal recovery without source", "process-exited", domain.HarnessClaudeCode, domain.ActivityExited, false, false},
-		{"unsupported harness", "post-tool-use", domain.HarnessAider, domain.ActivityIdle, false, false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			store := collectorTestStore(t)
-			session := collectorTestSessionWithActivity(t, store, test.harness, "native-ignored", test.terminated, test.activity)
-			session.Metadata.RuntimeLaunchID = "launch-current"
-			mustNoError(t, store.UpdateSession(context.Background(), session))
-			signal := HookSignal{Event: test.event, LaunchID: "launch-current", NativeSessionID: "native-ignored"}
-			roots := SourceRoots{}
-			if test.withPath {
-				roots.ClaudeProjects = filepath.Join(t.TempDir(), "projects")
-				signal.TranscriptPath = filepath.Join(roots.ClaudeProjects, "workspace", "native-ignored.jsonl")
-				writeUsageFixture(t, signal.TranscriptPath, "{}\n")
-			}
-			mustNoError(t, NewCollector(store, roots, nil).RecordHook(context.Background(), session.ID, signal))
-			bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
-			if err != nil || len(bindings) != 0 {
-				t.Fatalf("bindings = %+v, err=%v; want none", bindings, err)
-			}
-		})
-	}
-}
-
 func TestCollectorTerminalRecoveryRegistersProvidedOrDiscoveredSource(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
@@ -1204,7 +1170,7 @@ func TestCollectorBackfillsOnlyNonTerminatedSupportedSessions(t *testing.T) {
 	store := collectorTestStore(t)
 	active := collectorTestSession(t, store, domain.HarnessClaudeCode, "active-native", false)
 	_ = collectorTestSession(t, store, domain.HarnessClaudeCode, "terminated-native", true)
-	_ = collectorTestSession(t, store, domain.HarnessAider, "unsupported-native", false)
+	_ = collectorTestSession(t, store, domain.HarnessCodex, "unsupported-native", false)
 	root := filepath.Join(t.TempDir(), "projects")
 	path := filepath.Join(root, "workspace", "active-native.jsonl")
 	mustNoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
@@ -1983,82 +1949,6 @@ func TestDefaultSourceRootsFollowsClaudeConfigDir(t *testing.T) {
 	}
 }
 
-func TestCollectorDiscoversKimiWireSourcesFromSessionIndex(t *testing.T) {
-	const nativeID = "kimi-session-1"
-	store := collectorTestStore(t)
-	session := collectorTestSession(t, store, domain.HarnessKimi, nativeID, false)
-	home := t.TempDir()
-	sessionDir := filepath.Join(home, "sessions", "wd_agent-orchestrator", nativeID)
-	mainPath := filepath.Join(sessionDir, "agents", "main", "wire.jsonl")
-	childPath := filepath.Join(sessionDir, "agents", "researcher", "wire.jsonl")
-	writeUsageFixture(t, mainPath, "{}\n")
-	writeUsageFixture(t, childPath, "{}\n")
-	writeUsageFixture(t, filepath.Join(home, "session_index.jsonl"),
-		fmt.Sprintf(`{"sessionId":%q,"sessionDir":%q,"workDir":"/repo"}`+"\n", nativeID, sessionDir))
-	collector := NewCollector(store, SourceRoots{KimiHome: home}, nil)
-
-	mustNoError(t, collector.RecordHook(context.Background(), session.ID, HookSignal{
-		Harness: domain.HarnessKimi, Event: "session-start", NativeSessionID: nativeID,
-	}))
-	bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
-	if err != nil || len(bindings) != 1 {
-		t.Fatalf("bindings=%+v err=%v", bindings, err)
-	}
-	sources, err := store.ListUsageSourcesForBinding(context.Background(), bindings[0].ID)
-	if err != nil || len(sources) != 2 {
-		t.Fatalf("sources=%+v err=%v", sources, err)
-	}
-	pathsBySubagent := make(map[string]string, len(sources))
-	for _, source := range sources {
-		if source.Kind != domain.UsageSourceKimiWire || source.NativeSessionID != nativeID {
-			t.Fatalf("source=%+v", source)
-		}
-		pathsBySubagent[source.SubagentID] = source.ArtifactPath
-	}
-	if pathsBySubagent[""] != canonicalUsagePath(t, mainPath) ||
-		pathsBySubagent["researcher"] != canonicalUsagePath(t, childPath) {
-		t.Fatalf("paths by subagent = %+v", pathsBySubagent)
-	}
-}
-
-// TestCollectorReconcileDiscoversKimiChildCreatedAfterStart catches dropping
-// child agents that appear after the initial Kimi source scan.
-func TestCollectorReconcileDiscoversKimiChildCreatedAfterStart(t *testing.T) {
-	const nativeID = "kimi-session-late-child"
-	store := collectorTestStore(t)
-	session := collectorTestSession(t, store, domain.HarnessKimi, nativeID, false)
-	home := t.TempDir()
-	sessionDir := filepath.Join(home, "sessions", "wd_agent-orchestrator", nativeID)
-	mainPath := filepath.Join(sessionDir, "agents", "main", "wire.jsonl")
-	childPath := filepath.Join(sessionDir, "agents", "researcher", "wire.jsonl")
-	writeUsageFixture(t, mainPath, "{}\n")
-	writeUsageFixture(t, filepath.Join(home, "session_index.jsonl"),
-		fmt.Sprintf(`{"sessionId":%q,"sessionDir":%q,"workDir":"/repo"}`+"\n", nativeID, sessionDir))
-	collector := NewCollector(store, SourceRoots{KimiHome: home}, nil)
-
-	mustNoError(t, collector.RecordHook(context.Background(), session.ID, HookSignal{
-		Harness: domain.HarnessKimi, Event: "session-start", NativeSessionID: nativeID,
-	}))
-	writeUsageFixture(t, childPath, "{}\n")
-	mustNoError(t, collector.ReconcileSources(context.Background(), 8))
-
-	bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
-	if err != nil || len(bindings) != 1 {
-		t.Fatalf("bindings=%+v err=%v", bindings, err)
-	}
-	sources, err := store.ListUsageSourcesForBinding(context.Background(), bindings[0].ID)
-	if err != nil || len(sources) != 2 {
-		t.Fatalf("sources=%+v err=%v, want main and late child", sources, err)
-	}
-	subagents := map[string]bool{}
-	for _, source := range sources {
-		subagents[source.SubagentID] = true
-	}
-	if !subagents[""] || !subagents["researcher"] {
-		t.Fatalf("sources=%+v, want main and researcher", sources)
-	}
-}
-
 func TestDiscoverKimiPathRejectsUntrustedIndexRecords(t *testing.T) {
 	const nativeID = "kimi-session-untrusted"
 	tests := []struct {
@@ -2117,36 +2007,6 @@ func TestDiscoverKimiPathRejectsUntrustedIndexRecords(t *testing.T) {
 				t.Fatalf("untrusted index record discovered %q", path)
 			}
 		})
-	}
-}
-
-func TestSourceKindForHarness(t *testing.T) {
-	tests := []struct {
-		harness domain.AgentHarness
-		want    domain.UsageSourceKind
-		ok      bool
-	}{
-		{harness: domain.HarnessClaudeCode, want: domain.UsageSourceClaudeMain, ok: true},
-		{harness: domain.HarnessCodex, want: domain.UsageSourceCodexRollout, ok: true},
-		{harness: domain.HarnessKimi, want: domain.UsageSourceKimiWire, ok: true},
-		{harness: domain.HarnessPi, want: domain.UsageSourcePiSession, ok: true},
-		{harness: domain.HarnessQwen, want: domain.UsageSourceQwenMonthly, ok: true},
-		{harness: domain.HarnessOMP, want: domain.UsageSourceOMPSession, ok: true},
-		{harness: domain.HarnessKimchi, want: domain.UsageSourceKimchiSession, ok: true},
-		{harness: domain.HarnessGoose, want: domain.UsageSourceGooseLedger, ok: true},
-		{harness: domain.HarnessOpenCode, want: domain.UsageSourceOpenCodeDB, ok: true},
-		{harness: domain.HarnessKilocode, want: domain.UsageSourceKiloDB, ok: true},
-		{harness: domain.HarnessPrimeAgent, want: domain.UsageSourcePrimeAgentSession, ok: true},
-		{harness: domain.HarnessGrok, want: domain.UsageSourceGrokUsage, ok: true},
-		{harness: domain.HarnessDeepSeek, want: domain.UsageSourceDeepSeekSession, ok: true},
-		{harness: domain.HarnessAgy, want: domain.UsageSourceAgyConversation, ok: true},
-		{harness: domain.HarnessAider, ok: false},
-	}
-	for _, tt := range tests {
-		got, ok := sourceKindForHarness(tt.harness)
-		if got != tt.want || ok != tt.ok {
-			t.Fatalf("sourceKindForHarness(%q) = %q, %v; want %q, %v", tt.harness, got, ok, tt.want, tt.ok)
-		}
 	}
 }
 
@@ -2532,5 +2392,56 @@ func TestCollectorUnlimitedPassIncludesEarlierBinding(t *testing.T) {
 	mustNoError(t, err)
 	if len(sources) != 1 {
 		t.Fatalf("unlimited pass skipped the earlier binding: sources=%d want=1", len(sources))
+	}
+}
+
+func TestSourceKindForHarness(t *testing.T) {
+	tests := []struct {
+		harness domain.AgentHarness
+		want    domain.UsageSourceKind
+		ok      bool
+	}{
+		{harness: domain.HarnessClaudeCode, want: domain.UsageSourceClaudeMain, ok: true},
+		{harness: domain.HarnessCodex, want: domain.UsageSourceCodexRollout, ok: true},
+		{harness: domain.HarnessOpenCode, want: domain.UsageSourceOpenCodeDB, ok: true},
+	}
+	for _, tt := range tests {
+		got, ok := sourceKindForHarness(tt.harness)
+		if got != tt.want || ok != tt.ok {
+			t.Fatalf("sourceKindForHarness(%q) = %q, %v; want %q, %v", tt.harness, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestCollectorIgnoresIneligibleHooks(t *testing.T) {
+	tests := []struct {
+		name, event string
+		harness     domain.AgentHarness
+		activity    domain.ActivityState
+		terminated  bool
+		withPath    bool
+	}{
+		{"terminated session", "process-exited", domain.HarnessClaudeCode, domain.ActivityIdle, true, true},
+		{"terminal recovery without source", "process-exited", domain.HarnessClaudeCode, domain.ActivityExited, false, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := collectorTestStore(t)
+			session := collectorTestSessionWithActivity(t, store, test.harness, "native-ignored", test.terminated, test.activity)
+			session.Metadata.RuntimeLaunchID = "launch-current"
+			mustNoError(t, store.UpdateSession(context.Background(), session))
+			signal := HookSignal{Event: test.event, LaunchID: "launch-current", NativeSessionID: "native-ignored"}
+			roots := SourceRoots{}
+			if test.withPath {
+				roots.ClaudeProjects = filepath.Join(t.TempDir(), "projects")
+				signal.TranscriptPath = filepath.Join(roots.ClaudeProjects, "workspace", "native-ignored.jsonl")
+				writeUsageFixture(t, signal.TranscriptPath, "{}\n")
+			}
+			mustNoError(t, NewCollector(store, roots, nil).RecordHook(context.Background(), session.ID, signal))
+			bindings, err := store.ListUsageBindingsForSession(context.Background(), session.ID)
+			if err != nil || len(bindings) != 0 {
+				t.Fatalf("bindings = %+v, err=%v; want none", bindings, err)
+			}
+		})
 	}
 }

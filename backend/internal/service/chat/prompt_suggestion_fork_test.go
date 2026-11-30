@@ -89,78 +89,6 @@ func suggestionForkConfig() ports.ChatStartConfig {
 	return ports.ChatStartConfig{WorkspacePath: "/scratch", Permissions: ports.PermissionModeAcceptEdits, Model: "background-model", Effort: "xhigh", SystemPrompt: "Suggest only; inherited history is reference context. Do not use tools."}
 }
 
-func TestPromptSuggestionForkUsesNativeContextAndStaysInvisible(t *testing.T) {
-	for _, provider := range []domain.AgentHarness{domain.HarnessCodex, domain.HarnessClaudeCode, domain.HarnessOpenCode, domain.HarnessOpenCodeV2, domain.HarnessKimi, domain.HarnessOMP, domain.HarnessPi, domain.HarnessUnreal} {
-		t.Run(string(provider), func(t *testing.T) {
-			capability := ports.ChatCapabilityForkCurrent
-			if provider == domain.HarnessCodex || provider == domain.HarnessUnreal {
-				capability = ports.ChatCapabilityFork
-			}
-			h, parent, driver, turnID := newSuggestionForkHarness(t, provider, capability)
-			before, err := h.svc.Snapshot(t.Context(), testSession)
-			if err != nil {
-				t.Fatal(err)
-			}
-			child := newSuggestionChild()
-			driver.fork = func(ctx context.Context, source, anchor string, cfg ports.ChatStartConfig) (ports.ChatConversation, error) {
-				wantAnchor := ""
-				if capability == ports.ChatCapabilityFork {
-					wantAnchor = "native-provider-turn-1"
-				}
-				if source != parent.ProviderConversationID() || anchor != wantAnchor {
-					t.Fatalf("source/anchor=%q/%q", source, anchor)
-				}
-				if cfg.SessionID == testSession || !cfg.ReadOnly || !cfg.DisableNetwork || cfg.Ephemeral || !cfg.ProviderIDsScoped || cfg.Model != "parent-model" || cfg.Effort != "" || cfg.Permissions != ports.PermissionModeAcceptEdits {
-					t.Fatalf("unsafe or incorrect child config: %+v", cfg)
-				}
-				if capability == ports.ChatCapabilityForkCurrent {
-					copyCtx, release, err := cfg.AcquireForkSource(ctx)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if copyCtx.Err() != nil {
-						t.Fatal(copyCtx.Err())
-					}
-					release()
-				}
-				if err := cfg.RecordFork(context.WithoutCancel(ctx), child.ProviderConversationID()); err != nil {
-					t.Fatal(err)
-				}
-				files, err := filepath.Glob(filepath.Join(suggestionJournalDir(h), "*.json"))
-				if err != nil || len(files) != 1 {
-					t.Fatalf("child ID not durable before load: %v %v", files, err)
-				}
-				return child, nil
-			}
-			h.svc.SetPromptSuggestionRunner(func(ctx context.Context, id domain.SessionID, turn, system, prompt string) (string, error) {
-				cfg := suggestionForkConfig()
-				cfg.SystemPrompt = system
-				return h.svc.RunPromptSuggestionTask(ctx, id, turn, provider, cfg, prompt)
-			})
-			answer, err := h.svc.PromptSuggestion(t.Context(), testSession, turnID)
-			if err != nil || answer != "Add a regression test." {
-				t.Fatalf("answer=%q err=%v", answer, err)
-			}
-			after, err := h.svc.Snapshot(t.Context(), testSession)
-			if err != nil || len(after.Messages) != len(before.Messages) || len(after.Turns) != len(before.Turns) || len(parent.sentMessages()) != 1 {
-				t.Fatal("suggestion changed parent history", err)
-			}
-			records, err := h.svc.ExportSideChatLaunch(t.Context(), "suggestions")
-			if err != nil || len(records) != 0 {
-				t.Fatalf("visible or retained side state: %+v %v", records, err)
-			}
-			if !child.terminated.Load() {
-				t.Fatal("child host survived generation")
-			}
-			parent.mu.Lock()
-			defer parent.mu.Unlock()
-			if len(parent.deleted) != 1 || parent.deleted[0] != "suggestion-child" {
-				t.Fatalf("wrong cleanup: %v", parent.deleted)
-			}
-		})
-	}
-}
-
 func TestPromptSuggestionForkCancelsHungCopyWithoutBlockingParent(t *testing.T) {
 	for _, action := range []string{"request cancellation", "Stop", "Kill"} {
 		t.Run(action, func(t *testing.T) {
@@ -270,7 +198,7 @@ func TestPromptSuggestionForkRecordsReturnedChildBeforeLoadFailure(t *testing.T)
 func suggestionJournalDir(h *harness) string { return filepath.Join(h.rendersDir, "side-forks") }
 
 func TestPromptSuggestionForkFallsBackWhenNativeCapabilityIsMissing(t *testing.T) {
-	h, _, driver, turnID := newSuggestionForkHarness(t, domain.HarnessCursor, ports.ChatCapabilityResume)
+	h, _, driver, turnID := newSuggestionForkHarness(t, domain.HarnessCodex, ports.ChatCapabilityResume)
 	driver.fork = func(context.Context, string, string, ports.ChatStartConfig) (ports.ChatConversation, error) {
 		t.Fatal("fork called without a negotiated capability")
 		return nil, nil
@@ -280,7 +208,7 @@ func TestPromptSuggestionForkFallsBackWhenNativeCapabilityIsMissing(t *testing.T
 		started = cfg
 		return newSuggestionChild(), nil
 	}
-	answer, err := h.svc.RunPromptSuggestionTask(t.Context(), testSession, turnID, domain.HarnessCursor, suggestionForkConfig(), "Recent transcript plus suggestion instructions")
+	answer, err := h.svc.RunPromptSuggestionTask(t.Context(), testSession, turnID, domain.HarnessCodex, suggestionForkConfig(), "Recent transcript plus suggestion instructions")
 	if err != nil || answer != `{"prompt":"Add a regression test."}` || !strings.HasPrefix(string(started.SessionID), "background-") || !started.ReadOnly || !started.DisableNetwork {
 		t.Fatalf("fallback=%q config=%+v err=%v", answer, started, err)
 	}

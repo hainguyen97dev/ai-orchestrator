@@ -21,7 +21,6 @@ import (
 	"github.com/google/uuid"
 
 	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/memcode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/modelcatalog"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/agentlaunch"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/attachmentstore"
@@ -1213,16 +1212,6 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 		}
 		cfg.RequestedMode = domain.SessionModeChat
 	}
-	// Unreal Agent has no interactive approval channel either, so selecting it
-	// supplies bypass permissions by default; an explicit caller-supplied
-	// permission remains authoritative and is rejected normally when the
-	// harness cannot honor it.
-	if cfg.Harness == domain.HarnessUnreal {
-		if cfg.AgentConfig.Permissions == "" {
-			cfg.AgentConfig.Permissions = ports.PermissionModeBypassPermissions
-		}
-	}
-
 	// Keep the caller's policy separate from inherited settings. The merge below
 	// and the TUI and chat resolvers copy project and role values into cfg.AgentConfig.
 	if cfg.TerminateOnPRMerge == nil && cfg.AgentConfig.TerminateOnPRMerge != nil {
@@ -1233,7 +1222,6 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 	// Resolve the effective agent config (project base + role override + spawn
 	// override) and validate the model before any durable state is created. A
 	// model the harness cannot honor should not leave a seed row behind.
-	explicitModel := cfg.AgentConfig.Model != ""
 	agentConfig := applySpawnAgentConfig(effectiveAgentConfig(cfg.Harness, cfg.Kind, project.Config), cfg.AgentConfig)
 	if err := validateSpawnModel(cfg.Harness, agentConfig.Model); err != nil {
 		return domain.SessionRecord{}, 0, 0, fmt.Errorf("spawn: %w: %s", ErrUnsupportedModel, err.Error())
@@ -1294,11 +1282,7 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 			cfg.AgentConfigResolved = true
 		}
 	}
-	// Pi and Prime Agent also resolve an effort inherited from role/project
-	// settings, so a stale level is cleared instead of reaching --thinking.
-	inheritsThinking := (cfg.Harness == domain.HarnessPi || cfg.Harness == domain.HarnessPrimeAgent) &&
-		strings.TrimSpace(agentConfig.Effort) != ""
-	if mode == domain.SessionModeTUI && (cfg.Harness == domain.HarnessClaudeCode || cfg.Harness == domain.HarnessCodex || strings.TrimSpace(cfg.AgentConfig.Effort) != "" || inheritsThinking) {
+	if mode == domain.SessionModeTUI && (cfg.Harness == domain.HarnessClaudeCode || cfg.Harness == domain.HarnessCodex || strings.TrimSpace(cfg.AgentConfig.Effort) != "") {
 		checked := BeginSpawnStep(ctx, SpawnStepModelCheck)
 		resolved, err := m.resolveTUIAgentConfig(ctx, cfg, project.Config, agentConfig)
 		checked(err)
@@ -1666,23 +1650,6 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 		m.rollbackSeedSpawnWorkspace(ctx, rec, ws, workspaceProject, true, false)
 		return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrSpawnBrowser, err)
 	}
-	if cfg.Harness == domain.HarnessMemcode && agentConfig.Model != "" {
-		// The workspace may introduce a native endpoint, so resolve this after
-		// provisioning but before hooks or launch validation see the model.
-		customEndpoint, modelErr := memcode.UsesCustomEndpoint(ctx, ws.Path, env)
-		if modelErr == nil && customEndpoint {
-			if explicitModel {
-				modelErr = fmt.Errorf("%w: memcode custom endpoints require native model selection", ErrUnsupportedModel)
-			} else {
-				agentConfig.Model = ""
-				adapterConfig.Model = ""
-			}
-		}
-		if modelErr != nil {
-			m.rollbackSeedSpawnWorkspace(ctx, rec, ws, workspaceProject, true, false)
-			return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrSpawnPrepare, modelErr)
-		}
-	}
 	m.augmentAgentRuntimeEnv(agent, env)
 	pinRuntimePermissionEnv(env, adapterConfig.Permissions)
 	if validator, ok := agent.(ports.AgentLaunchAuthValidator); ok {
@@ -1913,14 +1880,12 @@ func (m *Manager) resolveTUIAgentConfig(ctx context.Context, cfg ports.SpawnConf
 // resolveAgentConfig resolves the effective agent config for a spawn: it layers
 // the project/role defaults under the request's model and effort overrides, then
 // validates the resulting effort against the harness. Harnesses without effort
-// support clear it (or reject a flagged explicit override); command-code and
-// hermes forward the level raw for the CLI to check; the catalog-backed
-// harnesses (codex, claude-code, pi, prime-agent) confirm the selected model
-// advertises the level. It returns ErrUnsupportedEffort when a model does not
-// offer an explicitly requested level and ErrModelCapabilitiesUnavailable when
-// the catalog cannot confirm the launch. Unsupported inherited Pi or Prime
-// Agent effort is cleared. Terminals leave unconfirmed inherited levels to the
-// CLI; chat clears them.
+// support clear it (or reject a flagged explicit override); the catalog-backed
+// harnesses (codex, claude-code) confirm the selected model advertises the
+// level. It returns ErrUnsupportedEffort when a model does not offer an
+// explicitly requested level and ErrModelCapabilitiesUnavailable when the
+// catalog cannot confirm the launch. Terminals leave unconfirmed inherited
+// levels to the CLI; chat clears them.
 func (m *Manager) resolveAgentConfig(ctx context.Context, cfg ports.SpawnConfig, project domain.ProjectConfig) (ports.AgentConfig, error) {
 	resolved, err := m.resolveAgentConfigOnce(ctx, cfg, project)
 	if err != nil && cfg.Fork != nil && cfg.AgentConfig.Model != "" && errors.Is(err, ErrUnsupportedModel) {
@@ -1941,45 +1906,18 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 	resolved := applySpawnAgentConfig(base, requested)
 	modelChangedWithoutExplicitEffort := requested.Model != "" && requested.Model != base.Model &&
 		!cfg.EffortOverride && requested.Effort == ""
-	// Role or project settings may carry a stale Pi or Prime Agent effort that
-	// the selected model does not advertise. Clear that level instead of failing
-	// the launch; terminals let the CLI judge levels the catalog cannot confirm.
-	// A level the request carries itself (a flagged override, or a nonempty effort
-	// in the spawn request) is explicit and still validated, so an unsupported
-	// choice is rejected rather than silently dropped.
-	inheritedPiEffort := !cfg.EffortOverride && strings.TrimSpace(requested.Effort) == "" &&
-		(cfg.Harness == domain.HarnessPi || cfg.Harness == domain.HarnessPrimeAgent)
-	clearUnconfirmedPiEffort := inheritedPiEffort &&
-		(cfg.RequestedMode != domain.SessionModeTUI || modelChangedWithoutExplicitEffort)
 	if cfg.EffortOverride {
 		resolved.Effort = requested.Effort
 	}
-	if cfg.Harness == domain.HarnessGrok && cfg.RequestedMode == domain.SessionModeChat {
-		// Project/role effort may be tuned for another harness or Grok model.
-		// Only an explicit request should override the live ACP model's default;
-		// its advertised reasoning_effort catalog validates that request.
-		if !cfg.EffortOverride {
-			resolved.Effort = ""
-		}
-		return resolved, nil
-	}
-	if cfg.Harness != domain.HarnessCodex && cfg.Harness != domain.HarnessClaudeCode && cfg.Harness != domain.HarnessCommandCode && cfg.Harness != domain.HarnessHermes && cfg.Harness != domain.HarnessPi && cfg.Harness != domain.HarnessPrimeAgent && cfg.Harness != domain.HarnessOpenInterpreter {
+	if cfg.Harness != domain.HarnessCodex && cfg.Harness != domain.HarnessClaudeCode {
 		// Only a flagged explicit override (the spawn API and delegation mark
 		// request-carried effort) fails loudly: the caller asked for something
 		// the harness cannot honor. Unflagged or inherited effort still clears
 		// silently so role/project defaults keep working for every harness.
 		if cfg.EffortOverride && strings.TrimSpace(requested.Effort) != "" {
-			return ports.AgentConfig{}, fmt.Errorf("%w for harness %q: effort is only supported for codex, claude-code, command-code, hermes, pi, prime-agent, and open-interpreter agents, or Grok Chat", ports.ErrUnsupportedEffort, cfg.Harness)
+			return ports.AgentConfig{}, fmt.Errorf("%w for harness %q: effort is only supported for codex and claude-code agents", ports.ErrUnsupportedEffort, cfg.Harness)
 		}
 		resolved.Effort = ""
-		return resolved, nil
-	}
-	if cfg.Harness == domain.HarnessCommandCode || cfg.Harness == domain.HarnessHermes {
-		// Command Code's `cmd --list-models` catalog advertises no per-model
-		// effort levels, and Hermes accepts --reasoning for typed model IDs its
-		// configuration catalog never lists, so there is nothing to validate
-		// against: forward the raw level (empty keeps the adapter default) and
-		// let the CLI reject unknown values at launch.
 		return resolved, nil
 	}
 	if cfg.Harness == domain.HarnessCodex {
@@ -1995,9 +1933,6 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 	if m.modelCatalog == nil {
 		if validateClaudeModel {
 			return ports.AgentConfig{}, fmt.Errorf("%w: model catalog is unavailable", ports.ErrModelCapabilitiesUnavailable)
-		}
-		if clearUnconfirmedPiEffort {
-			resolved.Effort = ""
 		}
 		return resolved, nil
 	}
@@ -2019,7 +1954,7 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 			return ports.AgentConfig{}, fmt.Errorf("model catalog: %w", ctxErr)
 		}
 		NoteSpawnModel(ctx, modelID, false)
-		if modelChangedWithoutExplicitEffort || clearUnconfirmedPiEffort {
+		if modelChangedWithoutExplicitEffort {
 			resolved.Effort = ""
 		}
 		return resolved, nil
@@ -2067,20 +2002,12 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 		// capabilities, including its default model when none was selected.
 		// Terminals preserve inherited effort for the CLI to validate.
 		// A level no Claude model accepts is still certain.
-		if clearUnconfirmedPiEffort {
-			resolved.Effort = ""
-			return resolved, nil
-		}
 		if cfg.Harness == domain.HarnessClaudeCode && !containsString(claudeEffortLevels, resolved.Effort) {
 			return ports.AgentConfig{}, fmt.Errorf("%w %q for model %q", ports.ErrUnsupportedEffort, resolved.Effort, modelID)
 		}
 		return resolved, nil
 	}
 	if !containsString(selected.Efforts, resolved.Effort) {
-		if inheritedPiEffort {
-			resolved.Effort = ""
-			return resolved, nil
-		}
 		return ports.AgentConfig{}, fmt.Errorf("%w %q for model %q", ports.ErrUnsupportedEffort, resolved.Effort, modelID)
 	}
 	return resolved, nil
@@ -2903,17 +2830,6 @@ func effectiveAgentConfig(harness domain.AgentHarness, kind domain.SessionKind, 
 	if override.TerminateOnPRMerge != nil {
 		merged.TerminateOnPRMerge = override.TerminateOnPRMerge
 	}
-	// A project may carry a model from its previous worker harness. Memcode
-	// accepts only its native catalog; leave an incompatible inherited choice
-	// to the TUI instead of making every launch and restore fail.
-	if harness == domain.HarnessMemcode && validateSpawnModel(harness, merged.Model) != nil {
-		merged.Model = ""
-	}
-	// Mastra Code uses native interactive permissions unless a project, role, or
-	// request explicitly chooses another policy. Do not synthesize Auto.
-	if harness == domain.HarnessMastraCode && merged.Permissions == "" {
-		merged.Permissions = ports.PermissionModeDefault
-	}
 	return merged
 }
 
@@ -3026,9 +2942,6 @@ func resolvedModelForMetadata(harness domain.AgentHarness, effective, adapter po
 // static catalog. Dynamic catalogs and direct-entry agents defer authoritative
 // model validation to the selected agent at launch time.
 func validateSpawnModel(harness domain.AgentHarness, model string) error {
-	if harness == domain.HarnessDockerAgent && strings.HasPrefix(strings.TrimSpace(model), "model:") {
-		return nil
-	}
 
 	if modelcatalog.Accepts(string(harness), model) {
 		return nil
@@ -4283,15 +4196,6 @@ func (m *Manager) relaunchSessionWithPolicyAndGeneration(ctx context.Context, op
 			return RestoreResult{}, relaunchFailed("browser capability", fmt.Errorf("%s %s: browser capability: %w", operation, rec.ID, err))
 		}
 	}
-	if rec.Harness == domain.HarnessMemcode && agentConfig.Model != "" {
-		customEndpoint, err := memcode.UsesCustomEndpoint(ctx, ws.Path, env)
-		if err != nil {
-			return RestoreResult{}, relaunchFailed("model configuration", fmt.Errorf("%s %s: model configuration: %w", operation, rec.ID, err))
-		}
-		if customEndpoint || validateSpawnModel(rec.Harness, agentConfig.Model) != nil {
-			agentConfig.Model = ""
-		}
-	}
 	if !preparedImportEnv {
 		m.augmentAgentRuntimeEnv(agent, env)
 	}
@@ -4512,7 +4416,7 @@ func (m *Manager) relaunchSessionWithPolicyAndGeneration(ctx context.Context, op
 	// and transfers the required native history. Fresh and fallback launches
 	// still require current-generation identity proof from their hooks.
 	bindNativeIdentity := verifiedNativeIdentity || mode == RestoreModeNative &&
-		(rec.Harness == domain.HarnessCodex || rec.Harness == domain.HarnessClaudeCode || rec.Harness == domain.HarnessAgy || m.terminalVersionRefreshSupported(rec.Harness))
+		(rec.Harness == domain.HarnessCodex || rec.Harness == domain.HarnessClaudeCode || m.terminalVersionRefreshSupported(rec.Harness))
 	if initialization == nil && (bindNativeIdentity || (requireNativeHistory && !forceFresh)) && strings.TrimSpace(metadata.AgentSessionID) != "" {
 		metadata.AgentSessionIDLaunchID = launchID
 	}
@@ -6039,10 +5943,6 @@ func (m *Manager) sendWithConfirmationStop(
 		}
 		message = domain.WrapSessionDelivery(deliveryID, message)
 	}
-	message, err := m.prepareOutboundMessage(ctx, id, message)
-	if err != nil {
-		return err
-	}
 	if options.InteractionAt.IsZero() {
 		options.InteractionAt = m.clock()
 	}
@@ -6153,41 +6053,6 @@ func (m *Manager) sendWithConfirmationStop(
 		}
 	}
 	return nil
-}
-
-func (m *Manager) prepareOutboundMessage(ctx context.Context, id domain.SessionID, message string) (string, error) {
-	rec, ok, err := m.store.GetSession(ctx, id)
-	if err != nil {
-		return "", fmt.Errorf("send %s: session: %w", id, err)
-	}
-	if !ok {
-		return message, nil
-	}
-	if rec.Harness != domain.HarnessCopilot || rec.Kind != domain.KindOrchestrator {
-		return message, nil
-	}
-	return copilotOrchestratorMessage(rec.ProjectID, message), nil
-}
-
-func copilotOrchestratorMessage(projectID domain.ProjectID, message string) string {
-	project := strings.TrimSpace(string(projectID))
-	if project == "" {
-		project = "<project>"
-	}
-	return fmt.Sprintf(`AO ORCHESTRATOR DIRECTIVE
-
-You are acting as the AO orchestrator for project %s. Do not implement code changes, edit files, run implementation tests, or complete the user's task yourself.
-
-Your next action for any implementation, fix, UI change, test, PR, or code-review task must be to spawn or redirect a worker session. Use:
-
-ao spawn --project %s --name "<label, max 100 chars>" --prompt "<clear worker task>"
-
-If a suitable worker already exists, use ao send to redirect that worker instead. After spawning or redirecting, report the worker session id and stop. Do not do the worker's task in this orchestrator session.
-
-If a worker is stuck in an active turn, use ao session interrupt <session-id> to stop that turn without terminating the session; use ao session kill <session-id> only when the session cannot be recovered.
-
-USER MESSAGE:
-%s`, project, project, message)
 }
 
 // harnessNudgeSafe reports whether the session's harness is safe to nudge with
@@ -7183,16 +7048,7 @@ func (m *Manager) prepareSystemPromptFile(id domain.SessionID, harness domain.Ag
 
 func systemPromptFileRequired(harness domain.AgentHarness) bool {
 	switch harness {
-	case domain.HarnessMiniMaxCode, domain.HarnessGemini, domain.HarnessAider,
-		domain.HarnessAgy,
-		domain.HarnessAuggie,
-		domain.HarnessCommandCode,
-		domain.HarnessOpenInterpreter,
-		domain.HarnessKiro,
-		domain.HarnessOpenCode,
-		domain.HarnessCopilot,
-		domain.HarnessVibe,
-		domain.HarnessOpenHands:
+	case domain.HarnessGemini, domain.HarnessOpenCode:
 		return true
 	default:
 		return false

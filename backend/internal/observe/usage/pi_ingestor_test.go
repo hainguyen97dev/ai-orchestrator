@@ -18,11 +18,11 @@ func TestIngestorKeepsPiReportedCostAndPricesTheRest(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1700000000, 0).UTC()
 	store, session := seedUsageTestSession(
-		t, dataDir, "usage", domain.HarnessPi, domain.ActivityIdle, "", now,
+		t, dataDir, "usage", domain.HarnessCodex, domain.ActivityIdle, "", now,
 	)
 	binding, err := store.UpsertUsageBinding(ctx, domain.UsageBindingRecord{
 		SessionID:    session.ID,
-		Harness:      domain.HarnessPi,
+		Harness:      domain.HarnessCodex,
 		NativeRootID: "pi-root",
 		State:        domain.UsageBindingActive,
 		UpdatedAt:    now,
@@ -89,7 +89,7 @@ func TestIngestorCountsPiForkCopiesOnce(t *testing.T) {
 	dataDir := t.TempDir()
 	now := time.Unix(1700000000, 0).UTC()
 	store, session := seedUsageTestSession(
-		t, dataDir, "usage", domain.HarnessPi, domain.ActivityIdle, "", now,
+		t, dataDir, "usage", domain.HarnessCodex, domain.ActivityIdle, "", now,
 	)
 	copied := `{"type":"message","id":"a1","timestamp":"2026-11-04T02:55:30Z","message":{"role":"assistant","provider":"openai","model":"gpt-test","responseId":"resp_parent_1","usage":{"input":10,"output":2,"cacheRead":0,"cacheWrite":0}}}` + "\n" +
 		`{"type":"compaction","id":"c1","timestamp":"2026-11-04T02:56:00Z","summary":"s","usage":{"input":30,"output":4,"cacheRead":0,"cacheWrite":0}}` + "\n" +
@@ -103,7 +103,7 @@ func TestIngestorCountsPiForkCopiesOnce(t *testing.T) {
 	for _, root := range []string{"pi-root", "pi-fork"} {
 		binding, err := store.UpsertUsageBinding(ctx, domain.UsageBindingRecord{
 			SessionID:    session.ID,
-			Harness:      domain.HarnessPi,
+			Harness:      domain.HarnessCodex,
 			NativeRootID: root,
 			State:        domain.UsageBindingActive,
 			UpdatedAt:    now,

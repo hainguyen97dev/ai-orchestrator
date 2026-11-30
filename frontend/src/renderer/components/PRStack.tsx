@@ -18,6 +18,13 @@ import { prStateIcon } from "./PRPills";
 import { ProductExternalLink } from "./ProductExternalLink";
 import { Button } from "./ui/button";
 
+const DELEGATE_AGENTS = ["claude-code", "codex", "opencode", "opencode-v2", "gemini"] as const;
+
+// A session on a harness the daemon no longer supports delegates with the default agent.
+export function delegateAgent(provider: string): (typeof DELEGATE_AGENTS)[number] | undefined {
+	return (DELEGATE_AGENTS as readonly string[]).includes(provider) ? (provider as (typeof DELEGATE_AGENTS)[number]) : undefined;
+}
+
 export type PRStackSectionData = {
 	info: PRStackInfo;
 	label: string;
@@ -160,7 +167,7 @@ function StackTaskDialog({ onOpenChange, open, pr, session }: {
 		mutationFn: async () => {
 			const { data, error } = await apiClient.POST("/api/v1/orchestrators/delegate", {
 				body: {
-					agent: session.provider === "fake" ? undefined : session.provider,
+					agent: delegateAgent(session.provider),
 					baseBranch: pr.sourceBranch,
 					brief: brief.trim(),
 					clientRequestId: requestId.current,

@@ -877,16 +877,6 @@ retryProjection:
 			checkpoint.LatestAssistantUpdateAt = timeOr(s.Timestamp, now)
 			checkpoint.ConversationCheckpointState = domain.ConversationCheckpointComplete
 		} else if ownerGeneration != "" && checkpointNativeID != "" {
-			if rec.Harness == domain.HarnessAgy && mode == domain.SessionModeTUI {
-				// Antigravity's documented PreInvocation and Stop hooks carry the
-				// conversation id but no user prompt or turn identity. Its Stop
-				// cannot prove a new AO checkpoint boundary, so retain the previous
-				// coherent checkpoint and let Agy's native ACP history replay prove
-				// the complete conversation at handoff. Marking this as an unresolved
-				// boundary would permanently reject every TUI-to-Chat resume.
-				s.LatestAssistantUpdate = ""
-				break
-			}
 			// A scoped Stop without its prompt boundary proves some completed turn
 			// exists, but neither text nor arrival order can identify it safely in a
 			// provider replay: repeated answers collide, and a delayed prior Stop may
@@ -1283,7 +1273,7 @@ func isTurnBoundaryEvent(event string) bool {
 // Event pass through untouched — the compatibility contract for old CLIs and
 // for adapters that don't tag their signals (their last-writer-wins semantics
 // are pinned by tests). Caller must hold m.mu.
-func (m *Manager) applyToolPrecedenceLocked(id domain.SessionID, harness domain.AgentHarness, cur domain.ActivityState, s ports.ActivitySignal) ports.ActivitySignal {
+func (m *Manager) applyToolPrecedenceLocked(id domain.SessionID, _ domain.AgentHarness, cur domain.ActivityState, s ports.ActivitySignal) ports.ActivitySignal {
 	if s.Event == "" {
 		return s
 	}
@@ -1297,20 +1287,6 @@ func (m *Manager) applyToolPrecedenceLocked(id domain.SessionID, harness domain.
 			m.flights[id] = fl
 		}
 		return fl
-	}
-	if harness == domain.HarnessKimi {
-		if s.Event == "permission-request" || s.Event == "permission-resolved" {
-			return ensure().applyKimiApproval(s)
-		}
-		if isTurnBoundaryEvent(s.Event) && fl != nil {
-			// Settle observed requests, but keep completion evidence so delayed
-			// callbacks cannot re-arm a wait or revive a finished turn.
-			fl.settleKimiApprovals()
-			fl.inflight = map[string]string{}
-			fl.blockedCandidate = ""
-			fl.cursorPending = nil
-			return s
-		}
 	}
 
 	// Tracking side effects happen regardless of what the state decision is.
@@ -1644,11 +1620,6 @@ func (m *Manager) markSpawned(
 			if err := writer.CommitChatSpawnPrepared(ctx, rec, *boundary, handoff, prepare); err != nil {
 				return nil, err
 			}
-		}
-		if rec.Harness == domain.HarnessKimi {
-			// A successful spawn commits a new provider process generation. Its
-			// approval callbacks must not inherit the prior launch's cache.
-			delete(m.flights, id)
 		}
 		return m.usageReactivator, nil
 	}()

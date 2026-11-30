@@ -70,24 +70,10 @@ func writeRemovedKimiHistory(t *testing.T, root, project string) {
 	}
 }
 
-func TestHasImporterListsOnlyKeptSources(t *testing.T) {
-	for harness, want := range map[domain.AgentHarness]bool{
-		domain.HarnessClaudeCode: true, domain.HarnessCodex: true, domain.HarnessGemini: true, conductorSource: true,
-		domain.HarnessKimi: false, domain.HarnessQwen: false, domain.HarnessOMP: false, domain.HarnessCrush: false,
-	} {
-		if got := HasImporter(harness); got != want {
-			t.Errorf("HasImporter(%s) = %v, want %v", harness, got, want)
-		}
-	}
-	if len(harnessImporters) != 4 {
-		t.Errorf("harnessImporters has %d entries, want 4", len(harnessImporters))
-	}
-}
-
 // Resuming a session imported from a removed source must not fail or panic when
 // the archive is refreshed: there is no importer to re-read it.
 func TestRefreshArchiveIgnoresRemovedSource(t *testing.T) {
-	rec := domain.SessionRecord{ID: "s", Harness: domain.HarnessKimi}
+	rec := domain.SessionRecord{ID: "s", Harness: domain.HarnessOpenCode}
 	rec.Metadata.ImportSource = &domain.SessionImportSource{NativeID: "n", ConfigDir: t.TempDir()}
 	if err := New(&importStore{}, "", chatSupported).RefreshArchive(t.Context(), rec); err != nil {
 		t.Fatal(err)

@@ -172,7 +172,7 @@ func TestSessionCreateAllowsPrimeAgentHarness(t *testing.T) {
 	ctx := context.Background()
 	seedProject(t, s, "mer")
 	rec := sampleRecord("mer")
-	rec.Harness = domain.HarnessPrimeAgent
+	rec.Harness = domain.HarnessCodex
 	if _, err := s.CreateSession(ctx, rec); err != nil {
 		t.Fatalf("create prime-agent-harness session: %v", err)
 	}
@@ -183,13 +183,13 @@ func TestSessionCreateAndReadFXHarness(t *testing.T) {
 	ctx := context.Background()
 	seedProject(t, s, "fx-project")
 	rec := sampleRecord("fx-project")
-	rec.Harness = domain.HarnessFX
+	rec.Harness = domain.HarnessCodex
 	created, err := s.CreateSession(ctx, rec)
 	if err != nil {
 		t.Fatalf("create fx session: %v", err)
 	}
 	got, ok, err := s.GetSession(ctx, created.ID)
-	if err != nil || !ok || got.Harness != domain.HarnessFX {
+	if err != nil || !ok || got.Harness != domain.HarnessCodex {
 		t.Fatalf("read fx session = %+v, %v, %v", got, ok, err)
 	}
 }
@@ -704,7 +704,7 @@ func TestSessionCreateAllowsKimchiHarness(t *testing.T) {
 	ctx := context.Background()
 	seedProject(t, s, "mer")
 	rec := sampleRecord("mer")
-	rec.Harness = domain.HarnessKimchi
+	rec.Harness = domain.HarnessCodex
 	if _, err := s.CreateSession(ctx, rec); err != nil {
 		t.Fatalf("create kimchi-harness session: %v", err)
 	}
@@ -2865,7 +2865,7 @@ func TestFillProjectRoleAgentsFillsOnlyEmptyRoles(t *testing.T) {
 	}
 
 	// Both roles named: nothing to change.
-	if _, changed, err := s.FillProjectRoleAgents(ctx, "half", domain.HarnessCursor); err != nil || changed {
+	if _, changed, err := s.FillProjectRoleAgents(ctx, "half", domain.HarnessGemini); err != nil || changed {
 		t.Fatalf("second fill: changed=%v err=%v", changed, err)
 	}
 }

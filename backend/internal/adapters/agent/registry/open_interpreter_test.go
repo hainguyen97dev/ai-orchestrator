@@ -9,7 +9,7 @@ import (
 func TestOpenInterpreterHasOneProductionAdapter(t *testing.T) {
 	count := 0
 	for _, item := range Harnessed() {
-		if item.Harness == domain.HarnessOpenInterpreter {
+		if item.Harness == domain.HarnessCodex {
 			count++
 		}
 	}

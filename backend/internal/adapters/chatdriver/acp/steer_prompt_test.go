@@ -109,7 +109,7 @@ func startPromptSteerConversation(t *testing.T, agent *handoffAgent, steer *Stee
 	t.Helper()
 	agent.agentInfo = &acpsdk.Implementation{Name: "prompt-steerer", Version: "1.0.0"}
 	driver := New(Config{
-		Harness: domain.HarnessAgy,
+		Harness: domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{
 			ports.ChatCapabilityStreaming: true, ports.ChatCapabilityInterrupt: true,
 		},
@@ -391,7 +391,7 @@ func testAckSteerPrompt() *SteerPrompt {
 func startAckConversation(t *testing.T, agent *ackAgent) (*conversation, string) {
 	t.Helper()
 	driver := New(Config{
-		Harness: domain.HarnessHermes,
+		Harness: domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{
 			ports.ChatCapabilityStreaming: true, ports.ChatCapabilityInterrupt: true,
 		},

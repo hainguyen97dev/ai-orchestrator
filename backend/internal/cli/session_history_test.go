@@ -132,7 +132,7 @@ func TestHookTurnHistoryFactsForwardsOpenCodeAndGrokText(t *testing.T) {
 }
 
 func TestHooks_OpenCodeAndGrokPromptsReachTurnHistoryOnly(t *testing.T) {
-	for _, agent := range []string{"opencode", "grok"} {
+	for _, agent := range []string{"opencode"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Setenv("AO_SESSION_ID", "ao-7")
 			cfg := setConfigEnv(t)

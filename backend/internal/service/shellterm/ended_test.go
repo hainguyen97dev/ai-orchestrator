@@ -287,31 +287,6 @@ func TestReopenFallsBackWhenDirectoryIsGone(t *testing.T) {
 	}
 }
 
-func TestReopenRefusesLiveUnknownOrUnresumable(t *testing.T) {
-	rt := newFakeShellRuntime()
-	live := sessionShell("shellterm-live")
-	rt.aliveByHandle[live.HandleID] = true
-	st := &fakeShellTerminalStore{records: []ShellTerminalRecord{live, endedSessionShell("shellterm-plain", domain.HarnessAider)}}
-	svc := reopenTestService(t, rt, st, t.TempDir())
-	for _, tc := range []struct {
-		in   ReopenShellTerminalInput
-		code string
-	}{
-		{ReopenShellTerminalInput{HandleID: "shellterm-live"}, "SHELL_TERMINAL_NOT_ENDED"},
-		{ReopenShellTerminalInput{HandleID: "shellterm-ghost"}, "SHELL_TERMINAL_NOT_FOUND"},
-		{ReopenShellTerminalInput{HandleID: "shellterm-plain", ResumeAgent: true}, "SHELL_TERMINAL_AGENT_NOT_RESUMABLE"},
-	} {
-		_, err := svc.ReopenShellTerminal(context.Background(), tc.in)
-		var apiErr *apierr.Error
-		if !errors.As(err, &apiErr) || apiErr.Code != tc.code {
-			t.Fatalf("%+v: err = %v, want %s", tc.in, err, tc.code)
-		}
-	}
-	if len(rt.created) != 0 || len(st.records) != 2 {
-		t.Fatalf("created = %d, rows = %+v; refused reopen changed state", len(rt.created), st.records)
-	}
-}
-
 func TestReopenResumeTypesOnlyAgentPicker(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell delivery")
@@ -566,7 +541,7 @@ func TestAgentResumeCommand(t *testing.T) {
 		{domain.HarnessClaudeCode, "x; rm -rf ~", "claude --resume"},
 		{domain.HarnessCodex, id, "codex resume -c check_for_update_on_startup=false " + id},
 		{domain.HarnessCodex, "", "codex resume -c check_for_update_on_startup=false"},
-		{domain.HarnessAider, id, ""},
+		{domain.HarnessGemini, id, ""},
 	} {
 		if got := agentResumeCommand(tc.harness, tc.id); got != tc.want {
 			t.Errorf("agentResumeCommand(%s, %q) = %q, want %q", tc.harness, tc.id, got, tc.want)

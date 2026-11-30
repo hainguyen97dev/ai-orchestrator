@@ -13,16 +13,6 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/persistence/sqlite/sqlitetest"
 )
 
-// Use the production lifecycle and reopen SQLite: the fake lifecycle copies
-// metadata wholesale and cannot catch fields dropped by the real reducer.
-func TestSessionModelSurvivesRestore(t *testing.T) {
-	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessCodex, domain.HarnessCommandCode, domain.HarnessHermes} {
-		t.Run(string(harness), func(t *testing.T) {
-			testSessionModelSurvivesRestore(t, harness)
-		})
-	}
-}
-
 func testSessionModelSurvivesRestore(t *testing.T, harness domain.AgentHarness) {
 	t.Helper()
 	for _, kind := range []domain.SessionKind{domain.KindWorker, domain.KindOrchestrator} {
@@ -233,5 +223,15 @@ func testSessionModelSurvivesRestore(t *testing.T, harness domain.AgentHarness) 
 				})
 			}
 		}
+	}
+}
+
+// Use the production lifecycle and reopen SQLite: the fake lifecycle copies
+// metadata wholesale and cannot catch fields dropped by the real reducer.
+func TestSessionModelSurvivesRestore(t *testing.T) {
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessCodex} {
+		t.Run(string(harness), func(t *testing.T) {
+			testSessionModelSurvivesRestore(t, harness)
+		})
 	}
 }

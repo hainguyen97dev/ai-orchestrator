@@ -92,7 +92,7 @@ func TestBindingLaunchesExactUserInstalledBinary(t *testing.T) {
 
 func TestBindingMapsPluginDiscoveryAndAuth(t *testing.T) {
 	t.Run("incomplete provider binding", func(t *testing.T) {
-		cfg := buildConfig(fakePlugin{binary: "/user/provider"}, Config{Harness: domain.HarnessDroid}, nil)
+		cfg := buildConfig(fakePlugin{binary: "/user/provider"}, Config{Harness: domain.HarnessCodex}, nil)
 		if err := cfg.Probe(context.Background()); !errors.Is(err, ports.ErrChatDriverUnavailable) {
 			t.Fatalf("Probe error = %v", err)
 		}
@@ -103,7 +103,7 @@ func TestBindingMapsPluginDiscoveryAndAuth(t *testing.T) {
 
 	t.Run("missing user binary", func(t *testing.T) {
 		cfg := buildConfig(fakePlugin{binErr: ports.ErrAgentBinaryNotFound}, Config{
-			Harness: domain.HarnessDroid, Configure: func(context.Context, acpdriver.LaunchConfig) ([]string, map[string]string, error) {
+			Harness: domain.HarnessCodex, Configure: func(context.Context, acpdriver.LaunchConfig) ([]string, map[string]string, error) {
 				return []string{"exec"}, nil, nil
 			},
 		}, nil)
@@ -115,7 +115,7 @@ func TestBindingMapsPluginDiscoveryAndAuth(t *testing.T) {
 
 	t.Run("installed but logged out", func(t *testing.T) {
 		cfg := buildConfig(fakePlugin{binary: "/user/droid", status: ports.AgentAuthStatusUnauthorized}, Config{
-			Harness: domain.HarnessDroid, Configure: func(context.Context, acpdriver.LaunchConfig) ([]string, map[string]string, error) {
+			Harness: domain.HarnessCodex, Configure: func(context.Context, acpdriver.LaunchConfig) ([]string, map[string]string, error) {
 				return []string{"exec"}, nil, nil
 			},
 		}, nil)
@@ -139,7 +139,7 @@ func TestBindingMapsPluginDiscoveryAndAuth(t *testing.T) {
 func TestBindingForwardsSessionMetadata(t *testing.T) {
 	var received acpdriver.LaunchConfig
 	cfg := buildConfig(fakePlugin{}, Config{
-		Harness: domain.HarnessGrok,
+		Harness: domain.HarnessCodex,
 		SessionMeta: func(in acpdriver.LaunchConfig) map[string]any {
 			received = in
 			return map[string]any{"rules": in.SystemPrompt, "autoMode": in.Permissions == ports.PermissionModeAuto}
@@ -163,7 +163,7 @@ func TestBindingReusesPluginRuntimeEnvironment(t *testing.T) {
 		binary: "/user/provider", status: ports.AgentAuthStatusAuthorized,
 	}}
 	cfg := buildConfig(plugin, Config{
-		Harness: domain.HarnessCursor,
+		Harness: domain.HarnessCodex,
 		Configure: func(context.Context, acpdriver.LaunchConfig) ([]string, map[string]string, error) {
 			return []string{"acp"}, nil, nil
 		},

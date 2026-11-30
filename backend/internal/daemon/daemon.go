@@ -25,9 +25,7 @@ import (
 	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/modelcatalog"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
-	chatdriveracp "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/acp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/dockeragentacp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/persistenthost"
 	chatdriverregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/runtime/runtimeselect"
@@ -510,39 +508,6 @@ func Run(buildVersion string) (retErr error) {
 		CodexModels: func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatModel, error) {
 			return codexModelDriver.DiscoverModels(listCtx, request.WorkingDir, request.Env)
 		},
-		ACPOptions: map[string]modelcatalog.ACPOptionListFunc{
-			"cline": func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
-				return chatdriveracp.DiscoverConfigOptions(listCtx, chatdriveracp.Launch{
-					Command: request.Binary,
-					Args:    []string{"--acp"},
-					Env:     request.Env,
-				}, request.WorkingDir, log)
-			},
-			"deepseek-harness": func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
-				return chatdriveracp.DiscoverConfigOptions(listCtx, chatdriveracp.Launch{
-					Command: request.Binary,
-					Args:    []string{"--profile", "acp"},
-					Env:     request.Env,
-				}, request.WorkingDir, log)
-			},
-			"docker-agent": func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
-				return dockeragentacp.DiscoverConfigOptions(listCtx, request.Binary, cfg.DataDir, request.Env, log)
-			},
-			"devin": func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
-				return chatdriveracp.DiscoverConfigOptions(listCtx, chatdriveracp.Launch{
-					Command: request.Binary,
-					Args:    []string{"acp"},
-					Env:     request.Env,
-				}, request.WorkingDir, log)
-			},
-			"hermes": func(listCtx context.Context, request ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
-				return chatdriveracp.DiscoverConfigOptionsForHarness(listCtx, chatdriveracp.Launch{
-					Command: request.Binary,
-					Args:    []string{"acp"},
-					Env:     request.Env,
-				}, request.WorkingDir, domain.HarnessHermes, log)
-			},
-		},
 		// Claude's model IDs are provider-specific — first-party aliases,
 		// Bedrock ARNs-in-miniature, Vertex @-versions — so the list has to come
 		// from whichever provider is configured. On failure, the service retains
@@ -980,12 +945,8 @@ func Run(buildVersion string) (retErr error) {
 		usagePipeline = usagepipeline.NewPipeline(store, ingestor, usagePipelineWatchRoots(roots), usagepipeline.CoordinatorConfig{
 			Logger:     log,
 			Initialize: usageCollector.BackfillActive,
-			WatchRoots: func(watchCtx context.Context) ([]string, error) {
-				qwenRoots, err := usageCollector.QwenWatchRoots(watchCtx)
-				if err != nil {
-					return nil, err
-				}
-				return append(usagePipelineWatchRoots(roots), qwenRoots...), nil
+			WatchRoots: func(context.Context) ([]string, error) {
+				return usagePipelineWatchRoots(roots), nil
 			},
 			Reconcile: func(reconcileCtx context.Context) error {
 				return usageCollector.ReconcileSources(reconcileCtx, 0)
@@ -1108,10 +1069,6 @@ func Run(buildVersion string) (retErr error) {
 		App:         awakeHost.AppAlive,
 	}, log)
 	defer stopAwake()
-	var nativeSessions ports.AgentNativeSessionResolver
-	if codewhaleAgent, ok := agents.Agent(domain.HarnessCodewhale); ok {
-		nativeSessions, _ = codewhaleAgent.(ports.AgentNativeSessionResolver)
-	}
 
 	// Terminal hooks pass the hook process gate: a Claude process other than
 	// the session's own must not replace its activity or transcript.
@@ -1155,7 +1112,6 @@ func Run(buildVersion string) (retErr error) {
 		Events:             cdcPipe.Broadcaster,
 		Activity:           hookActivity,
 		PRRefresh:          reviewRefresher,
-		NativeSessions:     nativeSessions,
 		TerminalReplies:    agents,
 		UsageHooks:         usageHooks,
 		UsageSummary:       freshUsageSummary{usagesvc.NewSummaryReader(store), usagePipeline},

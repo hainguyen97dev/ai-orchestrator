@@ -75,7 +75,7 @@ func reviewSubmitExamples(spec LaunchSpec) (post, record, rules string) {
 - Run the command exactly as shown: no other commands, redirections, or files around it.
 
 If a heredoc command fails because the shell cannot create a temp file for the here document (some reviewer sandboxes are read-only), run the same command once more with the text piped through printf instead: `+"`printf '%%s' '<the same text>' | <the same command without the heredoc>`"+`. In that form, replace every single quote in the text with '\''.`, delimiter, delimiter)
-	case domain.ReviewerKiro, domain.ReviewerOpenCodeV2:
+	case domain.ReviewerOpenCodeV2:
 		body, target := payload, gh
 		if spec.Harness == domain.ReviewerOpenCodeV2 {
 			target = "ao review post-github"
