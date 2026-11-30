@@ -11,12 +11,6 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"
 )
 
-type telemetryRoundTripper func(*http.Request) (*http.Response, error)
-
-func (f telemetryRoundTripper) Do(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
 func TestCLIInvokedRouteEmitsTelemetryForUserCommands(t *testing.T) {
 	sink := &captureSink{}
 	r := NewRouterWithControl(config.Config{DataDir: t.TempDir()}, discardLogger(), nil, APIDeps{Telemetry: sink}, ControlDeps{})

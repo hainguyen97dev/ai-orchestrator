@@ -1037,6 +1037,7 @@ async function createWindowInternal(): Promise<void> {
 		quitConfirm.reset();
 		applyAppMenuAvailability({});
 	});
+	// A reload drops any open quit dialog, so the next ⌘Q should ask again.
 	shellWebContents.on("did-start-loading", () => quitConfirm.reset());
 	// did-navigate is main-frame only, so an artifact iframe loading cannot clear this.
 	// The reloaded renderer reports availability again.

@@ -348,10 +348,7 @@ func (m sessionLifecycleMessenger) Send(ctx context.Context, id domain.SessionID
 // This mirrors newTelemetrySink, which returns a NoopSink under the same off
 // condition, so the non-nil NoopSink never reaches an unnecessary resolve.
 func telemetryEmitsSpawned(cfg config.Config) bool {
-	if !cfg.Telemetry.Events {
-		return false
-	}
-	return true
+	return cfg.Telemetry.Events
 }
 
 // startSession builds the controller-facing session service: a session manager

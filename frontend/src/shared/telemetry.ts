@@ -27,12 +27,6 @@ export type TelemetryBootstrap = {
 	/** Install ID file mtime, used to refresh event age in a long-lived renderer. */
 	installTimestampMs?: number;
 	lifetimeSessions?: number;
-	/**
-	 * The signed-in AO Cloud user ID, present only when the stored WorkOS session
-	 * belongs to the account the daemon recorded in telemetry_bound_user. The
-	 * renderer then starts identified as that ID instead of an anonymous one.
-	 */
-	cloudUserId?: string;
 	appVersion: string;
 	platform: NodeJS.Platform;
 	/**

@@ -218,14 +218,14 @@ func (c Config) Addr() string {
 //	AO_ALLOWED_ORIGINS   CORS origins, comma-separated (default DefaultAllowedOrigins)
 //	AO_TELEMETRY_EVENTS  local event capture off|on (default off)
 //	AO_TELEMETRY_METRICS local metric capture off|on (default off)
-//	AO_TELEMETRY_RETENTION local event retention (Go duration or days, default 30 days, min 1 day)
-//	AO_GITLAB_ALLOWED_HOSTS comma-separated self-managed GitLab hosts (each may include :port)
-//	AO_GITLAB_HOST_TOKENS host=token,host=token per-host token overrides
-//	AO_CLIENT            client identity reported to clients (trimmed, default empty)
-//	AO_LOCAL_OFFERING    local offering off|on (default on)
-//	AO_AGENT_BROWSER_URL the host's agent browser (loopback http URL, default none)
-//	AO_AGENT_BROWSER_TOKEN that browser's credential (trimmed, required with AO_AGENT_BROWSER_URL)
-
+//	AO_TELEMETRY_RETENTION     local event retention (Go duration or days, default 30 days, min 1 day)
+//	AO_GITLAB_ALLOWED_HOSTS    comma-separated self-managed GitLab hosts (each may include :port)
+//	AO_GITLAB_HOST_TOKENS      host=token,host=token per-host token overrides
+//	AO_CLIENT                  client identity reported to clients (trimmed, default empty)
+//	AO_LOCAL_OFFERING          local offering off|on (default on)
+//	AO_AGENT_BROWSER_URL       the host's agent browser (loopback http URL, default none)
+//	AO_AGENT_BROWSER_TOKEN     that browser's credential (trimmed, required with AO_AGENT_BROWSER_URL)
+//
 // The bind host is not configurable: the daemon is loopback-only by design.
 func Load() (Config, error) {
 	cfg := Config{
