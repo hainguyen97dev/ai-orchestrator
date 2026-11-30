@@ -12,13 +12,7 @@ import { useUiStore } from "../../stores/ui-store";
 import { TooltipProvider } from "../ui/tooltip";
 import { HarnessSettingsSection } from "./HarnessSettingsSection";
 
-// Cloud sign-in state for the cloud login rows. Signed out by default, which
-// leaves every row on its local-only controls.
-const cloudMocks = vi.hoisted(() => ({
-	cloudEnabled: false,
-	org: undefined as { id: string } | undefined,
-	connections: [] as Array<{ provider: string; label?: string; validationState: string }>,
-}));
+
 
 
 
@@ -149,12 +143,12 @@ function backToList() {
 	fireEvent.click(screen.getByRole("button", { name: "All harnesses" }));
 }
 
-function renderSection(focusAgentId?: string, selectorAgentId?: string, initialView?: "local" | "cloud", client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderSection(focusAgentId?: string, selectorAgentId?: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
 	const view = render(
 		<QueryClientProvider client={client}>
 			<TooltipProvider>
 				{selectorAgentId ? <ReadinessSelector agentId={selectorAgentId} /> : null}
-				<HarnessSettingsSection focusAgentId={focusAgentId} initialView={initialView} />
+				<HarnessSettingsSection focusAgentId={focusAgentId} />
 			</TooltipProvider>
 		</QueryClientProvider>,
 	);
@@ -210,9 +204,6 @@ describe("HarnessSettingsSection", () => {
 		await appI18n.changeLanguage("en");
 		terminalFocusRequested.value = false;
 		terminalStateCallback.value = undefined;
-		cloudMocks.cloudEnabled = false;
-		cloudMocks.org = undefined;
-		cloudMocks.connections = [];
 		accountMocks.enabled = false;
 		window.ao!.clipboard.writeText = vi.fn().mockResolvedValue(undefined);
 		vi.spyOn(apiClient, "GET").mockImplementation(async (path) => {
@@ -555,7 +546,7 @@ describe("HarnessSettingsSection", () => {
 		const post = vi.mocked(apiClient.POST).getMockImplementation()!;
 		vi.mocked(apiClient.POST).mockImplementation(async (path, options) => path === "/api/v1/agents/{agent}/models/refresh"
 			? await pending as never : (post as (path: string, options: unknown) => Promise<never>)(path, options));
-		renderSection(undefined, undefined, undefined, queryClient);
+		renderSection(undefined, undefined, queryClient);
 		const page = await findAgentRow("codex");
 		const refreshCalls = () => vi.mocked(apiClient.POST).mock.calls.filter((call: readonly unknown[]) => call[0] === "/api/v1/agents/{agent}/models/refresh");
 		await waitFor(() => expect(refreshCalls()).toHaveLength(1));
@@ -1194,7 +1185,7 @@ describe("HarnessSettingsSection", () => {
 		client.setQueryData(["agent-update-advisory", "local", "codex"], {
 			agentId: "codex", status: "behind_latest", currentVersion: "1.2.3", latestVersion: "1.3.0", maintenanceMethod: "npm",
 		});
-		const view = renderSection(undefined, undefined, undefined, client);
+		const view = renderSection(undefined, undefined, client);
 		const row = await findAgentRow("codex");
 		expect(await within(row).findByRole("button", { name: "Update" })).toBeEnabled();
 		expect(within(row).getByText("v1.3.0 available")).toBeInTheDocument();
@@ -1227,7 +1218,7 @@ describe("HarnessSettingsSection", () => {
 			? Promise.resolve({ data: readiness }) as never : (original as (path: string, options: unknown) => Promise<never>)(path, options));
 		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		client.setQueryData(["agent-readiness"], readiness);
-		const view = renderSection(undefined, undefined, undefined, client);
+		const view = renderSection(undefined, undefined, client);
 		const codexRow = await findAgentRow("codex");
 		expect(await within(codexRow).findByRole("button", { name: "Login" })).toBeEnabled();
 		const claudeRow = await findAgentRow("claude-code");
@@ -1575,18 +1566,6 @@ describe("HarnessSettingsSection", () => {
 
 
 
-
-	it("offers no cloud view while the cloud feature is off", async () => {
-		cloudMocks.cloudEnabled = false;
-		cloudMocks.org = { id: "org-1" };
-		cloudMocks.connections = [{ provider: "claude-code", label: "default", validationState: "valid" }];
-		renderSection(undefined, undefined, "cloud");
-
-		const claudeRow = await findListRow("claude-code");
-		expect(screen.queryByRole("radio", { name: "Cloud" })).toBeNull();
-		expect(within(claudeRow).queryByRole("button", { name: "Login" })).toBeNull();
-		expect(screen.getByText("Goose")).toBeInTheDocument();
-	});
 
 	it("refreshes local readiness in the background without a Refresh login button", async () => {
 		const authorized = { agents: [agentReadiness("claude-code", "Claude Code", { authentication: "authorized" })] };

@@ -49,7 +49,6 @@ const {
 			coverInitialReplay?: boolean;
 			createMux?: () => unknown;
 			exitNotice?: string;
-			waitForInitialOutput?: boolean;
 			shellTerminalHandleId?: string;
 		}>,
 		xtermMounts: { value: 0 },
@@ -134,7 +133,7 @@ vi.mock("./XtermTerminal", () => ({
 vi.mock("../hooks/useTerminalSession", () => ({
 	useTerminalSession: (
 		_session: WorkspaceSession | undefined,
-		options: { coverInitialReplay?: boolean; createMux?: () => unknown; exitNotice?: string; waitForInitialOutput?: boolean; shellTerminalHandleId?: string },
+		options: { coverInitialReplay?: boolean; createMux?: () => unknown; exitNotice?: string; shellTerminalHandleId?: string },
 	) => {
 		terminalSessionOptions.push(options);
 		return {
@@ -222,7 +221,6 @@ function renderPane(
 	inputRequest?: { id: number; data: string },
 	onInputRequestResult?: (id: number, accepted: boolean) => void,
 	terminalTarget?: TerminalTarget,
-	onTerminalContentReadyChange?: (ready: boolean) => void,
 	onLinkOpen?: (uri: string) => void,
 ) {
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -236,7 +234,6 @@ function renderPane(
 					fontSize={12}
 					inputRequest={inputRequest}
 					onInputRequestResult={onInputRequestResult}
-					onTerminalContentReadyChange={onTerminalContentReadyChange}
 					onLinkOpen={onLinkOpen}
 					session={session}
 					terminalTarget={terminalTarget}
@@ -1340,7 +1337,7 @@ describe("terminal link preview", () => {
 
 	it("uses the standalone terminal's link handler when supplied", () => {
 		const onLinkOpen = vi.fn();
-		const view = renderPane(undefined, undefined, undefined, { kind: "shell", handleId: "cline-login", generation: "2026-11-22T00:00:00Z", title: "Cline login" }, undefined, onLinkOpen);
+		const view = renderPane(undefined, undefined, undefined, { kind: "shell", handleId: "cline-login", generation: "2026-11-22T00:00:00Z", title: "Cline login" }, onLinkOpen);
 		try {
 			act(() => terminalLinkHandler?.("https://app.cline.bot/auth/device"));
 			expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://app.cline.bot/auth/device");

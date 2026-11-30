@@ -26,14 +26,11 @@ vi.mock("../lib/api-client", () => ({
 
 vi.mock("./ProjectSettingsForm", () => ({
 	ProjectSettingsForm: ({
-		cloudOrgId,
 		onSaveState,
 	}: {
-		cloudOrgId?: string;
 		onSaveState?: (state: ProjectSettingsSaveState) => void;
 	}) => (
 		<>
-			{cloudOrgId ? <div data-testid="cloud-project-settings">{cloudOrgId}</div> : null}
 			<button
 				type="button"
 				onClick={() =>

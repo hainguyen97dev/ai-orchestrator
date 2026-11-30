@@ -275,7 +275,7 @@ type CloneProjectHandler = (input: {
 	signal?: AbortSignal;
 }) => Promise<void>;
 type InitializeProjectHandler = (path: string) => Promise<void>;
-type RemoveProjectHandler = (projectId: string, cloud: boolean) => void;
+type RemoveProjectHandler = (projectId: string) => void;
 type ImportValidationResult = components["schemas"]["ImportValidationResult"];
 type RepoGitStatus = components["schemas"]["RepoGitStatus"];
 
@@ -398,7 +398,7 @@ it("shows the creation order before the new project snapshot arrives and preserv
 	const alpha = { ...workspace, id: "alpha", name: "Alpha", sessions: [] };
 	const beta = { ...workspace, id: "beta", name: "Beta", sessions: [] };
 	const newest = { ...workspace, id: "zulu", name: "Zulu", sessions: [] };
-	const olderCloud = { ...workspace, id: "older-cloud", name: "Older cloud", kind: "cloud" as const, sessions: [] };
+	const older = { ...workspace, id: "older-project", name: "Older project", sessions: [] };
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const noop = vi.fn().mockResolvedValue(undefined);
 	const tree = (workspaces: WorkspaceSummary[]) => (
@@ -410,13 +410,13 @@ it("shows the creation order before the new project snapshot arrives and preserv
 	useSidebarOrderStore.getState().setProjectOrder(["beta", "alpha", "zulu"]);
 	const view = render(tree([alpha, beta]));
 	act(() => useSidebarOrderStore.getState().moveProjectToTop("zulu"));
-	view.rerender(tree([alpha, beta, olderCloud, newest]));
+	view.rerender(tree([alpha, beta, older, newest]));
 	const ids = () => Array.from(document.querySelectorAll("[data-project-drop-target][data-project-id]"), (row) => row.getAttribute("data-project-id"));
-	expect(ids()).toEqual(["zulu", "older-cloud", "beta", "alpha"]);
+	expect(ids()).toEqual(["zulu", "older-project", "beta", "alpha"]);
 	view.rerender(tree([]));
-	view.rerender(tree([alpha, beta, olderCloud, newest]));
-	expect(ids()).toEqual(["zulu", "older-cloud", "beta", "alpha"]);
-	expect(JSON.parse(window.localStorage.getItem("ao.sidebar.project-order") ?? "null")).toEqual(["zulu", "older-cloud", "beta", "alpha"]);
+	view.rerender(tree([alpha, beta, older, newest]));
+	expect(ids()).toEqual(["zulu", "older-project", "beta", "alpha"]);
+	expect(JSON.parse(window.localStorage.getItem("ao.sidebar.project-order") ?? "null")).toEqual(["zulu", "older-project", "beta", "alpha"]);
 });
 
 it.each(["invalid JSON", '{"unexpected":true}', '[4,null]'])("ignores invalid saved project order: %s", (saved) => {
@@ -861,7 +861,7 @@ describe("Sidebar", () => {
 
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		// The fixture has no kind, like a row from an older daemon: still a local row.
-		await waitFor(() => expect(onRemoveProject).toHaveBeenCalledWith("proj-1", false));
+		await waitFor(() => expect(onRemoveProject).toHaveBeenCalledWith("proj-1"));
 		// The shell leaves the project's page only when it is open (useRemoveProject).
 		expect(navigateMock).not.toHaveBeenCalled();
 	});
@@ -1042,16 +1042,11 @@ describe("Sidebar", () => {
 	it("shows the Sessions section with its + before any standalone session exists", async () => {
 		const user = userEvent.setup();
 		renderSidebar({
-			workspaces: [
-				workspace,
-				{ id: "agent-refused", name: "Refused start", kind: "cloud", cloudOrgId: "org-1", standaloneAgent: true, path: "", sessions: [] },
-			],
+			workspaces: [workspace],
 		});
 
 		const section = document.querySelector("[data-scratchpad-section]") as HTMLElement;
 		expect(within(section).getByRole("button", { name: "Sessions" })).toBeInTheDocument();
-		expect(within(section).queryByText("Refused start")).toBeNull();
-		expect(document.querySelector('li[data-project-id="agent-refused"]')).toBeNull();
 		await user.click(within(section).getByRole("button", { name: "Open a new agent" }));
 		expect(useUiStore.getState().newTaskRequest?.projectId).toBe(STANDALONE_WORKSPACE_ID);
 	});

@@ -375,7 +375,6 @@ describe("ChatMarkdown", () => {
 		await waitFor(() => expect(screen.getByTestId("session-link-preview")).toBeInTheDocument());
 		expect(sessionPreview).toHaveBeenCalledWith({
 			href: "ao://sessions/project/session",
-			sourceKind: undefined,
 			onOpen: expect.any(Function),
 		});
 

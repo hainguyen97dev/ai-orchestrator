@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-	CLOUD_PROJECT_KIND,
 	STANDALONE_WORKSPACE_ID,
 	type SessionArtifact,
 	type WorkspaceSession,
 	type WorkspaceSummary,
 } from "../types/workspace";
-import { artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactType, canChangeSessionArtifacts, filterArtifactGroups, groupArtifactsByProject } from "./artifacts";
+import { artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactType, filterArtifactGroups, groupArtifactsByProject } from "./artifacts";
 
 function artifact(name: string, updatedAt: string, kind: SessionArtifact["kind"] = "markdown"): SessionArtifact {
 	return { kind, name, path: name, size: 10, updatedAt, ...(kind === "html" ? { previewUrl: `http://preview/${name}` } : {}) };
@@ -146,29 +145,12 @@ describe("groupArtifactsByProject", () => {
 
 		expect(groups[0].rows).toEqual([expect.objectContaining({ name: "old-report.md", sessionTitle: "Orchestrator", archived: true })]);
 	});
-
-	it("includes cloud projects' artifacts", () => {
-		const [group] = groupArtifactsByProject([
-			workspace("cloud", "cloud-project", [
-				session("c-1", [artifact("cloud.md", "2026-10-09T10:00:00Z")], { cloud: { orgId: "org-1" } }),
-			], { kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1" }),
-		]);
-
-		expect(group).toMatchObject({ id: "cloud", isScratchpad: false });
-		expect(group.rows[0]).toMatchObject({ name: "cloud.md", sessionId: "c-1", projectId: "cloud", cloud: { orgId: "org-1" } });
-	});
-
 });
 
 
 describe("artifactOwner", () => {
-	it("counts a cloud session started by someone else as shared, everything else as mine", () => {
-		expect(artifactOwner({}, "me")).toBe("mine");
-		expect(artifactOwner({ cloud: { orgId: "o", createdByUserId: "me" } }, "me")).toBe("mine");
-		expect(artifactOwner({ cloud: { orgId: "o", createdByUserId: "maya" } }, "me")).toBe("shared");
-		// Unknown until this person's ID is read, or with no creator on record.
-		expect(artifactOwner({ cloud: { orgId: "o", createdByUserId: "maya" } }, undefined)).toBe("mine");
-		expect(artifactOwner({ cloud: { orgId: "o" } }, "me")).toBe("mine");
+	it("counts every artifact as mine", () => {
+		expect(artifactOwner()).toBe("mine");
 	});
 });
 
@@ -179,9 +161,9 @@ describe("filterArtifactGroups", () => {
 			session("ao-2", [artifact("notes.md", "2026-10-10T10:00:00Z")], { title: "Review pricing" }),
 		]),
 		workspace("px0", "px0", [session("px0-1", [artifact("metrics.html", "2026-10-11T12:00:00Z", "html")])]),
-		workspace("cloud", "cloud-project", [
-			session("c-1", [artifact("report.pdf", "2026-10-09T10:00:00Z", "file"), artifact("chart.png", "2026-10-09T09:00:00Z", "file"), artifact("demo.mp4", "2026-10-09T08:00:00Z", "file")], { cloud: { orgId: "org-1" } }),
-		], { kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1" }),
+		workspace("media", "media-project", [
+			session("m-1", [artifact("report.pdf", "2026-10-09T10:00:00Z", "file"), artifact("chart.png", "2026-10-09T09:00:00Z", "file"), artifact("demo.mp4", "2026-10-09T08:00:00Z", "file")]),
+		]),
 	]);
 	const names = (filtered: ReturnType<typeof filterArtifactGroups>) => filtered.flatMap((group) => group.rows.map((row) => row.name));
 
@@ -194,36 +176,31 @@ describe("filterArtifactGroups", () => {
 		expect(filterArtifactGroups(groups, { query: "", projectIds: ["px0"] }).map((group) => group.id)).toEqual(["px0"]);
 	});
 
-	it("keeps only artifacts on this machine or only cloud ones", () => {
-		expect(filterArtifactGroups(groups, { query: "", location: "local" }).map((group) => group.id)).toEqual(["px0", "ao"]);
-		expect(names(filterArtifactGroups(groups, { query: "", location: "cloud" }))).toEqual(["report.pdf", "chart.png", "demo.mp4"]);
+	it("keeps only artifacts on this machine", () => {
+		expect(filterArtifactGroups(groups, { query: "", location: "local" }).map((group) => group.id)).toEqual(["px0", "ao", "media"]);
 	});
 
-	it("keeps only my artifacts or only ones shared with me, and only pinned ones", () => {
-		const shared = groupArtifactsByProject([
+	it("keeps only ones matching the pinned filter", () => {
+		const local = groupArtifactsByProject([
 			workspace("ao", "agent-orchestrator", [session("ao-1", [artifact("local.md", "2026-10-09T10:00:00Z")])]),
-			workspace("cloud", "cloud-project", [
-				session("c-1", [artifact("mine.md", "2026-10-09T11:00:00Z")], { cloud: { orgId: "org-1", createdByUserId: "me" } }),
-				session("c-2", [artifact("theirs.md", "2026-10-09T12:00:00Z")], { cloud: { orgId: "org-1", createdByUserId: "maya" } }),
-			], { kind: CLOUD_PROJECT_KIND, cloudOrgId: "org-1" }),
 		]);
-		expect(names(filterArtifactGroups(shared, { query: "", owner: "shared", cloudUserId: "me" }))).toEqual(["theirs.md"]);
-		expect(names(filterArtifactGroups(shared, { query: "", owner: "mine", cloudUserId: "me" })).sort()).toEqual(["local.md", "mine.md"]);
 		const pinned = new Set([artifactKey({ sessionId: "ao-1", path: "local.md" })]);
-		expect(names(filterArtifactGroups(shared, { query: "", onlyKeys: pinned }))).toEqual(["local.md"]);
+		expect(names(filterArtifactGroups(local, { query: "", onlyKeys: pinned }))).toEqual(["local.md"]);
+		expect(filterArtifactGroups(local, { query: "", onlyKeys: new Set() })).toEqual([]);
+		expect(names(filterArtifactGroups(local, { query: "", owner: "mine" }))).toEqual(["local.md"]);
+		expect(filterArtifactGroups(local, { query: "", owner: "shared" })).toEqual([]);
 	});
 
 	it("counts each location under the other filters, ignoring the chosen location", () => {
 		const counts = artifactLocationCounts(groups, { query: "", location: "local", types: ["document"] });
-		expect(Object.fromEntries(counts)).toEqual({ all: 4, local: 3, cloud: 1 });
+		expect(Object.fromEntries(counts)).toEqual({ all: 4, local: 4 });
 	});
 
 	it("keeps only the chosen file type, together with the other filters", () => {
 		expect(names(filterArtifactGroups(groups, { query: "", types: ["document"] }))).toEqual(["metrics.html", "artifacts-user-flow.html", "notes.md", "report.pdf"]);
 		expect(names(filterArtifactGroups(groups, { query: "", projectIds: ["ao"], types: ["document"] }))).toEqual(["artifacts-user-flow.html", "notes.md"]);
 		expect(names(filterArtifactGroups(groups, { query: "", types: ["image"] }))).toEqual(["chart.png"]);
-		expect(names(filterArtifactGroups(groups, { query: "", location: "cloud", types: ["video"] }))).toEqual(["demo.mp4"]);
-		expect(filterArtifactGroups(groups, { query: "", location: "local", types: ["video"] })).toEqual([]);
+		expect(names(filterArtifactGroups(groups, { query: "", projectIds: ["media"], types: ["video"] }))).toEqual(["demo.mp4"]);
 	});
 
 
@@ -236,7 +213,7 @@ describe("filterArtifactGroups", () => {
 	it("keeps rows matching any value chosen in a filter, and every filter together", () => {
 		expect(filterArtifactGroups(groups, { query: "", projectIds: ["px0", "ao"] }).map((group) => group.id)).toEqual(["px0", "ao"]);
 		expect(names(filterArtifactGroups(groups, { query: "", types: ["image", "video"] }))).toEqual(["chart.png", "demo.mp4"]);
-		expect(names(filterArtifactGroups(groups, { query: "", projectIds: ["cloud", "px0"], types: ["image", "video"] }))).toEqual(["chart.png", "demo.mp4"]);
+		expect(names(filterArtifactGroups(groups, { query: "", projectIds: ["media", "px0"], types: ["image", "video"] }))).toEqual(["chart.png", "demo.mp4"]);
 		expect(names(filterArtifactGroups(groups, { query: "", projectIds: ["px0"], types: ["image"] }))).toEqual([]);
 	});
 
@@ -260,22 +237,6 @@ describe("artifactType", () => {
 });
 
 
-describe("canChangeSessionArtifacts", () => {
-	it("gives a cloud session's files to the person who started it, and only them", () => {
-		expect(canChangeSessionArtifacts({ orgId: "org-1", createdByUserId: "u-1" }, "u-1")).toBe(true);
-		expect(canChangeSessionArtifacts({ orgId: "org-1", createdByUserId: "u-1" }, "u-2")).toBe(false);
-		expect(canChangeSessionArtifacts({ orgId: "org-1", createdByUserId: "u-1" }, undefined)).toBe(false);
-	});
-
-	it("always gives a local session's files to this person", () => {
-		expect(canChangeSessionArtifacts(undefined, undefined)).toBe(true);
-	});
-
-	it("leaves the decision to a control plane too old to name the creator", () => {
-		expect(canChangeSessionArtifacts({ orgId: "org-1" }, "u-2")).toBe(true);
-	});
-});
-
 describe("artifactKey", () => {
 	it("keeps this computer's key as it was, so saved pins still match", () => {
 		expect(artifactKey({ sessionId: "ao-1", path: "plan.md" })).toBe(JSON.stringify(["ao-1", "plan.md"]));
@@ -283,9 +244,8 @@ describe("artifactKey", () => {
 });
 
 describe("artifactLocation", () => {
-	it("is this computer or the cloud", () => {
-		expect(artifactLocation({}, { cloud: false })).toBe("local");
-		expect(artifactLocation({ cloud: { orgId: "org-1" } }, { cloud: false })).toBe("cloud");
+	it("is this computer", () => {
+		expect(artifactLocation()).toBe("local");
 	});
 });
 

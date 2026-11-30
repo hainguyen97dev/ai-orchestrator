@@ -90,8 +90,6 @@ describe("app i18next instance", () => {
 			const catalog = allCatalogs[locale] as unknown as Record<string, string>;
 			expect(catalog["settings.harness"], locale).toBe(agentLabels[locale]);
 			expect(catalog["settings.agents"], locale).toBe(catalog["settings.codexAccounts.title"]);
-			expect(catalog["settings.cloudAgents.connect"], locale).not.toContain("Harness");
-			expect(catalog["settings.cloudAgents.description"], locale).not.toContain("Harness");
 			for (const key of ["settings.harness.viewLabel", "agentSelector.manageCloud"]) {
 				expect(catalog[key], `${locale}: ${key}`).not.toMatch(/harness|ハーネス|하네스/i);
 			}
@@ -100,10 +98,9 @@ describe("app i18next instance", () => {
 		expect(enMessages["settings.harness.viewLabel"]).toBe("Agent logins");
 		expect(enMessages["agentSelector.manageCloud"]).toBe("Manage agent connections…");
 		expect(enMessages["newTask.openHarnessSettings"]).toBe("Open Agents settings");
-		expect(enMessages["createProject.openHarnessSettings"]).toBe("Go to Agents settings");
 		const turkish = allCatalogs.tr as unknown as Record<string, string>;
 		const chinese = allCatalogs["zh-CN"] as unknown as Record<string, string>;
-		for (const key of ["settings.harness.viewLabel", "agentSelector.manage", "agentSelector.manageCloud", "newTask.openHarnessSettings", "createProject.openHarnessSettings", "usage.limits.emptyBody", "usage.limits.openSettings", "artifacts.noAgent.action", "inspector.resumeAuthRequired", "newTask.agentNotInstalled"]) {
+		for (const key of ["settings.harness.viewLabel", "agentSelector.manage", "agentSelector.manageCloud", "newTask.openHarnessSettings", "usage.limits.emptyBody", "usage.limits.openSettings", "artifacts.noAgent.action", "inspector.resumeAuthRequired", "newTask.agentNotInstalled"]) {
 			expect(turkish[key], `tr: ${key}`).toMatch(/ajan/i);
 			expect(chinese[key], `zh-CN: ${key}`).toContain("智能体");
 		}
@@ -196,19 +193,6 @@ describe("app i18next instance", () => {
 			"22 черновика",
 			"25 черновиков",
 		]);
-	});
-
-	it("localizes Cloud project setup and settings copy that only had inline English defaults", () => {
-		const german = createAppI18n("de");
-		// The call sites pass an English defaultValue, which must not win over the catalog.
-		expect(german.t("settings.cloudProject.agentStartsIn", { defaultValue: "Agent starts in" })).toBe("Agent startet in");
-		expect(german.t("cloudRepos.problemLimit", { defaultValue: "A project can have at most {{count}} additional repositories.", count: 5 }))
-			.toBe("Ein Projekt kann höchstens 5 zusätzliche Repositorys haben.");
-		const japanese = createAppI18n("ja");
-		expect(japanese.t("coder.template.label", { defaultValue: "Template" })).toBe("テンプレート");
-		expect(japanese.t("cloudRepos.remove", { defaultValue: "Remove {{name}}", name: "acme/web" })).toBe("acme/web を削除");
-		const russian = createAppI18n("ru");
-		expect(russian.t("cloudRepos.problemLimit", { count: 21 })).toBe("У проекта может быть не больше 21 дополнительных репозиториев.");
 	});
 
 	it("provides Chinese copy for the remaining audited shell surfaces", () => {

@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 	context: vi.fn(),
 	status: undefined as SessionInterfaceTransitionStatus | undefined,
 	settling: false,
-	meUserId: "user-1" as string | undefined,
 }));
 
 vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { chatHarnesses: ["claude-code", "codex", "gemini", "cursor", "hermes"] } }) }));
@@ -44,7 +43,7 @@ vi.mock("./useSessionInterfaceTransition", async (importOriginal) => ({
 	},
 }));
 
-const cloudSession: WorkspaceSession = {
+const baseSession: WorkspaceSession = {
 	id: "session-1",
 	workspaceId: "project-1",
 	workspaceName: "Project",
@@ -55,7 +54,6 @@ const cloudSession: WorkspaceSession = {
 	status: "idle",
 	updatedAt: "2026-10-01T00:00:00Z",
 	prs: [],
-	cloud: { orgId: "org-1", createdByUserId: "user-1" },
 };
 
 type SwitchControl = ReactElement<{ children: ReactElement<{ onClick: () => void; transition?: unknown; onCancel?: () => void }> }> | null;
@@ -66,7 +64,7 @@ function requestSwitch(control: SwitchControl) {
 	act(() => control.props.children.props.onClick());
 }
 
-describe("useSessionInterfaceSwitch Cloud handoff", () => {
+describe("useSessionInterfaceSwitch handoff", () => {
 	beforeEach(() => {
 		localStorage.clear();
 		mocks.getSession.mockReset();
@@ -76,12 +74,11 @@ describe("useSessionInterfaceSwitch Cloud handoff", () => {
 		mocks.context.mockReset();
 		mocks.status = { supported: true, targetMode: "chat" };
 		mocks.settling = false;
-		mocks.meUserId = "user-1";
 	});
 
 	it.each(["chat", "tui"] as const)("asks before an idle Hermes %s switch can reset context", (mode) => {
 		mocks.status = { supported: true, targetMode: mode === "chat" ? "tui" : "chat" };
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, provider: "hermes", mode }));
 		requestSwitch(result.current.switchControl as SwitchControl);
 		expect(mocks.start).not.toHaveBeenCalled();
@@ -107,7 +104,7 @@ describe("useSessionInterfaceSwitch Cloud handoff", () => {
 				updatedAt: "2026-10-01T00:00:01Z",
 			},
 		};
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, mode: "chat" }));
 		expect(result.current.optimisticTarget).toBeUndefined();
 		expect(result.current.controllerTransitioning).toBe(false);
@@ -116,7 +113,7 @@ describe("useSessionInterfaceSwitch Cloud handoff", () => {
 	it.each(["claude-code", "codex", "gemini", "cursor"] as const)("shows the terminal again when the daemon refuses a %s switch to Chat", async (provider) => {
 		mocks.status = { supported: true, targetMode: "chat" };
 		mocks.start.mockRejectedValueOnce(new Error("handoff refused"));
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, provider, mode: "tui", status: "idle" }));
 		requestSwitch(result.current.switchControl as SwitchControl);
 		await waitFor(() => expect(mocks.start).toHaveBeenCalled());
@@ -149,14 +146,14 @@ describe("useSessionInterfaceSwitch Cloud handoff", () => {
 		["target_starting", true],
 	] as const)("queues chat sends during an account move in %s: %s", (phase, queues) => {
 		mocks.status = accountMove("chat", phase);
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, mode: "chat" }));
 		expect(result.current.accountMoveQueues).toBe(queues);
 	});
 
 	it.each(["chat", "tui"] as const)("keeps the %s surface and its content during an account move", (mode) => {
 		mocks.status = accountMove(mode, "target_starting");
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, mode }));
 		// Not an arrival: the conversation or terminal on screen stays.
 		expect(result.current.optimisticTarget).toBeUndefined();
@@ -183,17 +180,9 @@ describe("useSessionInterfaceSwitch Cloud handoff", () => {
 				updatedAt: "2026-10-01T00:00:01Z",
 			},
 		};
-		const { cloud: _cloud, ...localSession } = cloudSession;
+		const localSession = baseSession;
 		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, mode: "tui" }));
 		expect(result.current.optimisticTarget).toBeUndefined();
 		expect(result.current.renderedMode).toBe("tui");
 	});
-
-
-
-
-
-
-
-
 });

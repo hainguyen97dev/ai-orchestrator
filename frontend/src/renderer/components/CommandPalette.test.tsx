@@ -266,9 +266,6 @@ beforeEach(() => {
 	delete ctx.workspaces[0].kind;
 	ctx.workspaces[1].orchestratorAgent = "codex";
 	delete ctx.workspaces[1].kind;
-	for (const session of ctx.workspaces.flatMap((workspace) => workspace.sessions)) {
-		delete session.cloud;
-	}
 	ctx.workspaces[0].sessions[0].prs = [];
 	navigateMock.mockReset();
 	spawnMock.mockReset();
@@ -572,23 +569,6 @@ describe("CommandPalette content search", () => {
 		expect(screen.queryByText(rowTitle("Removed session hit"))).not.toBeInTheDocument();
 		expect(screen.queryByText(rowTitle("Unbound conversation hit"))).not.toBeInTheDocument();
 		expect(navigateMock).not.toHaveBeenCalled();
-	});
-
-	it.each(["cloud"])("does not open a local chat hit in a %s session with the same ID", async (location) => {
-		const localSession = ctx.workspaces[0].sessions[0];
-		const originalSessions = ctx.workspaces[1].sessions;
-		ctx.workspaces[1].sessions = [{ ...localSession, id: "local-result", workspaceId: "proj-2" }];
-		if (location === "cloud") ctx.workspaces[0].kind = "cloud";
-		try {
-			mockSearch([], [], [chatHit, { ...chatHit, messageId: "local", sessionId: "local-result", title: "Local chat hit" }]);
-			renderPalette();
-			act(() => useUiStore.getState().setCommandPaletteOpen(true));
-			fireEvent.change(await screen.findByPlaceholderText(/search sessions/i), { target: { value: "close palette" } });
-			await screen.findByText(rowTitle("Local chat hit"), {}, { timeout: 2_000 });
-			expect(screen.queryByText(rowTitle("Palette cleanup"))).not.toBeInTheDocument();
-		} finally {
-			ctx.workspaces[1].sessions = originalSessions;
-		}
 	});
 
 	it.each([

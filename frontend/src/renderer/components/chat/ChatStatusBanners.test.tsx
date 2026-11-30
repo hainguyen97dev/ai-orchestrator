@@ -69,12 +69,6 @@ describe("ReauthBanner", () => {
 		expect(screen.getByRole("button", { name: "Log in again" })).toBeDisabled();
 	});
 
-	it("logs a cloud session in on the cloud connection", async () => {
-		render(<ReauthBanner account={failed} harness="codex" cloud />);
-		await userEvent.click(screen.getByRole("button", { name: "Log in again" }));
-		expect(openGlobalSettings).toHaveBeenCalledWith("harness", expect.objectContaining({ focusAgentId: "codex", harnessView: "cloud" }));
-	});
-
 	it("stays silent for an account with no credential demand", () => {
 		const { container } = render(
 			<ReauthBanner account={{ authMode: "chatgpt", planLabel: "Pro" }} harness="codex" />,

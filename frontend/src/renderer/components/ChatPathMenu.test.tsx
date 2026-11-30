@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 const paths = ["src/a file.ts"];
 const reference = "/other-project/src/a file.ts:12";
 
-function chat(text: string, source: { remoteHost?: boolean; sessionLinkSourceKind?: "cloud" } = {}) {
+function chat(text: string, source: { remoteHost?: boolean } = {}) {
 	const openFile = vi.fn();
 	render(<ChatLinkProvider sessionId="session-1" onFileOpen={openFile} workspacePaths={paths} {...source}>
 		<ChatMarkdown text={text} />
@@ -96,8 +96,7 @@ describe("chat path menus", () => {
 
 	it.each([
 		{ remoteHost: true },
-		{ sessionLinkSourceKind: "cloud" as const },
-	])("never calls local handoff for remote/cloud paths: %j", async (source) => {
+	])("never calls local handoff for remote paths: %j", async (source) => {
 		const getState = vi.spyOn(aoBridge.editorHandoff, "getState");
 		const action = vi.spyOn(aoBridge.editorHandoff, "pathAction");
 		const copy = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);

@@ -29,7 +29,6 @@ const routeMocks = vi.hoisted(() => ({
 	markAutoLoginOffered: vi.fn(),
 	closeTerminal: vi.fn(),
 	createProject: vi.fn(),
-	cloudEnabled: false,
 	migrationOfferShown: false,
 	captureRendererEvent: vi.fn().mockResolvedValue(true),
 }));
@@ -112,7 +111,6 @@ beforeEach(() => {
 	routeMocks.markAutoLoginOffered.mockReset();
 	routeMocks.closeTerminal.mockReset();
 	routeMocks.createProject.mockReset().mockResolvedValue(undefined);
-	routeMocks.cloudEnabled = false;
 	routeMocks.migrationOfferShown = false;
 	routeMocks.captureRendererEvent.mockClear();
 	vi.spyOn(aoBridge.appState, "getExperimentCohort").mockResolvedValue(0);
@@ -141,10 +139,9 @@ describe("shell index route", () => {
 	});
 
 
-	it.each([{ developerMode: false }, { developerMode: true }])("keeps standalone creation while Cloud is off: %j", ({ developerMode }) => {
+	it.each([{ developerMode: false }, { developerMode: true }])("keeps standalone creation: %j", ({ developerMode }) => {
 		useUiStore.setState({ developerMode });
-		routeMocks.cloudEnabled = false;
-		render(<HomePage />);
+			render(<HomePage />);
 
 		fireEvent.click(screen.getByRole("button", { name: "Start a standalone agent" }));
 		expect(useUiStore.getState().newTaskRequest?.projectId).toBe(STANDALONE_WORKSPACE_ID);
@@ -154,7 +151,6 @@ describe("shell index route", () => {
 
 	it("renders the home page instead of redirecting to a scratch board when projects exist", async () => {
 		useUiStore.setState({ developerMode: true });
-		routeMocks.cloudEnabled = true;
 		routeMocks.workspaces = [
 			{
 				id: "scratch",

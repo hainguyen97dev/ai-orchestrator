@@ -1,5 +1,4 @@
 import { upgradeExcerpt } from "../../lib/chat-excerpt-snapshot";
-import { CLOUD_CHAT_MESSAGE_BYTES } from "../../../shared/chat-excerpt";
 import { appI18n } from "../../i18n/instance";
 import { purgeFileAttachmentsForSession } from "../../hooks/useFileAttachments";
 import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
@@ -41,6 +40,8 @@ import {
 	clearLexicalEditor,
 	drawnComposerPlaceholder as drawnPlaceholder,
 } from "../../test/lexical";
+
+const LOWER_CHAT_MESSAGE_BYTES = 64 * 1024;
 
 // Every button in the composer relies on the shared styled Tooltip, which needs
 // a TooltipProvider ancestor. `wrapper` survives `rerender`, so every render call
@@ -244,28 +245,6 @@ describe("send keys", () => {
 		await waitFor(() => expect(readChatSessionDraft(sessionId).composer.fileReferences).toEqual([expect.objectContaining({ id: ref.id })]));
 		expect(onSend.mock.calls[0][5]).toBeUndefined();
 	});
-	it("cancels a Cloud upload from its chip, never holds the page for it, and lets the message go", async () => {
-		const sessionId = "composer-cloud-cancel";
-		const signals: AbortSignal[] = [];
-		const stage = vi.fn((_payloads: unknown, signal?: AbortSignal) => new Promise<string[]>((_resolve, reject) => {
-			signals.push(signal!);
-			signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
-		}));
-		const { onSend, field } = renderComposer({ draftSessionId: sessionId, onStageAttachments: stage, cloudAttachments: { maxBytes: 25 * 1024 * 1024 } });
-		fireEvent.paste(field, { clipboardData: clipboardData([textFile("stalled.txt")]) });
-		expect(await screen.findByRole("status", { name: "Attaching stalled.txt" })).toBeInTheDocument();
-		await waitFor(() => expect(stage).toHaveBeenCalled());
-		// Main carries the upload: a reload must not raise a confirmation that blocks it.
-		expect(getChatDraftBoundaries(sessionId)).not.toContain("pending-attachments");
-		await userEvent.click(screen.getByRole("button", { name: "Cancel attaching stalled.txt" }));
-		expect(signals[0]?.aborted).toBe(true);
-		await waitFor(() => expect(screen.queryByRole("status", { name: "Attaching stalled.txt" })).not.toBeInTheDocument());
-		expect(screen.queryByRole("button", { name: "Remove stalled.txt" })).not.toBeInTheDocument();
-		await typeInComposer(field, "without the file");
-		await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
-		fireEvent.keyDown(field, { key: "Enter" });
-		await waitFor(() => expect(onSend).toHaveBeenCalledWith("without the file", undefined, expect.any(String)));
-	});
 	it("still asks before leaving while a local file is staged", async () => {
 		const sessionId = "composer-local-pending";
 		const stage = vi.fn(() => new Promise<string[]>(() => undefined));
@@ -273,25 +252,6 @@ describe("send keys", () => {
 		fireEvent.paste(field, { clipboardData: clipboardData([textFile("slow.txt")]) });
 		await waitFor(() => expect(getChatDraftBoundaries(sessionId)).toContain("pending-attachments"));
 		expect(screen.getByRole("button", { name: "Cancel attaching slow.txt" })).toBeInTheDocument();
-	});
-	it("shows the control plane's reason a Cloud file was not attached", async () => {
-		const stage = vi.fn(async (payloads: { name?: string }[]) => {
-			if (payloads[0]?.name === "gone.txt") throw new Error("This session was deleted. Restore it to continue.");
-			return ["ao-cloud-attachment:6f1c2a8e-0b1d-4c3e-9f5a-2d7e8b9c0a11/kept.txt"];
-		});
-		const { field } = renderComposer({ draftSessionId: "composer-cloud-reason", onStageAttachments: stage, cloudAttachments: { maxBytes: 25 * 1024 * 1024 } });
-		fireEvent.paste(field, { clipboardData: clipboardData([textFile("gone.txt"), textFile("kept.txt")]) });
-		expect(await screen.findByText("Couldn’t attach gone.txt: This session was deleted. Restore it to continue.")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Remove kept.txt" })).toBeInTheDocument();
-		expect(screen.queryByText(/Nothing was attached/)).not.toBeInTheDocument();
-	});
-	it("refuses a file over AO Cloud's limit before it uploads", async () => {
-		const stage = vi.fn().mockResolvedValue(["ao-cloud-attachment:a/big.bin"]);
-		const { field } = renderComposer({ draftSessionId: "composer-cloud-limit", onStageAttachments: stage, cloudAttachments: { maxBytes: 25 * 1024 * 1024 } });
-		const big = new File([new Uint8Array(25 * 1024 * 1024 + 1)], "big.bin", { type: "application/octet-stream" });
-		fireEvent.paste(field, { clipboardData: clipboardData([big]) });
-		expect(await screen.findByText("Each file must be under 25 MB.")).toBeInTheDocument();
-		expect(stage).not.toHaveBeenCalled();
 	});
 	it("stages a file far over the old 50 MB cap without reading it", async () => {
 		const stage = vi.fn().mockResolvedValue([".ao/attachments/attachment-x.mov"]);
@@ -3650,7 +3610,7 @@ it.each([
 
 it.each([
 	{ destination: "local", messageByteLimit: undefined, accepts: true },
-	{ destination: "cloud", messageByteLimit: CLOUD_CHAT_MESSAGE_BYTES, accepts: false },
+	{ destination: "lower", messageByteLimit: LOWER_CHAT_MESSAGE_BYTES, accepts: false },
 ].flatMap(destination => ["excerpt", "file"].map(annotation => ({ ...destination, annotation }))))(
 	"uses the $destination budget for a 70 KiB question with a captured $annotation", async ({ destination, messageByteLimit, accepts, annotation }) => {
 		const sessionId = `budget-${destination}-${annotation}`;
@@ -3680,7 +3640,7 @@ it("keeps a frozen retry unchanged after the destination budget is lowered", asy
 	prepareChatComposerDelivery(sessionId, { kind: "send", composerText: text, requestText: text, attachments: [], excerpts: EXCERPTS, clientMessageId: "frozen-budget-receipt" });
 	const onSend = vi.fn().mockResolvedValue(undefined);
 	const frozen = structuredClone(readChatSessionDraft(sessionId).composer.delivery);
-	render(<ChatComposer parkUnsentSends={false} draftSessionId={sessionId} onSend={onSend} messageByteLimit={CLOUD_CHAT_MESSAGE_BYTES} />);
+	render(<ChatComposer parkUnsentSends={false} draftSessionId={sessionId} onSend={onSend} messageByteLimit={LOWER_CHAT_MESSAGE_BYTES} />);
 	await userEvent.click(await screen.findByRole("button", { name: "Retry message safely" }));
 	await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
 	expect(onSend.mock.calls[0][0]).toBe(frozen!.requestText);
