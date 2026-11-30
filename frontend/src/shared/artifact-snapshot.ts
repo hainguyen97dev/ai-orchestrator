@@ -30,7 +30,6 @@ export type ArtifactSnapshotJob = {
 	rawUrl?: string;
 	previewUrl?: string;
 	sessionTitle: string;
-	cloud?: { orgId: string };
 	/** The resolved light or dark theme the card is shown in. */
 	theme: "light" | "dark";
 	/** The named color theme, empty for the default. */
@@ -38,17 +37,10 @@ export type ArtifactSnapshotJob = {
 };
 
 /** What names a snapshot: the file, its version and the theme. Its URLs are not part of it. */
-export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "cloud" | "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme">;
+export type ArtifactSnapshotIdentity = Pick<ArtifactSnapshotJob, "sessionId" | "path" | "updatedAt" | "theme" | "styleTheme">;
 
 const MAX_FIELD = 4_096;
 
-/**
- * Whether the snapshot belongs to the signed-in account rather than to this computer: a Cloud
- * session's, which is reached only while signed in. These are kept apart and cleared on sign-out.
- */
-export function isAccountBoundSnapshot(snapshot: Pick<ArtifactSnapshotIdentity, "cloud">): boolean {
-	return Boolean(snapshot.cloud);
-}
 const FIELDS = ["sessionId", "path", "name", "kind", "updatedAt", "sessionTitle", "styleTheme"] as const;
 const URL_FIELDS = ["inlineUrl", "rawUrl", "previewUrl"] as const;
 
@@ -64,8 +56,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 		if (url !== undefined && (typeof url !== "string" || url.length > MAX_FIELD)) return undefined;
 	}
 	if (!input.sessionId || !input.path || (input.theme !== "light" && input.theme !== "dark")) return undefined;
-	const cloud = input.cloud;
-	if (cloud !== undefined && (typeof cloud !== "object" || cloud === null || typeof (cloud as { orgId?: unknown }).orgId !== "string")) return undefined;
 	return {
 		sessionId: input.sessionId as string,
 		path: input.path as string,
@@ -76,7 +66,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 		inlineUrl: input.inlineUrl as string | undefined,
 		rawUrl: input.rawUrl as string | undefined,
 		previewUrl: input.previewUrl as string | undefined,
-		cloud: cloud ? { orgId: (cloud as { orgId: string }).orgId } : undefined,
 		theme: input.theme,
 		styleTheme: input.styleTheme as string,
 	};
@@ -85,7 +74,6 @@ export function parseArtifactSnapshotJob(value: unknown): ArtifactSnapshotJob | 
 /** The URL a card loads the job's cached image from. Main answers 404 when it is not cached yet. */
 export function artifactSnapshotUrl(identity: ArtifactSnapshotIdentity): string {
 	const params = new URLSearchParams({ s: identity.sessionId, p: identity.path, u: identity.updatedAt, t: identity.theme, y: identity.styleTheme });
-	if (identity.cloud) params.set("o", identity.cloud.orgId);
 	return `${ARTIFACT_SNAPSHOT_SCHEME}://${SNAPSHOT_URL_HOST}/?${params}`;
 }
 
@@ -99,7 +87,6 @@ export function parseArtifactSnapshotUrl(value: string): ArtifactSnapshotIdentit
 		return text !== null && text.length <= MAX_FIELD ? text : undefined;
 	};
 	const [sessionId, path, updatedAt, theme, styleTheme] = [field("s"), field("p"), field("u"), field("t"), field("y")];
-	const orgId = field("o");
 	if (!sessionId || !path || updatedAt === undefined || styleTheme === undefined || (theme !== "light" && theme !== "dark")) return undefined;
-	return { sessionId, path, updatedAt, theme, styleTheme, cloud: orgId !== undefined ? { orgId } : undefined };
+	return { sessionId, path, updatedAt, theme, styleTheme };
 }
