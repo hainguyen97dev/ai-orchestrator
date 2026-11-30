@@ -121,7 +121,6 @@ const OpenChatLink = createContext<{
 	open?: (url: string) => void;
 	openFile?: (path: string, line?: number) => void;
 	remoteHost?: boolean;
-	sessionLinkSourceKind?: "cloud";
 	openSession?: (url: string) => void;
 	workspacePaths: string[];
 	findFile: (reference: string) => string | undefined;
@@ -154,7 +153,6 @@ export function ChatLinkProvider({
 	onLinkOpen,
 	onFileOpen,
 	remoteHost,
-	sessionLinkSourceKind,
 	onSessionLinkOpen,
 	workspacePaths = EMPTY_WORKSPACE_PATHS,
 	children,
@@ -163,7 +161,6 @@ export function ChatLinkProvider({
 	onLinkOpen?: (url: string) => void;
 	onFileOpen?: (path: string, line?: number) => void;
 	remoteHost?: boolean;
-	sessionLinkSourceKind?: "cloud";
 	onSessionLinkOpen?: (url: string) => void;
 	workspacePaths?: string[];
 	children: ReactNode;
@@ -176,12 +173,12 @@ export function ChatLinkProvider({
 	const canOpenFile = Boolean(onFileOpen);
 	const canOpenSession = Boolean(onSessionLinkOpen);
 	const value = useMemo(
-		() => ({ sessionId, open: canOpenLink ? openLink : undefined, openFile: canOpenFile ? openFile : undefined, openSession: canOpenSession ? openSession : undefined, remoteHost, sessionLinkSourceKind, workspacePaths, findFile }),
-		[sessionId, canOpenLink, canOpenFile, canOpenSession, openLink, openFile, openSession, remoteHost, sessionLinkSourceKind, workspacePaths, findFile],
+		() => ({ sessionId, open: canOpenLink ? openLink : undefined, openFile: canOpenFile ? openFile : undefined, openSession: canOpenSession ? openSession : undefined, remoteHost, workspacePaths, findFile }),
+		[sessionId, canOpenLink, canOpenFile, canOpenSession, openLink, openFile, openSession, remoteHost, workspacePaths, findFile],
 	);
 	const pathMenuValue = useMemo(
-		() => ({ sessionId, remote: Boolean(remoteHost || sessionLinkSourceKind === "cloud") }),
-		[sessionId, remoteHost, sessionLinkSourceKind],
+		() => ({ sessionId, remote: Boolean(remoteHost) }),
+		[sessionId, remoteHost],
 	);
 	// The link workspaces come from queries, read only once something in the
 	// chat asks for them. A render without a query client (an isolated tree)
@@ -556,7 +553,7 @@ function InlineLinkFavicon({ href }: { href: string }) {
 
 function MarkdownLinkTarget({ href, children, className, menuPath, node, labelText }: MarkdownLinkProps) {
 	const safeOriginContent = useContext(SafeOriginContent);
-	const { sessionId, open: onLinkOpen, openFile: onFileOpen, openSession: onSessionLinkOpen, remoteHost, sessionLinkSourceKind, workspacePaths, findFile } = useContext(OpenChatLink);
+	const { sessionId, open: onLinkOpen, openFile: onFileOpen, openSession: onSessionLinkOpen, remoteHost, workspacePaths, findFile } = useContext(OpenChatLink);
 	const filePath = href && onFileOpen
 		? workspaceFilePath(href, workspacePaths) ?? findFile(href) ?? explicitWorkspaceFilePath(href)
 		: undefined;
@@ -594,8 +591,8 @@ function MarkdownLinkTarget({ href, children, className, menuPath, node, labelTe
 			onFileOpen={onFileOpen}
 			hoverPreview={sessionLink
 				? () => isSessionLink(href!)
-					? <SessionLinkPreviewCard href={href!} sourceKind={sessionLinkSourceKind} onOpen={onSessionLinkOpen && (() => onSessionLinkOpen(href!))} />
-					: <ArtifactLinkPreviewCard href={href!} sourceKind={sessionLinkSourceKind} />
+					? <SessionLinkPreviewCard href={href!} onOpen={onSessionLinkOpen && (() => onSessionLinkOpen(href!))} />
+					: <ArtifactLinkPreviewCard href={href!} />
 				: pullRequest
 					? () => <PullRequestHoverCard url={href!} onBrowserOpen={onLinkOpen} />
 					: undefined}

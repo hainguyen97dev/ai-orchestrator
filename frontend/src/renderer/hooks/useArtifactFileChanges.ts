@@ -5,14 +5,13 @@ import type { WorkspaceSession } from "../types/workspace";
 
 /**
  * While enabled, rereads a session's open artifact as soon as its file
- * changes, so an agent's edits show without reopening it. A local session's
+ * changes, so an agent's edits show without reopening it. Its
  * files are followed through the daemon's artifact stream.
  */
-export function useArtifactFileChanges(session: Pick<WorkspaceSession, "id" | "cloud">, enabled: boolean) {
+export function useArtifactFileChanges(session: Pick<WorkspaceSession, "id">, enabled: boolean) {
 	const queryClient = useQueryClient();
-	const cloud = Boolean(session.cloud);
 	useEffect(() => {
-		if (!enabled || cloud || !session.id) return;
+		if (!enabled || !session.id) return;
 		return subscribeArtifactFileChanges(session.id, queryClient);
-	}, [cloud, enabled, queryClient, session.id]);
+	}, [enabled, queryClient, session.id]);
 }

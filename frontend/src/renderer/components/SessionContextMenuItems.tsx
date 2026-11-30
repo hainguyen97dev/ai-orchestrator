@@ -57,22 +57,18 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	// orchestrators and remote sessions resume elsewhere, so they skip the check.
 	const canResume = useCanResumeAgent(!session || isOrchestratorSession(session) ? undefined : session);
 	// Remote and Cloud sessions have no local workspace for Electron to hand off.
-	const hasLocalWorkspace = Boolean(session && !session.cloud);
+	const hasLocalWorkspace = Boolean(session);
 	const workspaceEntries = useSessionWorkspaceEntries(hasLocalWorkspace ? session : undefined);
 	const forkSession = useForkSessionFromMenu();
 	// Cloud sessions can't be forked here; for the rest the daemon says
 	// whether this one can, and why not.
-	const forkable = Boolean(session && !session.cloud);
+	const forkable = Boolean(session);
 	const forkOptions = useSessionForkOptions(session, forkable);
 	if (!session) return [];
 
 	const branch = sessionBranchPresentation(session).branch;
 	const showBranch = Boolean(branch) && !isOrchestratorSession(session) && branch !== `session/${session.id}`;
 	const pr = primaryPR(session);
-	// Rename and pin go to whoever owns the session: its daemon, or the control
-	// plane for a Cloud session. A session shared from another organization is
-	// the sharer's to name and lists outside this sidebar's pins.
-	const canRenameAndPin = !session.cloud?.shared;
 	const resume = () => {
 		void resumeAgentOnOpen(session.id)
 			.catch((error: unknown) => {
@@ -90,27 +86,25 @@ export function useSessionMenuEntries(session: WorkspaceSession | undefined, { o
 	};
 
 	const entries: MenuEntry[] = [...workspaceEntries, { kind: "separator", id: "session-workspace-sep" }];
-	if (canRenameAndPin) {
-		entries.push(
-			{
-				kind: "item",
-				id: "session-rename",
-				ariaLabel: t("shell.renameSession", { title: session.title }),
-				disabled: !onRename,
-				icon: <Pencil aria-hidden="true" />,
-				label: t("shell.rename"),
-				onSelect: onRename,
-				shortcut: renameShortcut,
-			},
-			{
-				kind: "item",
-				id: "session-pin",
-				icon: session.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />,
-				label: session.isPinned ? t("shell.unpinSession") : t("shell.pinSession"),
-				onSelect: () => (session.isPinned ? unpinSession(session) : pinSession(session)),
-			},
-		);
-	}
+	entries.push(
+		{
+			kind: "item",
+			id: "session-rename",
+			ariaLabel: t("shell.renameSession", { title: session.title }),
+			disabled: !onRename,
+			icon: <Pencil aria-hidden="true" />,
+			label: t("shell.rename"),
+			onSelect: onRename,
+			shortcut: renameShortcut,
+		},
+		{
+			kind: "item",
+			id: "session-pin",
+			icon: session.isPinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />,
+			label: session.isPinned ? t("shell.unpinSession") : t("shell.pinSession"),
+			onSelect: () => (session.isPinned ? unpinSession(session) : pinSession(session)),
+		},
+	);
 	if (canResume) {
 		entries.push({ kind: "item", id: "session-resume", icon: <Play aria-hidden="true" />, label: t("command.resumeAgent"), onSelect: resume });
 	}

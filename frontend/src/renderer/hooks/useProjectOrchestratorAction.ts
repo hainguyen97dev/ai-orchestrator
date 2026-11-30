@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { CLOUD_PROJECT_KIND, type WorkspaceSession } from "../types/workspace";
+import { type WorkspaceSession } from "../types/workspace";
 import { workspaceQueryKey, type WorkspaceScope } from "./useWorkspaceQuery";
 import {
 	isChatPreflightError,
@@ -65,7 +65,7 @@ export function useProjectOrchestratorAction({
 	});
 	const isSpawning = mutations.some((mutation) => mutation.status === "pending");
 	const resumableOrchestrator =
-		orchestrator && canResumeOrchestrator && project?.kind !== CLOUD_PROJECT_KIND
+		orchestrator && canResumeOrchestrator
 			? orchestrator
 			: undefined;
 	const latest = mutations.at(-1);

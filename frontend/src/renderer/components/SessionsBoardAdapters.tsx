@@ -51,8 +51,6 @@ import { ArtifactPreviewCard } from "./SessionLinkPreviewCard";
 import { Checkbox } from "./ui/checkbox";
 import { HoverCard, HoverCardTrigger } from "./ui/hover-card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { SessionOwnerTag } from "./SessionOwnerTag";
-import { useSessionContentExpired } from "../stores/content-expired-sessions-store";
 
 export function toBoardSessionPresentation(
 	session: WorkspaceSession,
@@ -181,8 +179,6 @@ export function ArchivedSessionCardAdapter({
 }) {
 	const { t } = useTranslation();
 	const branch = sessionBranchPresentation(session).branch ?? "";
-	// The control plane refused its restore for data retention: say so instead of offering Restore.
-	const contentExpired = useSessionContentExpired(session.cloud ? session.id : undefined);
 	return (
 		<DesktopSessionCard
 			compact={compact}
@@ -195,16 +191,13 @@ export function ArchivedSessionCardAdapter({
 			hideTerminatedStatus={hideTerminatedStatus}
 			action={
 				<div className="flex items-center">
-					{contentExpired ? null : (
-						<ArchiveRestoreButton
-							isDisabled={isRestoreDisabled}
-							isRestoring={isRestoring}
-							label={t("shell.restoreNamed", { title: session.title })}
-							onClick={restoreAction}
-						/>
-					)}
-					{/* The control plane owns a cloud session's record; this daemon cannot delete it. */}
-					{session.cloud ? null : <ArchiveDeleteButton isDisabled={isRestoreDisabled || isRestoring} onRequest={onDelete} session={session} />}
+					<ArchiveRestoreButton
+						isDisabled={isRestoreDisabled}
+						isRestoring={isRestoring}
+						label={t("shell.restoreNamed", { title: session.title })}
+						onClick={restoreAction}
+					/>
+					<ArchiveDeleteButton isDisabled={isRestoreDisabled || isRestoring} onRequest={onDelete} session={session} />
 				</div>
 			}
 			branchAction={
@@ -216,7 +209,7 @@ export function ArchivedSessionCardAdapter({
 					/>
 				) : undefined
 			}
-			footer={<ArchiveRestoreError message={contentExpired ? t("restoreUnavailable.contentExpired") : restoreError} />}
+			footer={<ArchiveRestoreError message={restoreError} />}
 			interactive={Boolean(onOpen)}
 			onOpen={onOpen}
 			session={session}
@@ -271,8 +264,7 @@ function DesktopSessionCard({
 		useSessionScmSummary(session.id, live).data?.prs,
 	);
 	const termination = useTerminateSessionState(session.id, live);
-	// Archiving is the owner workspace's; a guest's archive would always be refused.
-	const showTerminate = interactive && session.isTerminated !== true && !session.cloud?.shared && onTerminate;
+	const showTerminate = interactive && session.isTerminated !== true && onTerminate;
 	const keepTerminateVisible = session.status === "merged";
 	const resourcePresentation = toResourcePresentation(memory, session.activity?.state === "active", memoryTone, t);
 	const translate: ProductUITranslator = (key, values) => t(key as MessageKey, values);
@@ -374,7 +366,6 @@ function DesktopSessionCard({
 				url: prBrowserUrl(pr),
 			}))}
 			renderAvatar={(provider) => <AgentAvatar provider={provider} />}
-			tag={session.cloud?.requestedBy ? <SessionOwnerTag session={session} /> : undefined}
 			session={
 				hideTerminatedStatus
 					? hideTerminatedCardStatus(toBoardSessionPresentation(session))

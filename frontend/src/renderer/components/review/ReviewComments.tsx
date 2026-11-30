@@ -86,15 +86,12 @@ export function ReviewCommentsSection({
 	blocks,
 	loading,
 	noPR,
-	readOnly,
 	sessionId,
 }: {
 	actions: ReviewCommentActions;
 	blocks: ReviewPRBlock[];
 	loading: boolean;
 	noPR: boolean;
-	/** Reached through a share: the comments show, but only the owner acts on them. */
-	readOnly: boolean;
 	sessionId: string;
 }) {
 	const { t } = useTranslation();
@@ -119,7 +116,7 @@ export function ReviewCommentsSection({
 				<div className="flex min-w-0 flex-col gap-2" data-testid="review-comments">
 					{blocks.map((block) => (
 						<ReviewPRBlockView
-							actions={readOnly ? readOnlyActions(actions) : actions}
+							actions={actions}
 							block={block}
 							key={block.key}
 							onResolved={(comment) => setResolvedHere((current) => new Set(current).add(resolvedKey(block, comment)))}
@@ -134,11 +131,6 @@ export function ReviewCommentsSection({
 }
 
 const resolvedKey = (block: ReviewPRBlock, comment: ReviewComment) => `${block.key}\u0000${comment.key}`;
-
-/** A shared session reads everything and opens links, but changes nothing. */
-function readOnlyActions(actions: ReviewCommentActions): ReviewCommentActions {
-	return { onViewInFile: actions.onViewInFile, onOpenInBrowser: actions.onOpenInBrowser };
-}
 
 function ReviewPRBlockView({
 	actions,

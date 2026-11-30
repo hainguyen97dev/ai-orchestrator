@@ -12,7 +12,7 @@ import { deleteSessionArtifactFile, sessionArtifactFileQueryOptions } from "../h
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { keptArtifactsQueryKey } from "../hooks/useKeptArtifacts";
 import { aoBridge } from "../lib/bridge";
-import { artifactKey, canChangeSessionArtifacts } from "../lib/artifacts";
+import { artifactKey } from "../lib/artifacts";
 import { fileMediaKind } from "../lib/file-media";
 import { isMacPlatform, isWindowsPlatform } from "../lib/platform";
 import { cn } from "../lib/utils";
@@ -20,7 +20,7 @@ import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import type { SessionArtifact, WorkspaceSession } from "../types/workspace";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 const ERROR_CLEAR_MS = 5_000;
@@ -35,9 +35,7 @@ export function terminalName(): string {
 
 /**
  * The open artifact's name, as a menu: show it in the file manager or a
- * terminal (local sessions only), copy its contents, or delete it. Another
- * member's cloud session files are view only: the menu then offers none of
- * the actions that change or copy them, and says why.
+ * terminal, copy its contents, or delete it.
  */
 export function ArtifactActionsMenu({
 	artifact,
@@ -58,7 +56,7 @@ export function ArtifactActionsMenu({
 	children,
 }: {
 	artifact: Pick<SessionArtifact, "id" | "name" | "path" | "rawUrl" | "updatedAt" | "sha256">;
-	session: Pick<WorkspaceSession, "id" | "cloud">;
+	session: Pick<WorkspaceSession, "id">;
 	viewingHistoricalVersion?: boolean;
 	iconOnly?: boolean;
 	/** Draws the icon-only trigger as a vertical ellipsis. */
@@ -87,10 +85,7 @@ export function ArtifactActionsMenu({
 	const [issueOpener, setIssueOpener] = useState<HTMLButtonElement | null>(null);
 	const issueDialogOpening = useRef(false);
 	const actionClassName = cn(className, menuOpen && "opacity-100 [@media(hover:hover)]:opacity-100");
-	// The artifact directory is on this machine only for a local session.
-	const local = !session.cloud;
 	const sidebar = variant === "sidebar";
-	const owner = canChangeSessionArtifacts(session.cloud, undefined);
 	// The deleted file leaves the session's artifact list on the next read.
 	const remove = useMutation({
 		mutationFn: async () => {
@@ -102,7 +97,7 @@ export function ArtifactActionsMenu({
 			onDeleted?.();
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: workspaceQueryKey }),
-				...(local ? [queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey })] : []),
+				queryClient.invalidateQueries({ queryKey: keptArtifactsQueryKey }),
 			]);
 		},
 	});
@@ -138,7 +133,7 @@ export function ArtifactActionsMenu({
 		}
 	};
 	const issueActionLabel = t(viewingHistoricalVersion ? "issueArtifact.addLatest" : "issueArtifact.add");
-	const canAddToIssue = !iconOnly && owner && !session.cloud?.shared && Boolean(issueArtifactType(artifact.path));
+	const canAddToIssue = !iconOnly && Boolean(issueArtifactType(artifact.path));
 	const readIssueContent = async () => {
 		const url = artifactContentUrl(session.id, artifact.path, artifact.rawUrl, undefined);
 		if (!url) throw new Error(t("files.error.loadArtifact"));
@@ -146,7 +141,7 @@ export function ArtifactActionsMenu({
 		if (!response.ok) throw new Error(t("files.error.loadArtifact"));
 		return new TextDecoder("utf-8", { fatal: true }).decode(await response.arrayBuffer());
 	};
-	const copyable = owner && !fileMediaKind(artifact.path);
+	const copyable = !fileMediaKind(artifact.path);
 	const error = open.error?.message || browser.error?.message || copyError;
 	const resetOpen = open.reset;
 	const resetBrowser = browser.reset;
@@ -182,16 +177,14 @@ export function ArtifactActionsMenu({
 		<>
 			{sidebar ? (
 				<>
-					{owner && onEdit && !fileMediaKind(artifact.path) ? (
+					{onEdit && !fileMediaKind(artifact.path) ? (
 						<Button aria-label={`${t("files.editFile")}: ${artifact.name}`} className={actionClassName} onClick={onEdit} size="icon-sm" type="button" variant="quiet">
 							<Pencil aria-hidden="true" className="size-icon-sm" />
 						</Button>
 					) : null}
-					{owner ? (
-						<Button aria-label={`${t("artifacts.delete")}: ${artifact.name}`} className={actionClassName} onClick={confirmDelete} size="icon-sm" type="button" variant="destructive-ghost">
-							<Trash2 aria-hidden="true" className="size-icon-sm" />
-						</Button>
-					) : null}
+					<Button aria-label={`${t("artifacts.delete")}: ${artifact.name}`} className={actionClassName} onClick={confirmDelete} size="icon-sm" type="button" variant="destructive-ghost">
+						<Trash2 aria-hidden="true" className="size-icon-sm" />
+					</Button>
 				</>
 			) : null}
 			{onTogglePin && !pinInMenu ? (
@@ -229,7 +222,7 @@ export function ArtifactActionsMenu({
 					<TooltipContent side="bottom">{openLabel}</TooltipContent>
 				</Tooltip>
 			) : null}
-			{!sidebar || local || session.cloud ? <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 				{iconOnly ? <span className="inline-flex">{menuTrigger}</span> : menuTrigger}
 				<DropdownMenuContent
 					align={iconOnly ? "end" : "start"}
@@ -267,8 +260,7 @@ export function ArtifactActionsMenu({
 							<DropdownMenuSeparator />
 						</>
 					) : null}
-					{local ? (
-						<>
+					<>
 							<DropdownMenuItem onSelect={() => reveal("file-manager")}>
 								<FolderOpen aria-hidden="true" />
 								{t("artifacts.showIn", { name: fileManagerName() })}
@@ -288,17 +280,16 @@ export function ArtifactActionsMenu({
 									{copyable ? <DropdownMenuSeparator /> : null}
 								</>
 							) : null}
-						</>
-					) : null}
+					</>
 					{!sidebar && copyable ? (
 						<DropdownMenuItem onSelect={() => void copy()}>
 							<Copy aria-hidden="true" />
 							{t(markdown ? "artifacts.copyMarkdown" : "artifacts.copyContents")}
 						</DropdownMenuItem>
 					) : null}
-					{!sidebar && owner ? (
+					{!sidebar ? (
 						<>
-							{local || copyable ? <DropdownMenuSeparator /> : null}
+							<DropdownMenuSeparator />
 							<DropdownMenuItem
 								onSelect={confirmDelete}
 								variant="destructive"
@@ -308,11 +299,8 @@ export function ArtifactActionsMenu({
 							</DropdownMenuItem>
 						</>
 					) : null}
-					{owner ? null : (
-						<DropdownMenuLabel className="max-w-64 whitespace-normal font-normal text-muted-foreground">{t("artifacts.viewOnly")}</DropdownMenuLabel>
-					)}
 				</DropdownMenuContent>
-			</DropdownMenu> : null}
+			</DropdownMenu>
 			{issueOpener && <GitHubIssueArtifactDialog actionLabel={issueActionLabel} returnFocus={issueOpener} name={artifact.path.split("/").pop() || artifact.name} readContent={readIssueContent} onClose={() => setIssueOpener(null)} />}
 			<ConfirmDialog
 				busy={remove.isPending}

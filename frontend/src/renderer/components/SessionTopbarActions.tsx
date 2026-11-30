@@ -10,7 +10,6 @@ import {
 	resolveNextNavigationAfterSessionKill,
 	canArchiveWorkerSession,
 	sessionCueTargetAvailable,
-	CLOUD_PROJECT_KIND,
 	isScratchpadWorkspace,
 	STANDALONE_WORKSPACE_ID,
 	toProjectKind,
@@ -26,7 +25,6 @@ import {
 	useTerminateSessionState,
 } from "../hooks/useTerminateSession";
 import { OrchestratorReplyIcon, orchestratorReplyLabel } from "./OrchestratorReplyIcon";
-import { CoderWorkspaceTopbarButton } from "./CoderWorkspaceLinkButton";
 import { useSessionMenuAvailable } from "../hooks/useAppMenuCommand";
 import { useSessionShortcut } from "../hooks/useAppShortcut";
 import { noDragStyle, PageTopbarActions } from "./PageTopbar";
@@ -37,7 +35,6 @@ import { TopbarOpenEditorButton } from "./TopbarOpenEditorButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { CueRunMenu } from "./chat/CueRunMenu";
 import { captureTopbarAction } from "../lib/topbar-telemetry";
-import { SessionOwnerTag } from "./SessionOwnerTag";
 
 // The action cluster a session's tab strip hosts: open-in-editor, cues, and
 // the orchestrator / board / new-task launchers. The page frame itself is
@@ -122,7 +119,6 @@ export function SessionTopbarActions({
 			data-compact-actions={compactActions ? "true" : "false"}
 			data-testid="workspace-topbar-actions"
 		>
-			{session ? <SessionOwnerTag session={session} /> : null}
 			{isOrchestrator ? <ProjectTerminationFeedback projectId={projectId} /> : null}
 			{/* A worker's way back to its orchestrator leads the row. */}
 			{!isOrchestrator && supportsProjectActions ? (
@@ -157,17 +153,17 @@ export function SessionTopbarActions({
 			{/* The session's own controls take their space while it starts, so the
 			    cluster keeps its width and nothing slides when the session lands.
 			    Each placeholder follows its real control's rule below: no editor on
-			    a remote host or cloud project, no cues on a remote host. */}
+			    a remote host, no cues on a remote host. */}
 			{startingOrchestrator ? (
 				<>
-					{project?.kind !== CLOUD_PROJECT_KIND ? <div aria-hidden="true" className={`${GHOST_PILL_CLASS} inline-flex items-center gap-0 rounded-md before:hidden`} style={noDragStyle}>
+					<div aria-hidden="true" className={`${GHOST_PILL_CLASS} inline-flex items-center gap-0 rounded-md before:hidden`} style={noDragStyle}>
 						<Button type="button" size="icon-sm" variant="quiet" className="before:hidden" aria-label={t("editor.chooseEditor")} disabled tabIndex={-1}>
 							<Code2 className="size-icon-md" aria-hidden="true" />
 						</Button>
 						<Button type="button" size="icon-sm" variant="quiet" className="before:hidden" aria-label={t("editor.openOptionsAria")} disabled tabIndex={-1}>
 							<ChevronDown className="size-icon-sm" aria-hidden="true" />
 						</Button>
-					</div> : null}
+					</div>
 					<span className="inline-flex" style={noDragStyle}>
 						<Button type="button" size="icon-sm" variant="quiet" aria-label={t("cues.run")} data-priority="secondary" disabled tabIndex={-1}>
 							<Play className="size-icon-md" aria-hidden="true" />
@@ -175,11 +171,7 @@ export function SessionTopbarActions({
 					</span>
 				</>
 			) : null}
-			{/* Cloud sessions have no local workspace to hand off to an editor: the
-			    local daemon has never heard of them, so querying it just surfaces
-			    its 404 as a confusing "Unknown session" error (see workspace.ts's
-			    `kind` doc). */}
-			{session && project?.kind !== CLOUD_PROJECT_KIND ? (
+			{session ? (
 				// Keyed per session so a stale launch error does not carry over
 				// when switching sessions.
 				<TopbarOpenEditorButton
@@ -192,17 +184,8 @@ export function SessionTopbarActions({
 					telemetryView={view}
 				/>
 			) : null}
-			{/* A bring-your-own Coder session names the workspace it runs in, so
-			    the customer can find it in their own Coder. */}
-			{session?.cloud?.coderWorkspaceUrl ? (
-				<CoderWorkspaceTopbarButton
-					key={`coder-workspace-${session.id}`}
-					url={session.cloud.coderWorkspaceUrl}
-					style={noDragStyle}
-				/>
-			) : null}
 			{/* Cues run from the topbar into the selected session. */}
-			{session && (supportsLocalCues || (session.cloud)) ? (
+			{session && supportsLocalCues ? (
 				<span className="inline-flex" style={noDragStyle}>
 					<CueRunMenu
 						projectId={session.workspaceId}

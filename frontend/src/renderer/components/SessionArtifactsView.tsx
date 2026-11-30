@@ -15,7 +15,7 @@ import { ArtifactZoomContext, ArtifactZoomController, MAX_ARTIFACT_ZOOM, MIN_ART
 import { aoBridge } from "../lib/bridge";
 import { fileMediaKind } from "../lib/file-media";
 import { isMacPlatform, isWindowsPlatform } from "../lib/platform";
-import { canChangeSessionArtifacts, type ArtifactRow } from "../lib/artifacts";
+import { type ArtifactRow } from "../lib/artifacts";
 import { isArchivedSession } from "../lib/standalone-archive";
 import { sessionUiKey } from "../lib/session-keys";
 import { cn } from "../lib/utils";
@@ -593,7 +593,6 @@ export function SessionArtifactsView({
 	const fileMenuActions = useRef<ArtifactMenuAction[]>([]);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const uiKey = sessionUiKey(session.id);
-	const owner = canChangeSessionArtifacts(session.cloud, undefined);
 	// An archived session's files are view only too: they can still be
 	// previewed, downloaded or deleted, but not edited, restored to an
 	// older version, or sent to a worker that is no longer running.
@@ -660,7 +659,6 @@ export function SessionArtifactsView({
 			...artifact,
 			sessionId: session.id,
 			sessionTitle: session.title ?? "",
-			cloud: session.cloud,
 		};
 	};
 	const openArtifact = (artifact: Pick<SessionArtifact, "path">) => {
@@ -761,7 +759,7 @@ export function SessionArtifactsView({
 							onFeedbackRequestConsumed={onRequestConsumed}
 							onPreviewVersion={setPreviewVersion}
 							previewVersion={previewVersion}
-							readOnly={!owner || archived}
+							readOnly={archived}
 							noFeedback={archived}
 							sessionId={session.id}
 							toolbarHost={toolbarHost}

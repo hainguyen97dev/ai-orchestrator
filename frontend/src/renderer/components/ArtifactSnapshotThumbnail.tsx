@@ -49,7 +49,6 @@ function snapshotJob(row: ArtifactRow, appearance: string): ArtifactSnapshotJob 
 		rawUrl: row.rawUrl,
 		previewUrl: row.previewUrl,
 		sessionTitle: row.sessionTitle,
-		cloud: row.cloud ? { orgId: row.cloud.orgId } : undefined,
 		theme,
 		styleTheme,
 	};

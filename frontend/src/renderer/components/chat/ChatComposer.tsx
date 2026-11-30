@@ -285,7 +285,6 @@ export const ChatComposer = memo(function ChatComposer({
 	filePathsTruncated,
 	onFileQuery,
 	onStageAttachments,
-	cloudAttachments,
 	nativeImages,
 	onSteer,
 	showSteerButton,
@@ -419,13 +418,6 @@ export const ChatComposer = memo(function ChatComposer({
 	 * offered at all.
 	 */
 	onStageAttachments?: (attachments: FileAttachmentPayload[], signal?: AbortSignal) => Promise<string[]>;
-	/**
-	 * Staged files are uploaded to AO Cloud, which takes files up to maxBytes
-	 * each. Each file uploads on its own and shows its own failure, removing one
-	 * while it uploads cancels it, and an upload in flight does not hold the
-	 * page: it runs in the main process and is dropped on a reload.
-	 */
-	cloudAttachments?: { maxBytes: number };
 	/** Send the same staged bytes as native ACP image blocks when negotiated. */
 	nativeImages?: boolean;
 	/**
@@ -805,8 +797,6 @@ export const ChatComposer = memo(function ChatComposer({
 		initialKey: attachmentScopeKey,
 		prepareAttachments: onStageAttachments ? prepareAttachments : undefined,
 		onAttachmentsChange: persistAttachments,
-		maxAttachmentBytes: cloudAttachments?.maxBytes,
-		prepareEach: Boolean(cloudAttachments),
 	});
 	const { pendingAttachments } = fileAttachments;
 	const canAttach = (Boolean(onStageAttachments) || Boolean(holdAttachments)) && !queuedEditRecovery;
@@ -928,8 +918,7 @@ export const ChatComposer = memo(function ChatComposer({
 	const stripAttachments = (optimisticSend || nextDraftHasChanged || stripConcealed ? [] : [...visibleRetainedAttachments, ...fileAttachments.attachments]).map((file) => {
 		const path = "stagedPath" in file ? file.stagedPath : "path" in file ? file.path : undefined;
 		const assetOrigin = remoteHost ? assetBaseUrl : assetBaseUrl ?? getApiBaseUrl();
-		// A cloud file's reference is no daemon path: it previews from its bytes
-		// while they are in memory, else as a file.
+		// A file previews from its bytes while they are in memory, else as a file.
 		const preview = file.dataUrl ?? (path && assetOrigin !== undefined && IMAGE_ATTACHMENT_PATH.test(path)
 			? attachmentURL(assetOrigin, assetSessionId ?? boundarySessionId ?? "", path) : undefined);
 		return { file, path, preview };
@@ -1055,12 +1044,10 @@ export const ChatComposer = memo(function ChatComposer({
 					? (["persistence-failed"] as const)
 					: []),
 
-				// A Cloud upload runs in the main process, which a leave
-				// confirmation would block, and is only repeated if lost.
-				...(fileAttachments.preparing && !cloudAttachments ? (["pending-attachments"] as const) : []),
+				...(fileAttachments.preparing ? (["pending-attachments"] as const) : []),
 			],
 		);
-	}, [cloudAttachments, draftPersistenceError, boundarySessionId, durableDelivery, fileAttachments.preparing]);
+	}, [draftPersistenceError, boundarySessionId, durableDelivery, fileAttachments.preparing]);
 
 	useEffect(
 		() => () => {
@@ -1956,7 +1943,6 @@ export const ChatComposer = memo(function ChatComposer({
 		const shouldSteer = Boolean(forceSteer && !savingQueuedEdit && contextReferences.length === 0);
 		// The bytes are still here: leave them for the sent message's tiles, which would
 		// otherwise draw empty until they read each file back from the daemon.
-		// A cloud file is kept under its reference, which its message's tile looks up.
 		rememberSentAttachments(settledAttachments.flatMap(({ stagedPath, mimeType, bytes, file, data }) =>
 			stagedPath ? [{ path: stagedPath, mimeType, bytes, file, data }] : []));
 		const message =withAttachmentReferences(body, attachedPaths) || (contextReferences.length > 0 ? `Use the attached ${contextReferences.length} ${fileReferences.length ? "annotation(s)" : "chat excerpt(s)"} as context` : "");

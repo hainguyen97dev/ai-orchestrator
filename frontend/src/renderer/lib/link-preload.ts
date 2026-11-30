@@ -60,7 +60,7 @@ function findLocalArtifact(target: ArtifactLinkTarget) {
 	const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey);
 	const workspace = workspaces?.find((candidate) => candidate.id === target.projectId);
 	const session = workspace?.sessions.find((candidate) => candidate.id === target.sessionId);
-	if (!session || session.cloud) return undefined;
+	if (!session) return undefined;
 	const artifact = artifactAtPath(session.artifactFiles, target.path);
 	return artifact ? { artifact, session } : undefined;
 }

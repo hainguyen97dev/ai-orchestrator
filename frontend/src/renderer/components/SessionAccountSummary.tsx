@@ -17,7 +17,7 @@ export function useSessionAccountSwitch(session: WorkspaceSession) {
 	const { t } = useTranslation();
 	const provider = agentAccountProviderFor(session.provider);
 	// Only a live Claude Code or Codex session on a daemon has an account to show.
-	const shown = Boolean(provider) && !session.cloud && !session.isTerminated;
+	const shown = Boolean(provider) && !session.isTerminated;
 	const shownId = shown ? session.id : undefined;
 	const accounts = useAgentAccounts(shown);
 	const current = useSessionAgentAccounts(shownId);

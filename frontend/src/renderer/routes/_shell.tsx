@@ -899,12 +899,11 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				if (failure.code === "PATH_ALREADY_REGISTERED") {
 					const existingProjectId = failure.details?.existingProjectId;
 					const findRegisteredWorkspace = (items: WorkspaceSummary[]) => {
-						const local = items.filter((workspace) => workspace.kind !== "cloud");
 						// The daemon resolves symlinks/canonical paths. Prefer its identity
-						// over renderer path spelling, but only open a known local project.
+						// over renderer path spelling.
 						return typeof existingProjectId === "string" && existingProjectId !== ""
-							? local.find((workspace) => workspace.id === existingProjectId)
-							: findRegisteredWorkspaceByPath(local, input.path);
+							? items.find((workspace) => workspace.id === existingProjectId)
+							: findRegisteredWorkspaceByPath(items, input.path);
 					};
 					let registeredWorkspace = findRegisteredWorkspace(
 						queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKey) ?? workspacesRef.current,

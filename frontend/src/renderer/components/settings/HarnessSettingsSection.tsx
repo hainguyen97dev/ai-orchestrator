@@ -5,8 +5,6 @@ import type { HarnessDiagnosticsRequest } from "../../stores/ui-store";
 import { LocalHarnessContent } from "./harness/LocalHarnessContent";
 import { SettingsSection } from "./SettingsSection";
 
-export type HarnessView = "local" | "cloud";
-
 export function HarnessSettingsSection({
 	focusAgentId,
 	startLogin = false,
@@ -14,7 +12,6 @@ export function HarnessSettingsSection({
 	titleHidden = false,
 }: {
 	focusAgentId?: string;
-	initialView?: HarnessView;
 	/** Start focusAgentId's local login flow once its row is ready (a shortcut from a login error elsewhere). */
 	startLogin?: boolean;
 	/** Open focusAgentId's local install or update diagnostics (a shortcut from a failed update notice). */

@@ -51,40 +51,6 @@ const gitIcon: Record<SessionGitActionKind, LucideIcon> = {
 	createDraftPR: GitPullRequestDraft,
 };
 
-/**
- * A Cloud PR card's git step: the control plane merges from the card itself,
- * so the step stands alone rather than sharing PRActionButton, whose merge,
- * close and stack actions go to the local daemon.
- */
-export function CloudPRGitStepButton({ git, messages }: {
-	git: BranchGitStep;
-	/** Where its error goes when the button sits in the card's title row; see PRActionButton. */
-	messages?: HTMLElement | null;
-}) {
-	const primary = git.primary;
-	if (!git.pending && !primary) return null;
-	const Icon = git.pending ? Loader2 : gitIcon[primary!.kind];
-	const label = git.pending ?? primary!.label;
-	const error = git.error ? <p className="m-0 text-xs leading-normal text-error" role="status">{git.error}</p> : null;
-	return (
-		<div className={cn("flex min-w-0 flex-col gap-1", messages === undefined ? "items-stretch" : "mr-1.5 ml-2 max-w-[45%] shrink-0 items-end")} data-testid="pr-git-step">
-			<Button
-				aria-busy={git.pending ? "true" : undefined}
-				className="min-w-0 gap-1 px-2 text-xs"
-				disabled={Boolean(git.pending)}
-				onClick={() => primary && git.run(primary.kind)}
-				size={messages === undefined ? "sm" : "xs"}
-				type="button"
-				variant="secondary"
-			>
-				<Icon aria-hidden="true" className={cn("size-icon-sm", git.pending && "animate-spin")} />
-				<span className="truncate">{label}</span>
-			</Button>
-			{messages === undefined ? error : messages && error ? createPortal(error, messages) : null}
-		</div>
-	);
-}
-
 /** Refreshes what the inspector shows of the PR after a write to the provider. */
 function useRefreshPR(sessionId: string) {
 	const queryClient = useQueryClient();

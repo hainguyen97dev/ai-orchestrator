@@ -20,7 +20,6 @@ import {
 	artifactLocation,
 	artifactLocationCounts,
 	artifactOwner,
-	canChangeSessionArtifacts,
 	filterArtifactGroups,
 	groupArtifactsByProject,
 	withKeptArtifacts,
@@ -124,11 +123,10 @@ export function ArtifactsView() {
 	const sort = useArtifactsViewStore((state) => state.sort);
 	const setSort = useArtifactsViewStore((state) => state.setSort);
 	const scratchpadName = t("standalone.workspaceName");
-	const cloudUserId = undefined;
 	const pinnedKeys = useMemo(() => pinnedOnly ? new Set(pinnedArtifactIds) : undefined, [pinnedOnly, pinnedArtifactIds]);
 	const filters = useMemo(
-		() => ({ query, projectIds, location, types, owner, cloudUserId, onlyKeys: pinnedKeys }),
-		[query, projectIds, location, types, owner, cloudUserId, pinnedKeys],
+		() => ({ query, projectIds, location, types, owner, onlyKeys: pinnedKeys }),
+		[query, projectIds, location, types, owner, pinnedKeys],
 	);
 	const visibleGroups = useMemo(() => filterArtifactGroups(groups, filters, scratchpadName), [groups, filters, scratchpadName]);
 	// Each location chip counts what choosing it would show under the other filters.
@@ -140,12 +138,11 @@ export function ArtifactsView() {
 		const pinned = new Set(pinnedArtifactIds);
 		return visibleGroups
 			.flatMap((group) => group.rows.map((row) => {
-				const place = artifactLocation(row, group);
 				return {
 					row,
 					projectName: group.isScratchpad ? t("standalone.workspaceName") : group.name,
-					placeName: place === "cloud" ? t("artifacts.locationCloud") : t("artifacts.locationLocal"),
-					owner: artifactOwner(row, cloudUserId),
+					placeName: t("artifacts.locationLocal"),
+					owner: artifactOwner(),
 					pinned: pinned.has(artifactKey(row)),
 				};
 			}))
@@ -153,7 +150,7 @@ export function ArtifactsView() {
 				|| (sort === "name"
 					? left.row.name.localeCompare(right.row.name)
 					: (Date.parse(right.row.updatedAt) || 0) - (Date.parse(left.row.updatedAt) || 0)));
-	}, [visibleGroups, pinnedArtifactIds, cloudUserId, sort, t]);
+	}, [visibleGroups, pinnedArtifactIds, sort, t]);
 	// Only the cards on screen and near it are built; a long list would otherwise build every card at once.
 	const grid = useVirtualGridRows(cards.length, scrollElement);
 	// Only the first few pages and PDFs render live; the rest show their thumbnail.
@@ -161,8 +158,8 @@ export function ArtifactsView() {
 		const live = new Set<string>();
 		for (const { row } of cards) {
 			if (live.size >= MAX_LIVE_PREVIEWS) break;
-			const page = row.kind === "html" && (row.cloud || (row.rawUrl && row.inlineUrl));
-			const pdf = /\.pdf$/i.test(row.path) && (row.cloud || row.rawUrl);
+			const page = row.kind === "html" && (row.rawUrl && row.inlineUrl);
+			const pdf = /\.pdf$/i.test(row.path) && row.rawUrl;
 			if (page || pdf) live.add(artifactKey(row));
 		}
 		return live;
@@ -189,12 +186,11 @@ export function ArtifactsView() {
 		: values.length <= 2 ? values.join(", ") : t("artifacts.selectedCount", { count: values.length });
 	const ownerLabel = (value: ArtifactOwner) => t(`artifacts.ownerFilter.${value}`);
 	const queryClient = useQueryClient();
-	// Another member's cloud session files are view only, so they cannot be selected.
 	// A bundle row stands for one of its files, so deleting it would leave the
 	// rest of the bundle behind; it has no Delete in its menu either.
 	const deleteBlockedReason = (row: ArtifactRow) => row.bundle
 		? t("artifacts.bundleNotDeletable")
-		: canChangeSessionArtifacts(row.cloud, cloudUserId) ? undefined : t("artifacts.viewOnly");
+		: undefined;
 	const [selecting, setSelecting] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
@@ -353,7 +349,7 @@ export function ArtifactsView() {
 												<FilterOption checked={projectIds.length === 0} onToggle={() => setProjectIds([])}>{t("artifacts.allProjects")}</FilterOption>
 												<DropdownMenuSeparator />
 												{groups
-													.filter((group) => !location || group.rows.some((row) => artifactLocation(row, group) === location))
+													.filter(() => !location || artifactLocation() === location)
 													.map((group) => (
 														<FilterOption key={group.id} checked={projectIds.includes(group.id)} onToggle={() => setProjectIds(toggled(projectIds, group.id))}>
 															<span className="truncate">{projectName(group)}</span>
@@ -639,7 +635,7 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 					{selection ? null : <div className="relative z-[2] flex shrink-0 items-center gap-1 @max-lg:[&>button]:hidden">
 						{row.bundle ? null : <DeferredArtifactActionsMenu
 							artifact={row}
-							session={{ id: row.sessionId, cloud: row.cloud }}
+							session={{ id: row.sessionId }}
 							iconOnly
 							onOpenInSession={openInSession}
 							startsSession={Boolean(row.kept)}
@@ -663,7 +659,7 @@ const ArtifactCard = memo(function ArtifactCard({ row, projectName, placeName, o
 			actions={selection || row.bundle ? null : (
 				<DeferredArtifactActionsMenu
 					artifact={row}
-					session={{ id: row.sessionId, cloud: row.cloud }}
+					session={{ id: row.sessionId }}
 					iconOnly
 					onOpenInSession={openInSession}
 					startsSession={Boolean(row.kept)}

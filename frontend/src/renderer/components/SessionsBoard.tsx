@@ -1,6 +1,6 @@
 import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { OrchestratorStartingChat } from "./chat/OrchestratorStartingChat";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,7 +12,6 @@ import {
 } from "@aoagents/product-ui";
 import { AlertTriangle, Archive, RotateCw } from "@/components/app-icons";
 import {
-	CLOUD_PROJECT_KIND,
 	isScratchpadWorkspace,
 	STANDALONE_WORKSPACE_ID,
 	type WorkspaceSession,
@@ -79,8 +78,7 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 	const all = localWorkspaceQuery.data ?? [];
 	const workspaces = projectId ? all.filter((candidate) => candidate.id === projectId) : all;
 	const workspace = projectId ? workspaces[0] : undefined;
-	const localCloudBoard = workspace?.kind === CLOUD_PROJECT_KIND;
-	const backgroundTasks = useBackgroundTaskReadings(!localCloudBoard, projectId);
+	const backgroundTasks = useBackgroundTaskReadings(true, projectId);
 	// Board chrome stays route-oriented; project context remains in the sidebar.
 	const boardLabel = t("shell.board");
 	const liveSessions = workspaces.flatMap((workspace) => workerSessions(workspace.sessions)).filter((session) => !session.needsResume || isArchivedSession(session));
@@ -96,26 +94,17 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 		source: "board",
 	});
 	const { isProjectRestarting, isProvisioning } = projectActions;
-	// A Cloud standalone agent has no board: its one session is the agent.
-	// Arriving on its project route leaves for Home.
-	useEffect(() => {
-		if (workspace?.standaloneAgent) void navigate({ to: "/", replace: true });
-	}, [navigate, workspace?.standaloneAgent]);
 	useSessionShortcut("open-orchestrator", () => {
-		if (!projectId || projectId === STANDALONE_WORKSPACE_ID || isScratchpadWorkspace(workspace) || workspace?.shared) return;
+		if (!projectId || projectId === STANDALONE_WORKSPACE_ID || isScratchpadWorkspace(workspace)) return;
 		projectActions.openOrchestrator();
 	}, Boolean(projectId) && !projectActions.isSpawning && !isProvisioning);
 	useSessionMenuAvailable(
 		"open-orchestrator",
-		Boolean(projectId) && projectId !== STANDALONE_WORKSPACE_ID && !isScratchpadWorkspace(workspace) && !workspace?.shared && !projectActions.isSpawning && !isProvisioning,
+		Boolean(projectId) && projectId !== STANDALONE_WORKSPACE_ID && !isScratchpadWorkspace(workspace) && !projectActions.isSpawning && !isProvisioning,
 	);
 	const setProjectRestarting = useUiStore((state) => state.setProjectRestarting);
 	const setOrchestratorReplacementError = useUiStore((state) => state.setOrchestratorReplacementError);
 	const health = workspace ? orchestratorHealth(workspace, isProjectRestarting) : { state: "ok" as const };
-	// Someone this project was shared with works through what was shared and
-	// the owner's orchestrator: they can't start tasks or an orchestrator
-	// here, so the board offers neither and doesn't ask them to.
-	const guest = Boolean(workspace?.shared);
 	// The archive itself is the shell's modal; the board only shows its count.
 	const archivedCount = sessions.filter(isArchivedSession).length;
 	const activeSessions = sessions.filter((candidate) => !isArchivedSession(candidate));
@@ -234,7 +223,7 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 			<ProjectTerminationFeedback projectId={projectId} />
 			{memoryLight}
 			{search}
-			{guest ? null : <ProjectBoardActions actions={projectActions} placement="header" quiet={showProjectEmpty} cloud={workspace?.kind === CLOUD_PROJECT_KIND} />}
+			<ProjectBoardActions actions={projectActions} placement="header" quiet={showProjectEmpty} />
 		</>
 	) : (
 		<>
@@ -264,7 +253,7 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 			/>
 
 			<div className="min-h-0 flex-1 overflow-hidden">
-				{projectId && !guest && health.state !== "ok" ? (
+				{projectId && health.state !== "ok" ? (
 					<div className="mx-3 my-3 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
 						<AlertTriangle className="size-icon-base shrink-0 text-warning" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{health.message}</span>
@@ -302,7 +291,7 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 				<BoardWelcome />
 				) : showProjectEmpty ? (
 					<ProjectBoardEmpty
-						actions={guest ? null : <ProjectBoardActions actions={projectActions} placement="empty" />}
+						actions={<ProjectBoardActions actions={projectActions} placement="empty" />}
 						offer={projectId ? <ProjectImportOffer className="mt-8 w-full text-left" projectId={projectId} /> : null}
 					/>
 				) : searchMissed ? (
@@ -321,7 +310,7 @@ export function SessionsBoard({ projectId }: SessionsBoardProps) {
 						labels={boardLabels}
 						renderSessionCard={(session) => (
 							<BoardSessionCardAdapter
-								backgroundTasks={!localCloudBoard ? <BackgroundTasksBadge session={session} reading={backgroundTasks.data?.get(session.id)} stale={backgroundTasks.isError} /> : undefined}
+								backgroundTasks={<BackgroundTasksBadge session={session} reading={backgroundTasks.data?.get(session.id)} stale={backgroundTasks.isError} />}
 								memory={memoryBySession?.get(session.id)}
 								memoryTone={chipToneOf(session)}
 								onOpen={() => openSession(session)}

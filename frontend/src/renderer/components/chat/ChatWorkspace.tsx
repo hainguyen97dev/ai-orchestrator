@@ -693,8 +693,6 @@ export interface ChatWorkspaceProps {
 	 * no worktree to write into.
 	 */
 	onStageAttachments?: (attachments: OutgoingAttachment[], signal?: AbortSignal) => Promise<string[]>;
-	/** Staged files are uploaded to AO Cloud, up to maxBytes each; see ChatComposer. */
-	cloudAttachments?: { maxBytes: number };
 	/** The provider negotiated native image prompt blocks. */
 	nativeImages?: boolean;
 	/**
@@ -978,7 +976,6 @@ function ChatWorkspaceContent({
 	localEchos,
 	sendAwaitingTurn = false,
 	onStageAttachments,
-	cloudAttachments,
 	nativeImages,
 	onSteer,
 	showSteerButton,
@@ -1034,7 +1031,6 @@ function ChatWorkspaceContent({
 		snapshot,
 		retryable: retryableTurns,
 		retryControl,
-		cloud: Boolean(session?.cloud),
 		newWorkDisabled: Boolean(newWorkDisabled),
 	});
 	const limitedTurn = latestSettledTurn?.state === "failed" && latestSettledTurn.usageLimit &&
@@ -1073,7 +1069,7 @@ function ChatWorkspaceContent({
 	// A running turn cannot be running without a controller: it settles instead of
 	// spinning forever (#6064).
 	const turn = activeTurn(snapshot, { controllerStopped });
-	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null && !session?.cloud;
+	const signInRequired = needsReauth(snapshot) && agentAccountProviderFor(snapshot.harness) !== null;
 	const startupState =
 		session?.provisionState === "provisioning" || session?.provisionState === "failed"
 			? session.provisionState
@@ -1869,7 +1865,7 @@ function ChatWorkspaceContent({
 					rememberPermissionsError={rememberPermissionsError}
 					rememberedPermissionMode={rememberedPermissionMode}
 					harness={snapshot.harness}
-					showApprovalMode={showApprovalMode ?? !session?.cloud}
+					showApprovalMode={showApprovalMode ?? true}
 					approvalModes={approvalModes}
 					approvalModeLimits={approvalModeLimits}
 					reroute={stableModelReroute}
@@ -1917,7 +1913,6 @@ function ChatWorkspaceContent({
 			showApprovalMode,
 			approvalModes,
 			approvalModeLimits,
-			session?.cloud,
 			snapshot.controller.state,
 			snapshot.items.length,
 			turn,
@@ -2270,7 +2265,7 @@ function ChatWorkspaceContent({
 				<HoldWhileHidden hidden={reviewerActive || shellActive}>
 					{/* The band on the chat box already offers the login; the banner would say it twice. */}
 					{snapshot.account && !chatLogin.band ? (
-						<ReauthBanner key={`${snapshot.sessionId}:${snapshot.conversationId}`} account={snapshot.account} harness={snapshot.harness} sessionId={snapshot.sessionId} cloud={Boolean(session?.cloud)} onLogIn={chatLogin.logIn} />
+						<ReauthBanner key={`${snapshot.sessionId}:${snapshot.conversationId}`} account={snapshot.account} harness={snapshot.harness} sessionId={snapshot.sessionId} onLogIn={chatLogin.logIn} />
 					) : null}
 					{!draftPersistenceAvailable ? (
 						<div role="status" className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-2 text-xs text-muted-foreground">
@@ -2310,10 +2305,9 @@ function ChatWorkspaceContent({
 							onLinkOpen={onLinkOpen}
 							onFileOpen={onOpenFile}
 							onSessionLinkOpen={onSessionLinkOpen}
-							sessionLinkSourceKind={session?.cloud ? "cloud" : undefined}
 							workspacePaths={filePaths}
 						>
-							<ChatImageSourceProvider sessionId={snapshot.sessionId} assetBaseUrl={assetBaseUrl} artifacts={session?.artifactFiles} cloud={session?.cloud}>
+							<ChatImageSourceProvider sessionId={snapshot.sessionId} assetBaseUrl={assetBaseUrl} artifacts={session?.artifactFiles}>
 							<ChatTokenSkills.Provider value={skills ?? NO_SKILLS}>
 
 								{conversationEmpty ? <ForkTextCopyNotice /> : null}
@@ -2330,7 +2324,6 @@ function ChatWorkspaceContent({
 									snapshot={timelineSnapshot}
 									controllerStopped={controllerStopped}
 									assetBaseUrl={assetBaseUrl}
-									findUnavailable={Boolean(session?.cloud)}
 									loginLines={chatLogin.lines}
 									retryableTurns={retryableTurns}
 									draftScope={draftScope}
@@ -2365,10 +2358,6 @@ function ChatWorkspaceContent({
 									// A Freestyle Chat session started from this device: the row under its
 									// brief says the session is still starting until its worker connects.
 									openingStartupLabel={undefined}
-									// A Cloud turn no agent has taken yet: the session is starting until its
-									// worker connects, then setting up the project (checkout, Setup, the
-									// agent's start) until the agent opens the turn.
-									pendingTurnLabel={session?.cloud ? t(session.runtimeConnected ? "chat.startup.settingUpProject" : "chat.startup.startingSession") : undefined}
 									arriving={arrivingInChat}
 								/>
 							</ChatTokenSkills.Provider>
@@ -2544,7 +2533,6 @@ function ChatWorkspaceContent({
 										filePathsLoading={filePathsLoading}
 										onFileQuery={onFileQuery}
 										onStageAttachments={newWorkDisabled ? undefined : onStageAttachments}
-										cloudAttachments={cloudAttachments}
 										holdAttachments={newWorkDisabled ? undefined : holdAttachments}
 										onHeldAttachmentsChange={onHeldAttachmentsChange}
 										attachmentsRefusal={attachmentsRefusal}
@@ -7449,12 +7437,11 @@ function retryableFailedTurns(snapshot: ConversationSnapshot, consumed: Readonly
  * refused the same way and becomes the latest, so it is the one sent again after
  * the login: that is how it queues.
  */
-function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisabled }: {
+function useChatLogin({ snapshot, retryable, retryControl, newWorkDisabled }: {
 	snapshot: ConversationSnapshot;
 	/** The snapshot's failed turns a retry can pick up. */
 	retryable: ReadonlyMap<string, ConversationTurn>;
 	retryControl?: ChatRetryControl;
-	cloud: boolean;
 	newWorkDisabled: boolean;
 }): { band?: ChatLoginBandProps; lines: ReadonlyMap<string, TurnOutcomeLogin>; locked: boolean; logIn: () => void } {
 	const workedTurnIds = useMemo(() => turnsThatDidWork(snapshot), [snapshot]);
@@ -7478,13 +7465,12 @@ function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisable
 	const refusedId = refused?.id;
 	const resendable = Boolean(refusedId && retryControl && retryable.has(refusedId));
 	// A message that ran no tool and changed nothing can be sent again on its own
-	// once the login takes: there is nothing it could do twice. Any other, and every
-	// cloud one (the cloud connection's login is not watched from here), is the
+	// once the login takes: there is nothing it could do twice. Any other is the
 	// user's to send again. So is one whose start paging left out: its work may not
 	// be loaded.
 	const historyLoaded = !snapshot.hasMoreBefore || snapshot.items.some((item) =>
 		item.kind === "message" && item.role === "user" && item.turnId === refusedId);
-	const queued = resendable && !cloud && historyLoaded && !workedTurnIds.has(refusedId!);
+	const queued = resendable && historyLoaded && !workedTurnIds.has(refusedId!);
 	// The daemon found this session's login working again after the refusal, however
 	// it came back (a login in a terminal, a token that refreshed): the user is in.
 	const account = snapshot.account;
@@ -7525,8 +7511,8 @@ function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisable
 	});
 	// The account this session runs on, read as soon as a login is on offer, so Log
 	// in signs in that account rather than this computer's CLI login. A remote
-	// host's accounts are not readable from here, and the cloud's login is its own.
-	const readsAccount = Boolean(provider && !cloud && (refused || needsReauth(snapshot)));
+	// host's accounts are not readable from here.
+	const readsAccount = Boolean(provider && (refused || needsReauth(snapshot)));
 	const [sessionAccount, setSessionAccount] = useState<{ sessionId: string; provider: string; accountId?: string }>();
 	useEffect(() => {
 		if (!readsAccount || !provider) return;
@@ -7580,7 +7566,7 @@ function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisable
 		}
 		ui.openGlobalSettings("harness", {
 			focusAgentId: snapshot.harness,
-			harnessView: cloud ? "cloud" : "local",
+			harnessView: "local",
 			...(accountId ? { loginAccountId: accountId } : { startLogin: true }),
 			preserveProject: true,
 		});
@@ -7642,9 +7628,8 @@ function useChatLogin({ snapshot, retryable, retryControl, cloud, newWorkDisable
 		// Until the login takes, the daemon finds it working again, or the chat moves to
 		// another agent, nothing new can be sent: the agent would refuse it the same way.
 		// Only when the message can be sent again: the waiting band offers that, so a
-		// login finished where this chat does not look always has a way on. A cloud
-		// login is not watched from here, so a cloud chat stays open.
-		locked: Boolean(refused) && !cloud && resendable &&
+		// login finished where this chat does not look always has a way on.
+		locked: Boolean(refused) && resendable &&
 			(state === "signedOut" || state === "waiting" || (state === "failed" && !loggedIn)),
 		...(refused ? {
 			band: {

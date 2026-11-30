@@ -28,7 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 /** The session's PR with this URL, as the inspector's card shows it. */
 export function useSessionPR(session: WorkspaceSession | undefined, url: string): SessionPRSummary | undefined {
-	const query = useSessionScmSummary(session?.id, Boolean(session) && !session?.cloud);
+	const query = useSessionScmSummary(session?.id, Boolean(session));
 	if (!session) return undefined;
 	return sessionPRDisplaySummaries(session, query.data?.prs).find((pr) => pr.url === url);
 }
@@ -134,8 +134,8 @@ const SideLoading = () => <Skeleton aria-hidden="true" className="my-1 h-4 w-32 
  */
 function PRTabSide({ detailsFailed, pr, session }: { detailsFailed: boolean; pr: SessionPRSummary; session: WorkspaceSession }) {
 	const { t } = useTranslation();
-	const stack = usePRStack(pr, !session.cloud).data;
-	const stackSection = usePRStackSection(pr, session, stack);
+	const stack = usePRStack(pr, true).data;
+	const stackSection = usePRStackSection(pr, stack);
 	const loaded = Boolean(pr.detailsObservedAt);
 	const reviewers = prReviewers(pr);
 	const checks = sortedChecks(pr.ci.checks ?? []);
@@ -256,7 +256,7 @@ export function PRTabPane({ active = true, onViewInDiff, request, session, url }
 	const { t } = useTranslation();
 	useTelemetrySurface("pr_tab", active);
 	const pr = useSessionPR(session, url);
-	const detailsFailed = usePRDetailsLoad(pr, session.id, !session.cloud);
+	const detailsFailed = usePRDetailsLoad(pr, session.id, true);
 	usePRNoChecksClock([pr]);
 	const [section, setSection] = useState<PRTabSection>(request?.section ?? "summary");
 	const scrollerRef = useRef<HTMLDivElement>(null);
@@ -326,7 +326,7 @@ export function PRTabPane({ active = true, onViewInDiff, request, session, url }
 						</div>
 						<div className="flex min-w-0 flex-col items-start gap-2.5 @xl:flex-row @xl:gap-4">
 							<h2 className="m-0 min-w-0 flex-1 text-heading font-medium leading-tight text-foreground [overflow-wrap:anywhere]">{pr.title}</h2>
-							{(pr.state === "open" || pr.state === "draft") && !session.cloud ? (
+							{(pr.state === "open" || pr.state === "draft") ? (
 								<div className="max-w-full shrink-0">
 									<PRActionButton canMerge={prCanMerge(pr, { noChecks: prHasNoChecks(pr) }) && Boolean(pr.url && pr.headSha)} pr={pr} sessionId={session.id} />
 								</div>
@@ -360,7 +360,7 @@ export function PRTabPane({ active = true, onViewInDiff, request, session, url }
 					</div>
 					<div className="min-w-0 py-5" ref={bodyRef}>
 						<TabsContent className="min-w-0 data-[state=inactive]:hidden" forceMount value="summary">
-							<PRDescriptionBody cloud={false} detailsFailed={detailsFailed} pr={pr} />
+							<PRDescriptionBody detailsFailed={detailsFailed} pr={pr} />
 						</TabsContent>
 						<TabsContent className="min-w-0 data-[state=inactive]:hidden" forceMount value="comments">
 							<PRComments detailsFailed={detailsFailed} onViewInDiff={onViewInDiff} pr={pr} session={session} />
