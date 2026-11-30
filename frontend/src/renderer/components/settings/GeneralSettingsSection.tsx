@@ -7,7 +7,6 @@ import type { AppLocale } from "../../i18n";
 import { useLocaleStore } from "../../stores/locale-store";
 import { useSoundNotificationsStore } from "../../stores/sound-notifications-store";
 import { useUiStore, type ChatSendKeyMode } from "../../stores/ui-store";
-import { useTelemetryPolicyStore } from "../../stores/telemetry-policy-store";
 import { CliLinkSettings } from "./CliLinkSettingsRow";
 import { CliShadowSettingsRow } from "./CliShadowSettingsRow";
 import { openChromeAgentsSettings } from "./BrowserChromeSection";
@@ -498,10 +497,6 @@ export function GeneralSettingsSection({
 				</SettingsRow>
 			</SettingsSection>
 
-			<SettingsSection title={t("settings.privacy")} grouped>
-				<TelemetryEventsRow />
-			</SettingsSection>
-
 			{/* Advanced */}
 			<SettingsSection title={t("settings.advanced")} grouped>
 				<SettingsRow label={t("settings.developerMode")}>
@@ -523,36 +518,6 @@ export function GeneralSettingsSection({
 				{IS_DEV && developerMode && <ReplayOnboardingRow />}
 			</SettingsSection>
 		</>
-	);
-}
-
-function TelemetryEventsRow() {
-	const { t } = useTranslation();
-	const view = useTelemetryPolicyStore((state) => state.view);
-	const saving = useTelemetryPolicyStore((state) => state.saving);
-	const saveError = useTelemetryPolicyStore((state) => state.saveError);
-	const setEnabled = useTelemetryPolicyStore((state) => state.setEnabled);
-	const checked = view?.eventsEnabled ?? false;
-	const blockedEnable = !checked && (view?.environmentVeto || !view?.durabilitySupported);
-	const status = saveError ? "failed"
-		: !view ? null
-		: !view.durabilitySupported ? "unsupported"
-		: view.state === "cleanup_failed" ? "failed"
-		: view.state === "cleanup_pending" ? "pending"
-		: view.reason === "environment_veto" ? "veto"
-		: view.reason === "release_blocked" ? "releaseBlocked"
-		: null;
-	return (
-		<SettingsRow
-			label={t("settings.telemetryEvents.label")}
-			description={
-				<span className={cn(status === "failed" && "text-error")} role={status === "failed" ? "alert" : undefined}>
-					{t(status ? `settings.telemetryEvents.${status}` : "settings.telemetryEvents.description")}
-				</span>
-			}
-		>
-			<Switch aria-label={t("settings.telemetryEvents.label")} checked={checked} disabled={saving || !view || blockedEnable} onCheckedChange={(enabled) => { void setEnabled(enabled); }} />
-		</SettingsRow>
 	);
 }
 

@@ -11,7 +11,7 @@ import { mergeUnreadNotification, unreadNotificationsQueryKey } from "./lib/noti
 import { playNotificationSound } from "./lib/notification-sound-player";
 import { createAppRouter } from "./router";
 import { TelemetryBoundary } from "./components/TelemetryBoundary";
-import { applyRendererTelemetryPolicy, bindRendererErrorHandlers, clearRendererTelemetryQueues, initTelemetry, isDeniedEvent } from "./lib/telemetry";
+import { bindRendererErrorHandlers, initTelemetry, isDeniedEvent } from "./lib/telemetry";
 import { aoBridge } from "./lib/bridge";
 import { startDaemonFailureTelemetry } from "./lib/daemon-telemetry";
 import { startUpdateTelemetry } from "./lib/update-telemetry";
@@ -21,7 +21,6 @@ import { startUiUsageTelemetry } from "./lib/ui-usage-telemetry";
 import { appI18n } from "./i18n";
 import { useLocaleStore } from "./stores/locale-store";
 import { useSoundNotificationsStore } from "./stores/sound-notifications-store";
-import { useTelemetryPolicyStore } from "./stores/telemetry-policy-store";
 
 // Bind before the first render: errors during route setup and the first
 // render used to fire before TelemetryBoundary's effect bound these. Captures
@@ -30,15 +29,11 @@ bindRendererErrorHandlers();
 void preloadMarkdownFonts();
 const router = createAppRouter(queryClient);
 
-// Main owns consent and only acknowledges opt-out after every live AO shell
-// confirms that its in-memory renderer queues were actually purged.
-aoBridge.telemetry.onClearQueues(clearRendererTelemetryQueues);
 // Main decides *when* a notification sound plays; the renderer only supplies
 // the speakers, since main has no audio output of its own.
 aoBridge.notifications.onPlaySound(() => {
 	playNotificationSound(() => aoBridge.notifications.reportSoundFailure());
 });
-aoBridge.telemetry.onPolicy((view) => applyRendererTelemetryPolicy(view.eventsEnabled && view.acknowledged && view.state === "applied"));
 
 
 if (import.meta.env.DEV) {
@@ -107,7 +102,6 @@ declare module "@tanstack/react-router" {
 }
 
 async function renderApp(): Promise<void> {
-	void useTelemetryPolicyStore.getState().load();
 	// The persisted locale is cosmetic; do not leave a newly opened native
 	// window blank while its IPC read completes. The router's pending screen
 	// renders immediately, then i18n updates if the user chose another locale.

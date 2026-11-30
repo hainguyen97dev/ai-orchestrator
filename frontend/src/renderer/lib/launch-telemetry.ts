@@ -1,5 +1,4 @@
-import { aoBridge } from "./bridge";
-import type { LaunchSteps, LaunchTimingStart } from "../../shared/performance-telemetry";
+import type { LaunchTimingStart } from "../../shared/performance-telemetry";
 
 /**
  * Launch timings for ao.launches.timed. Main hands each shell page its launch
@@ -57,24 +56,6 @@ function readLaunchKind(start: LaunchTimingStart, appVersion: string): "first" |
 	return start.kind === "cold" && previous !== null && previous !== appVersion ? "update" : start.kind;
 }
 
-/** Main's steps of a cold launch, as ao.launches.timed properties. */
-async function readLaunchSteps(): Promise<Record<string, unknown>> {
-	let steps: LaunchSteps | null = null;
-	try {
-		steps = (await aoBridge.telemetry.launchSteps?.()) ?? null;
-	} catch {
-		return {};
-	}
-	if (!steps) return {};
-	return {
-		to_app_ready_ms: steps.appReadyMs,
-		to_window_shown_ms: steps.windowShownMs,
-		to_server_spawn_ms: steps.serverSpawnMs,
-		to_server_ready_ms: steps.serverReadyMs,
-		server_reused: steps.serverReused,
-	};
-}
-
 function firstContentfulPaintAt(): number | undefined {
 	const entry = performance.getEntriesByName?.("first-contentful-paint")?.[0];
 	return entry ? performance.timeOrigin + entry.startTime : undefined;
@@ -82,11 +63,8 @@ function firstContentfulPaintAt(): number | undefined {
 
 /** This shell page's launch start, once; null for a reload or without the desktop bridge. */
 export async function takeLaunchStart(): Promise<LaunchTimingStart | null> {
-	try {
-		return (await aoBridge.telemetry.takeLaunchStart?.()) ?? null;
-	} catch {
-		return null;
-	}
+	// Main no longer hands out launch starts.
+	return null;
 }
 
 /**
@@ -101,14 +79,13 @@ export async function launchProperties(
 	sendOnClose?: (properties: Record<string, unknown>) => void,
 ): Promise<Record<string, unknown> | undefined> {
 	const launchKind = readLaunchKind(start, appVersion);
-	const properties = (usableAt: number | undefined, steps: Record<string, unknown> = {}): Record<string, unknown> => {
+	const properties = (usableAt: number | undefined): Record<string, unknown> => {
 		if (hiddenDuringLaunch) return { launch_kind: launchKind };
 		const visibleAt = firstContentfulPaintAt();
 		return {
 			launch_kind: launchKind,
 			...(visibleAt === undefined ? {} : { to_visible_ms: visibleAt - start.startedAtMs }),
 			...(usableAt === undefined ? {} : { to_usable_ms: usableAt - start.startedAtMs }),
-			...steps,
 		};
 	};
 	let timer = 0;
@@ -129,11 +106,7 @@ export async function launchProperties(
 		}),
 	]);
 	window.clearTimeout(timer);
-	// Main's steps are measured from process start, so only a cold launch has
-	// them. The close handler stays on while they are read, so a window closed
-	// meanwhile still reports the launch, once.
-	const steps = !sentOnClose && start.kind === "cold" ? await readLaunchSteps() : {};
 	window.removeEventListener("pagehide", onPageHide);
 	if (sentOnClose) return undefined;
-	return properties(usableAt, steps);
+	return properties(usableAt);
 }

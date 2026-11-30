@@ -944,17 +944,6 @@ export function bindRendererErrorHandlers(): void {}
 export async function initTelemetry(): Promise<boolean> { return false; }
 
 /**
- * Acknowledges the renderer part of failure-reporting cleanup. Renderer fault
- * intake forwards directly through preload and owns no durable or retry queue;
- * Renderer capture owns no durable queue.
- */
-export function clearRendererTelemetryQueues(): void {}
-
-// Failure-reporting enablement is enforced in preload/main. It never opts the
-// independent renderer capture policy.
-export function applyRendererTelemetryPolicy(_enabled: boolean): void {}
-
-/**
  * Compatibility entrypoint for pagehide event call sites.
  */
 export function captureRendererEventOnUnload(_event: string, _properties?: Record<string, unknown>): boolean { return false; }

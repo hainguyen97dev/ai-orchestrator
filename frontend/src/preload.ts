@@ -1,7 +1,6 @@
 import type { GitHubIssueArtifact, GitHubIssueArtifactResult, GitHubIssueChoice } from "./shared/github-issue-artifact";
 import type { TriageResult } from "./main/triage-launch";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { installRendererErrorHandlers } from "./shared/renderer-error-handlers";
 import { APP_MENU_ACTION_CHANNEL, SET_APP_MENU_AVAILABILITY_CHANNEL, type AppMenuActionId, type AppMenuAvailability, APP_SHORTCUT_CHANNEL, APP_SHORTCUT_PRESSED_CHANNEL, type AppShortcutId, CLOSE_SHELL_TERMINAL_SHORTCUT_CHANNEL, KEYBOARD_SHORTCUTS_HELP_CHANNEL, NEXT_SESSION_SHORTCUT_CHANNEL, NEXT_TAB_SHORTCUT_CHANNEL, NEW_SESSION_SHORTCUT_CHANNEL, NEW_SHELL_TERMINAL_SHORTCUT_CHANNEL, OPEN_SETTINGS_SHORTCUT_CHANNEL, PREVIOUS_SESSION_SHORTCUT_CHANNEL, PREVIOUS_TAB_SHORTCUT_CHANNEL, QUIT_CONFIRM_REQUEST_CHANNEL, QUIT_CONFIRM_RESULT_CHANNEL, SET_CLOSE_SHELL_TERMINAL_SHORTCUT_ENABLED_CHANNEL, SET_TERMINAL_FOCUSED_CHANNEL, TERMINAL_FONT_SIZE_SHORTCUT_CHANNEL, SET_ARTIFACT_ZOOM_ENGAGED_CHANNEL, ARTIFACT_ZOOM_SHORTCUT_CHANNEL, type ArtifactZoomAction, type AppShortcutEvent, type KeybindingOverrides, type QuitConfirmRequest } from "./shared/shortcuts";
 import { SCROLL_PHASE_CHANNEL, type ScrollPhase } from "./shared/scroll-phase";
 import { SIDE_CLOSE_PROTOCOL_VERSION, type SideCloseRequest, type SideCloseState } from "./shared/side-close";
@@ -45,16 +44,6 @@ import type {
 	OpenSessionTargetInput,
 	OpenSessionTargetResult,
 } from "./shared/editor-handoff";
-import type { TelemetryBootstrap } from "./shared/telemetry";
-import type { LaunchSteps, LaunchTimingStart, ResourceSummary } from "./shared/performance-telemetry";
-import {
-	TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL,
-	TELEMETRY_POLICY_CHANGED_CHANNEL,
-	TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL,
-	type RendererTelemetryCaptureInput,
-	type RendererTelemetryQueuePurgeRequest,
-	type TelemetryPolicyView,
-} from "./shared/telemetry-policy";
 import type { MigrationState } from "./main/app-state";
 import type { PrivacyGuideRequest, PrivacyGuideTarget, PrivacyPane } from "./main/privacy-guide";
 import type { UpdateSettings, UpdateStatus, UpdateInstallResult } from "./main/update-settings";
@@ -201,45 +190,6 @@ ipcRenderer.on(OPEN_SETTINGS_SHORTCUT_CHANNEL, (_event, section?: unknown) => {
 		hasBufferedOpenSettings = true;
 	}
 });
-
-let currentTelemetryPolicy: TelemetryPolicyView | null = null;
-const telemetryPolicyListeners = new Set<(view: TelemetryPolicyView) => void>();
-const rendererQueuePurgeListeners = new Set<() => void | Promise<void>>();
-// Errors raised before the first policy arrives (module load, first render)
-// used to be dropped. Hold a few and forward them once the policy is known;
-// main still applies consent, so an opted-out policy discards them there.
-const PENDING_CAPTURE_LIMIT = 20;
-let pendingTelemetryCaptures: RendererTelemetryCaptureInput[] = [];
-function flushPendingTelemetryCaptures(view: TelemetryPolicyView): void {
-	const held = pendingTelemetryCaptures;
-	pendingTelemetryCaptures = [];
-	for (const input of held) void ipcRenderer.invoke("telemetry:capture", { ...input, consentGeneration: view.consentGeneration }).catch(() => false);
-}
-function applyTelemetryPolicy(view: TelemetryPolicyView): void {
-	currentTelemetryPolicy = view;
-	flushPendingTelemetryCaptures(view);
-	for (const listener of telemetryPolicyListeners) listener(view);
-}
-ipcRenderer.on(TELEMETRY_POLICY_CHANGED_CHANNEL, (_event, view: TelemetryPolicyView) => {
-	applyTelemetryPolicy(view);
-});
-ipcRenderer.on(TELEMETRY_CLEAR_RENDERER_QUEUES_CHANNEL, (_event, request: unknown) => {
-	if (!isRendererQueuePurgeRequest(request)) return;
-	pendingTelemetryCaptures = [];
-	void Promise.allSettled([...rendererQueuePurgeListeners].map((listener) => Promise.resolve().then(listener)))
-		.then((results) => {
-			ipcRenderer.send(TELEMETRY_RENDERER_QUEUES_CLEARED_CHANNEL, {
-				requestId: request.requestId,
-				ok: results.length > 0 && results.every((result) => result.status === "fulfilled"),
-			});
-		});
-});
-
-function isRendererQueuePurgeRequest(value: unknown): value is RendererTelemetryQueuePurgeRequest {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-	const request = value as Record<string, unknown>;
-	return Object.keys(request).length === 1 && typeof request.requestId === "string" && request.requestId.length <= 64;
-}
 
 const api = {
 	triage: {
@@ -564,44 +514,6 @@ const api = {
 			ipcRenderer.invoke("editorHandoff:openArtifactInBrowser", input) as Promise<void>,
 		copyWorkspacePath: (sessionId: string) =>
 			ipcRenderer.invoke("editorHandoff:copyWorkspacePath", sessionId) as Promise<void>,
-	},
-	telemetry: {
-		getBootstrap: async () => {
-			const bootstrap = await ipcRenderer.invoke("telemetry:getBootstrap") as TelemetryBootstrap | null;
-			if (bootstrap && currentTelemetryPolicy) currentTelemetryPolicy = { ...currentTelemetryPolicy, eventsEnabled: bootstrap.eventsEnabled, consentGeneration: bootstrap.consentGeneration };
-			return bootstrap;
-		},
-		getAnalyticsOptOut: () => ipcRenderer.invoke("telemetry:getAnalyticsOptOut") as Promise<boolean>,
-		setAnalyticsOptOut: (optedOut: boolean) => ipcRenderer.invoke("telemetry:setAnalyticsOptOut", optedOut) as Promise<boolean>,
-		onAnalyticsOptOut: (listener: (optedOut: boolean) => void) => {
-			const wrapped = (_event: unknown, optedOut: boolean) => listener(optedOut);
-			ipcRenderer.on("telemetry:analyticsOptOutChanged", wrapped);
-			return () => {
-				ipcRenderer.off("telemetry:analyticsOptOutChanged", wrapped);
-			};
-		},
-		setCloudUser: (userId: string | null) => ipcRenderer.invoke("telemetry:setCloudUser", userId) as Promise<boolean | "unsupported">,
-		getGithubLogin: () => ipcRenderer.invoke("telemetry:getGithubLogin") as Promise<string | null>,
-		getLifetimeSessions: () => ipcRenderer.invoke("telemetry:getLifetimeSessions") as Promise<number | null>,
-		takeLaunchStart: () => ipcRenderer.invoke("telemetry:takeLaunchStart") as Promise<LaunchTimingStart | null>,
-		takeResourceSummary: () => ipcRenderer.invoke("telemetry:takeResourceSummary") as Promise<ResourceSummary | null>,
-		launchSteps: () => ipcRenderer.invoke("telemetry:launchSteps") as Promise<LaunchSteps | null>,
-		claimFirstOpen: () => ipcRenderer.invoke("telemetry:claimFirstOpen") as Promise<"claimed" | "ineligible" | "unknown">,
-		getPolicy: async () => {
-			const view = await ipcRenderer.invoke("telemetry:getPolicy") as TelemetryPolicyView;
-			applyTelemetryPolicy(view);
-			return view;
-		},
-		setEventsEnabled: (eventsEnabled: boolean) => ipcRenderer.invoke("telemetry:setEventsEnabled", { eventsEnabled, expectedGeneration: currentTelemetryPolicy?.consentGeneration ?? "" }) as Promise<TelemetryPolicyView>,
-		onPolicy: (listener: (view: TelemetryPolicyView) => void) => { telemetryPolicyListeners.add(listener); if (currentTelemetryPolicy) listener(currentTelemetryPolicy); return () => telemetryPolicyListeners.delete(listener); },
-		onClearQueues: (listener: () => void | Promise<void>) => { rendererQueuePurgeListeners.add(listener); return () => rendererQueuePurgeListeners.delete(listener); },
-		capture: (input: RendererTelemetryCaptureInput) => {
-			if (!currentTelemetryPolicy) {
-				if (pendingTelemetryCaptures.length < PENDING_CAPTURE_LIMIT) pendingTelemetryCaptures.push(input);
-				return Promise.resolve(false);
-			}
-			return ipcRenderer.invoke("telemetry:capture", { ...input, consentGeneration: currentTelemetryPolicy.consentGeneration }) as Promise<boolean>;
-		},
 	},
 	browser: {
 		reconnectRuntime: () => ipcRenderer.invoke("browser:runtime:reconnect") as Promise<void>,
@@ -959,11 +871,5 @@ const api = {
 };
 
 contextBridge.exposeInMainWorld("ao", api);
-contextBridge.executeInMainWorld({ func: installRendererErrorHandlers });
-// Entry-module failures cannot ask for policy themselves. Read it from preload
-// so held errors still cross the main-owned consent gate if startup aborts.
-void ipcRenderer.invoke("telemetry:getPolicy").then((view: TelemetryPolicyView | undefined) => {
-	if (view && !currentTelemetryPolicy) applyTelemetryPolicy(view);
-}).catch(() => undefined);
 
 export type AoBridge = typeof api;
