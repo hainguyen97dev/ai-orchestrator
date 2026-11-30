@@ -76,7 +76,6 @@ type CenterPaneProps = {
 	terminalBooting?: boolean;
 	/** An account move is restarting the worker agent; see TerminalPane. */
 	terminalSwitchingLabel?: string;
-	/** Reports attachment of the session's own agent terminal. */
 };
 
 export type CenterPaneWorkspaceTab = {

@@ -213,10 +213,10 @@ export type ArtifactFilters = {
 	onlyKeys?: ReadonlySet<string>;
 };
 
-/** Whether an artifact is this person's ("mine") or someone else's they can see ("shared"). */
-export type ArtifactOwner = "mine" | "shared";
+/** Whose an artifact is: every artifact on this computer is this person's. */
+export type ArtifactOwner = "mine";
 
-export const ARTIFACT_OWNERS: readonly ArtifactOwner[] = ["mine", "shared"];
+export const ARTIFACT_OWNERS: readonly ArtifactOwner[] = ["mine"];
 
 /** Whose an artifact is: always this person's. */
 export function artifactOwner(): ArtifactOwner {

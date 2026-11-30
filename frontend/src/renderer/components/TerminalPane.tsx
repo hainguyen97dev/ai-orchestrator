@@ -837,7 +837,7 @@ export function TerminalPane({
 		suppressLoginDim,
 		onTerminalStateChange,
 		onLinkOpen,
-			inputRequest,
+		inputRequest,
 		onInputRequestResult,
 		createMux,
 	};

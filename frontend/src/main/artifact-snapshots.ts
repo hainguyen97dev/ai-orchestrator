@@ -56,6 +56,18 @@ export function artifactSnapshotKey(snapshot: ArtifactSnapshotIdentity): string 
 	return createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 40);
 }
 
+/**
+ * Removes the Cloud snapshot folder and its owner file that builds before the
+ * Cloud removal kept beside the local cache. Nothing reads or prunes them any
+ * more, and they hold renders of an account's content, so they go once at startup.
+ */
+export async function removeLegacyCloudSnapshots(directory: string): Promise<void> {
+	await Promise.all([
+		fs.rm(path.join(directory, "cloud"), { recursive: true, force: true }),
+		fs.rm(path.join(directory, "cloud-owner"), { force: true }),
+	]).catch(() => undefined);
+}
+
 export function createArtifactSnapshotStore(options: {
 	directory: string;
 	render: SnapshotRenderer;

@@ -9,6 +9,7 @@ import {
 	createArtifactSnapshotStore,
 	registerArtifactSnapshotIpc,
 	registerArtifactSnapshotProtocol,
+	removeLegacyCloudSnapshots,
 	SNAPSHOT_DROPPED,
 	SNAPSHOT_MAX_QUEUED,
 	SnapshotUnavailableError,
@@ -179,6 +180,21 @@ describe("artifact snapshot store", () => {
 		expect(left.length).toBe(4_000);
 		expect(left).not.toContain(`${"0".padStart(40, "0")}.webp`);
 		expect(left).toContain(`${"4009".padStart(40, "0")}.webp`);
+	});
+});
+
+describe("removeLegacyCloudSnapshots", () => {
+	it("deletes the cloud folder and owner file older builds left, and keeps local snapshots", async () => {
+		await fs.mkdir(path.join(directory, "cloud"), { recursive: true });
+		await fs.writeFile(path.join(directory, "cloud", `${"a".repeat(40)}.webp`), "x");
+		await fs.writeFile(path.join(directory, "cloud-owner"), "user-1");
+		await fs.writeFile(path.join(directory, `${"b".repeat(40)}.webp`), "y");
+		await removeLegacyCloudSnapshots(directory);
+		expect(await fs.readdir(directory)).toEqual([`${"b".repeat(40)}.webp`]);
+	});
+
+	it("does nothing when there is nothing to remove", async () => {
+		await expect(removeLegacyCloudSnapshots(path.join(directory, "missing"))).resolves.toBeUndefined();
 	});
 });
 

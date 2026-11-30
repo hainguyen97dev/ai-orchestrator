@@ -5,7 +5,7 @@ import {
 	type WorkspaceSession,
 	type WorkspaceSummary,
 } from "../types/workspace";
-import { artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactType, filterArtifactGroups, groupArtifactsByProject } from "./artifacts";
+import { ARTIFACT_OWNERS, artifactContext, artifactCount, artifactKey, artifactLocationCounts, artifactOwner, NO_PROJECT_GROUP_ID, withKeptArtifacts, artifactLocation, artifactType, filterArtifactGroups, groupArtifactsByProject } from "./artifacts";
 
 function artifact(name: string, updatedAt: string, kind: SessionArtifact["kind"] = "markdown"): SessionArtifact {
 	return { kind, name, path: name, size: 10, updatedAt, ...(kind === "html" ? { previewUrl: `http://preview/${name}` } : {}) };
@@ -188,7 +188,6 @@ describe("filterArtifactGroups", () => {
 		expect(names(filterArtifactGroups(local, { query: "", onlyKeys: pinned }))).toEqual(["local.md"]);
 		expect(filterArtifactGroups(local, { query: "", onlyKeys: new Set() })).toEqual([]);
 		expect(names(filterArtifactGroups(local, { query: "", owner: "mine" }))).toEqual(["local.md"]);
-		expect(filterArtifactGroups(local, { query: "", owner: "shared" })).toEqual([]);
 	});
 
 	it("counts each location under the other filters, ignoring the chosen location", () => {
@@ -283,11 +282,14 @@ describe("withKeptArtifacts", () => {
 		expect(withKeptArtifacts(groups, undefined, projects, "No project")).toEqual(groups);
 	});
 
+	it("offers only this person's artifacts in the owner filter", () => {
+		expect(ARTIFACT_OWNERS).toEqual(["mine"]);
+	});
+
 	it("names the machine, whose it is, and why a row is view only", () => {
-		const t = ((key: string) => ({ "artifacts.deletedSession": "Session deleted", "artifacts.removedProject": "Project removed", "artifacts.archivedSession": "Archived", "artifacts.owner.mine": "Yours", "artifacts.owner.shared": "Shared with you" })[key] ?? key) as never;
+		const t = ((key: string) => ({ "artifacts.deletedSession": "Session deleted", "artifacts.removedProject": "Project removed", "artifacts.archivedSession": "Archived", "artifacts.owner.mine": "Yours" })[key] ?? key) as never;
 		expect(artifactContext(t, { archived: true, kept: "session-deleted" }, "On this machine", "mine")).toBe("On this machine · Yours · Session deleted");
 		expect(artifactContext(t, { archived: true, kept: "project-removed" }, "On this machine", "mine")).toBe("On this machine · Yours · Project removed");
-		expect(artifactContext(t, { archived: true }, "Cloud", "shared")).toBe("Cloud · Shared with you · Archived");
 		expect(artifactContext(t, {}, "build-vm", "mine")).toBe("build-vm · Yours");
 	});
 });
