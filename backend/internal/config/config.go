@@ -56,48 +56,14 @@ const (
 	// daemon validates it at startup, but worker/orchestrator spawns resolve from
 	// explicit requests or project role config instead of falling back to it.
 	DefaultAgent = "claude-code"
-	// DefaultTelemetryPostHogHost is the default PostHog ingestion host when
-	// remote telemetry is enabled and AO_TELEMETRY_POSTHOG_HOST is unset.
-	DefaultTelemetryPostHogHost = "https://us.i.posthog.com"
 )
 
-// TelemetryRemote selects the remote telemetry exporter.
-type TelemetryRemote string
-
-const (
-	// TelemetryRemoteOff disables remote telemetry export.
-	TelemetryRemoteOff TelemetryRemote = "off"
-	// TelemetryRemotePostHog exports allowlisted events to PostHog.
-	TelemetryRemotePostHog TelemetryRemote = "posthog"
-)
-
-// TelemetryConfig controls local and remote telemetry behavior.
+// TelemetryConfig controls local event capture and retention.
 type TelemetryConfig struct {
-	Events bool
-	// EventsExplicit distinguishes an operator/supervisor choice from the
-	// default. A missing policy file may use a boot-scoped headless token only
-	// when AO_TELEMETRY_EVENTS was explicitly set to on.
+	Events         bool
 	EventsExplicit bool
 	Metrics        bool
-	Remote         TelemetryRemote
-	PostHogKey     string
-	PostHogHost    string
-	// DisabledEvents names event streams that must never reach the remote
-	// (billed) sink. This is the kill switch: a stream that turns out to be
-	// noisy or expensive can be silenced by configuration, without waiting for
-	// users to install a new build. Local storage still records everything.
-	DisabledEvents []string
-	// AppVersion is the desktop app version the daemon was launched by, stamped
-	// on remote events so failures can be attributed to a release. The
-	// supervisor passes it in; the daemon applies its binary version if absent.
-	AppVersion string
-	// SentryDSN, when set (AO_SENTRY_DSN), enables daemon-side Sentry capture of
-	// genuine server faults (5xx and panics) with their Go stack. Blank keeps
-	// Sentry a no-op. Kept separate from the PostHog key: the two are different
-	// processors with different projects.
-	SentryDSN string
-	// LocalRetention controls how long local telemetry events are kept before
-	// pruning. Zero means use the default (30 days).
+	AppVersion     string
 	LocalRetention time.Duration
 }
 
@@ -252,30 +218,24 @@ func (c Config) Addr() string {
 //	AO_ALLOWED_ORIGINS   CORS origins, comma-separated (default DefaultAllowedOrigins)
 //	AO_TELEMETRY_EVENTS  local event capture off|on (default off)
 //	AO_TELEMETRY_METRICS local metric capture off|on (default off)
-//	AO_TELEMETRY_REMOTE  remote exporter off|posthog (default off)
-//	AO_TELEMETRY_POSTHOG_KEY   PostHog project key
-//	AO_TELEMETRY_POSTHOG_HOST  PostHog host (default DefaultTelemetryPostHogHost)
-//	AO_TELEMETRY_RETENTION     local event retention (Go duration or days, default 30 days, min 1 day)
-//	AO_GITLAB_ALLOWED_HOSTS    comma-separated self-managed GitLab hosts (each may include :port)
-//	AO_GITLAB_HOST_TOKENS      host=token,host=token per-host token overrides
-//	AO_CLIENT                  client identity reported to clients (trimmed, default empty)
-//	AO_LOCAL_OFFERING          local offering off|on (default on)
-//	AO_AGENT_BROWSER_URL       the host's agent browser (loopback http URL, default none)
-//	AO_AGENT_BROWSER_TOKEN     that browser's credential (trimmed, required with AO_AGENT_BROWSER_URL)
-//
+//	AO_TELEMETRY_RETENTION local event retention (Go duration or days, default 30 days, min 1 day)
+//	AO_GITLAB_ALLOWED_HOSTS comma-separated self-managed GitLab hosts (each may include :port)
+//	AO_GITLAB_HOST_TOKENS host=token,host=token per-host token overrides
+//	AO_CLIENT            client identity reported to clients (trimmed, default empty)
+//	AO_LOCAL_OFFERING    local offering off|on (default on)
+//	AO_AGENT_BROWSER_URL the host's agent browser (loopback http URL, default none)
+//	AO_AGENT_BROWSER_TOKEN that browser's credential (trimmed, required with AO_AGENT_BROWSER_URL)
+
 // The bind host is not configurable: the daemon is loopback-only by design.
 func Load() (Config, error) {
 	cfg := Config{
-		Host:            LoopbackHost,
-		Port:            DefaultPort,
-		RequestTimeout:  DefaultRequestTimeout,
-		ShutdownTimeout: DefaultShutdownTimeout,
-		Agent:           DefaultAgent,
-		AllowedOrigins:  DefaultAllowedOrigins,
-		Telemetry: TelemetryConfig{
-			Remote:      TelemetryRemoteOff,
-			PostHogHost: DefaultTelemetryPostHogHost,
-		},
+		Host:                   LoopbackHost,
+		Port:                   DefaultPort,
+		RequestTimeout:         DefaultRequestTimeout,
+		ShutdownTimeout:        DefaultShutdownTimeout,
+		Agent:                  DefaultAgent,
+		AllowedOrigins:         DefaultAllowedOrigins,
+		Telemetry:              TelemetryConfig{},
 		LocalOffering:          true,
 		HarnessUpdateChecks:    true,
 		HarnessUpdateInterval:  DefaultHarnessUpdateInterval,
@@ -437,27 +397,8 @@ func Load() (Config, error) {
 		}
 		cfg.Telemetry.Metrics = v
 	}
-	if raw := os.Getenv("AO_TELEMETRY_REMOTE"); raw != "" {
-		remote, err := parseTelemetryRemote(raw)
-		if err != nil {
-			return Config{}, fmt.Errorf("invalid AO_TELEMETRY_REMOTE %q: %w", raw, err)
-		}
-		cfg.Telemetry.Remote = remote
-	}
-	if raw := os.Getenv("AO_TELEMETRY_POSTHOG_KEY"); raw != "" {
-		cfg.Telemetry.PostHogKey = raw
-	}
-	if raw := os.Getenv("AO_TELEMETRY_POSTHOG_HOST"); raw != "" {
-		cfg.Telemetry.PostHogHost = raw
-	}
-	if raw := os.Getenv("AO_TELEMETRY_DISABLED_EVENTS"); raw != "" {
-		cfg.Telemetry.DisabledEvents = parseTelemetryDisabledEvents(raw)
-	}
 	if raw := os.Getenv("AO_TELEMETRY_APP_VERSION"); raw != "" {
 		cfg.Telemetry.AppVersion = strings.TrimSpace(raw)
-	}
-	if raw := os.Getenv("AO_SENTRY_DSN"); raw != "" {
-		cfg.Telemetry.SentryDSN = strings.TrimSpace(raw)
 	}
 	if raw := os.Getenv("AO_TELEMETRY_RETENTION"); raw != "" {
 		d, err := time.ParseDuration(raw)
@@ -541,11 +482,7 @@ var telemetryEnvKeys = []string{
 	"AO_TELEMETRY_EVENTS",
 	"AO_TELEMETRY_METRICS",
 	"AO_TELEMETRY_REMOTE",
-	"AO_TELEMETRY_POSTHOG_KEY",
-	"AO_TELEMETRY_POSTHOG_HOST",
-	"AO_TELEMETRY_DISABLED_EVENTS",
 	"AO_TELEMETRY_APP_VERSION",
-	"AO_SENTRY_DSN",
 }
 
 // ScrubTelemetryEnv removes the telemetry export variables from the process
@@ -553,7 +490,7 @@ var telemetryEnvKeys = []string{
 // (tmux and pty shells, ACP agents, git) inherits os.Environ(), so without this
 // an agent working on the AO repo that boots a test daemon with a scratch
 // AO_DATA_DIR inherits the export settings and the host app's version, mints a
-// fresh install id, and reports to the production PostHog project as a new
+// fresh install id, and emits local telemetry as a new
 // install. The daemon keeps its own copy of the settings in Config.
 func ScrubTelemetryEnv() {
 	for _, key := range telemetryEnvKeys {
@@ -575,32 +512,6 @@ func parseToggleEnv(name, raw string) (bool, error) {
 	default:
 		return false, fmt.Errorf("%s must be off|on", name)
 	}
-}
-
-func parseTelemetryRemote(raw string) (TelemetryRemote, error) {
-	switch TelemetryRemote(strings.ToLower(strings.TrimSpace(raw))) {
-	case TelemetryRemoteOff:
-		return TelemetryRemoteOff, nil
-	case TelemetryRemotePostHog:
-		return TelemetryRemotePostHog, nil
-	default:
-		return "", fmt.Errorf("must be off|posthog")
-	}
-}
-
-// parseTelemetryDisabledEvents reads the comma-separated kill-switch list.
-// Unlike the other telemetry env vars this never fails: an unparseable or
-// misspelled entry must not stop the daemon from booting, because the whole
-// point of the switch is to be usable in a hurry during an incident. An entry
-// that matches no event name is simply inert.
-func parseTelemetryDisabledEvents(raw string) []string {
-	var names []string
-	for _, part := range strings.Split(raw, ",") {
-		if name := strings.TrimSpace(part); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
 }
 
 // parseHostTokenMap parses a host=token,host=token map. Whitespace around

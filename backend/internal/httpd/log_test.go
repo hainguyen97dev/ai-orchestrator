@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/envelope"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/telemetrymeta"
 )
 
@@ -90,28 +88,9 @@ func TestRequestLoggerRecords5xxCause(t *testing.T) {
 				t.Fatalf("payload.fingerprint = %#v, want non-empty", got)
 			}
 			if got, want := payload["fingerprint"], telemetrymeta.Fingerprint("httpd", "http_request", http.MethodPost, "unmatched", "500", "internal", ""); got != want {
-				t.Fatalf("PostHog fingerprint = %v, want %s", got, want)
+				t.Fatalf("local fingerprint = %v, want %s", got, want)
 			}
 		})
-	}
-}
-
-func TestRequestLoggerSeparatesStatusWithoutCapturedError(t *testing.T) {
-	var fingerprints []string
-	handler := requestLoggerWithCapture(slog.Default(), nil, func(_ context.Context, _ error, _ map[string]string, fingerprint string, _ telemetrymeta.SafeRoute, _ telemetrymeta.FailureSite) {
-		fingerprints = append(fingerprints, fingerprint)
-	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("gateway") == "1" {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		w.WriteHeader(http.StatusGatewayTimeout)
-	}))
-	for _, path := range []string{"/failure?gateway=1", "/failure", "/failure?gateway=1"} {
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
-	}
-	if len(fingerprints) != 3 || fingerprints[0] == fingerprints[1] || fingerprints[0] != fingerprints[2] {
-		t.Fatalf("status fingerprints = %v", fingerprints)
 	}
 }
 
@@ -187,14 +166,11 @@ func TestRequestLoggerPreservesObservedDisconnectedStateOnTimeout(t *testing.T) 
 	}
 }
 
-func TestRequestLoggerSkipsExpectedCodexUnavailableAndCapturesReal500Once(t *testing.T) {
+func TestRequestLoggerSkipsExpectedCodexUnavailableAndKeepsLocalEvent(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	sink := &captureSink{}
-	captures := 0
-	handler := requestLoggerWithCapture(log, sink, func(context.Context, error, map[string]string, string, telemetrymeta.SafeRoute, telemetrymeta.FailureSite) {
-		captures++
-	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := requestLogger(log, sink)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/unavailable" {
 			envelope.WriteError(w, r, apierr.Unavailable("CODEX_ACCOUNT_MANAGEMENT_UNAVAILABLE", "Codex account management is unavailable"))
 			return
@@ -203,123 +179,11 @@ func TestRequestLoggerSkipsExpectedCodexUnavailableAndCapturesReal500Once(t *tes
 	}))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/unavailable", nil))
-	if len(sink.events) != 0 || captures != 0 {
-		t.Fatalf("unavailable events=%d captures=%d, want none", len(sink.events), captures)
+	if len(sink.events) != 0 {
+		t.Fatalf("unavailable events=%d, want none", len(sink.events))
 	}
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/real", nil))
-	if len(sink.events) != 1 || sink.events[0].Name != "ao.http.5xx" || captures != 1 {
-		t.Fatalf("real failure events=%#v captures=%d, want one PostHog event and one Sentry capture", sink.events, captures)
-	}
-}
-
-func TestRequestLoggerSkipsOnlyExpectedLinkPreviewBadGateway(t *testing.T) {
-	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, nil))
-	captures := 0
-	router := chi.NewRouter()
-	router.Use(requestLoggerWithCapture(log, nil, func(_ context.Context, _ error, _ map[string]string, _ string, _ telemetrymeta.SafeRoute, site telemetrymeta.FailureSite) {
-		captures++
-		if !strings.Contains(site.String(), "TestRequestLoggerSkipsOnlyExpectedLinkPreviewBadGateway") {
-			t.Fatalf("failure site = %q", site.String())
-		}
-	}))
-	router.Get("/api/v1/link-preview", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("expected") == "1" {
-			envelope.CaptureError(r, apierr.Internal("LINK_PREVIEW_FETCH_FAILED", "Link preview fetch failed"))
-		}
-		envelope.WriteAPIError(w, r, http.StatusBadGateway, "bad_gateway", "LINK_PREVIEW_FETCH_FAILED", "upstream fetch failed", nil)
-	})
-	router.Get("/api/v1/other", func(w http.ResponseWriter, r *http.Request) {
-		envelope.CaptureError(r, errors.New("other gateway failure"))
-		envelope.WriteAPIError(w, r, http.StatusBadGateway, "bad_gateway", "OTHER_GATEWAY_FAILURE", "other gateway failed", nil)
-	})
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/link-preview?expected=1&url=https://example.test", nil))
-	if captures != 0 {
-		t.Fatalf("expected link preview failure captured %d times", captures)
-	}
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/link-preview?url=https://example.test", nil))
-	if captures != 1 {
-		t.Fatalf("unmarked link preview failure captured %d times, want one", captures)
-	}
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/other", nil))
-	if captures != 2 {
-		t.Fatalf("unrelated failure captured %d times, want two", captures)
-	}
-}
-
-type captureSink struct {
-	events []ports.TelemetryEvent
-}
-
-func (s *captureSink) Emit(_ context.Context, ev ports.TelemetryEvent) {
-	s.events = append(s.events, ev)
-}
-
-func (s *captureSink) Close(context.Context) error { return nil }
-
-// TestRequestLoggerCapturesRegisteredFaultCodes: a registered daemon fault is
-// captured even though it answers with a 4xx, while an ordinary 4xx, the
-// user's own setup script failing, and lock contention stay out of Sentry.
-func TestRequestLoggerCapturesRegisteredFaultCodes(t *testing.T) {
-	type captured struct{ category, status, code string }
-	var got []captured
-	router := chi.NewRouter()
-	router.Use(requestLoggerWithCapture(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), nil, func(_ context.Context, _ error, tags map[string]string, fingerprint string, _ telemetrymeta.SafeRoute, _ telemetrymeta.FailureSite) {
-		if len(fingerprint) != 16 {
-			t.Fatalf("fingerprint = %q, want a 16-char digest", fingerprint)
-		}
-		got = append(got, captured{tags["category"], tags["status"], tags["error_code"]})
-	}))
-	router.Post("/fault", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.Conflict("SPAWN_TIMEOUT", "Session spawn timed out", nil))
-	})
-	router.Post("/git", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.Invalid("GIT_INIT_FAILED", "Could not initialize", nil))
-	})
-	router.Post("/provision", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.Conflict("WORKSPACE_PROVISION_FAILED", "setup script exited 1", nil))
-	})
-	router.Get("/missing", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.NotFound("SESSION_NOT_FOUND", "Unknown session"))
-	})
-	router.Get("/hang", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, fmt.Errorf("git status: %w", context.DeadlineExceeded))
-	})
-	router.Get("/busy", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.Unavailable("SERVICE_UNAVAILABLE", "busy"))
-	})
-	// An unfinished Codex sign-in is user setup state, even after a deadline.
-	router.Post("/codex-setup", func(w http.ResponseWriter, r *http.Request) {
-		envelope.WriteError(w, r, apierr.Unavailable("CODEX_ACCOUNT_SETUP_INCOMPLETE", "Codex account setup did not complete"))
-	})
-	router.Post("/codex-setup-hang", func(w http.ResponseWriter, r *http.Request) {
-		setup := apierr.Unavailable("CODEX_ACCOUNT_SETUP_INCOMPLETE", "Codex account setup did not complete")
-		setup.Cause = context.DeadlineExceeded
-		envelope.WriteError(w, r, setup)
-	})
-	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/fault", nil),
-		httptest.NewRequest(http.MethodPost, "/git", nil),
-		httptest.NewRequest(http.MethodPost, "/provision", nil),
-		httptest.NewRequest(http.MethodGet, "/missing", nil),
-		httptest.NewRequest(http.MethodGet, "/hang", nil),
-		httptest.NewRequest(http.MethodGet, "/busy", nil),
-		httptest.NewRequest(http.MethodPost, "/codex-setup", nil),
-		httptest.NewRequest(http.MethodPost, "/codex-setup-hang", nil),
-	} {
-		router.ServeHTTP(httptest.NewRecorder(), req)
-	}
-	want := []captured{
-		{"http_fault", "409", "SPAWN_TIMEOUT"},
-		{"http_fault", "400", "GIT_INIT_FAILED"},
-		{"http_timeout", "503", ""},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("captures = %#v, want %#v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("capture %d = %#v, want %#v", i, got[i], want[i])
-		}
+	if len(sink.events) != 1 || sink.events[0].Name != "ao.http.5xx" {
+		t.Fatalf("real failure events=%#v, want one local ao.http.5xx event", sink.events)
 	}
 }

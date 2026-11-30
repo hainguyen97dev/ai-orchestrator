@@ -1,7 +1,6 @@
 package httpd
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -27,7 +26,6 @@ import (
 type APIDeps struct {
 	// SessionForks serves the experimental fork routes. Nil refuses them.
 	SessionForks       controllers.SessionForkService
-	UsageFlush         func(context.Context)
 	Awake              controllers.AwakeService
 	Agents             controllers.AgentCatalog
 	CodexAccounts      controllers.CodexAccountService
@@ -65,18 +63,14 @@ type APIDeps struct {
 	// ConversationSearch is the chat full-text index; nil answers 501.
 	ConversationSearch controllers.ConversationSearch
 	// Settings is the daemon-owned preference surface.
-	Settings  controllers.SettingsService
-	DevImport controllers.DevImportService
-	CDC       cdc.Source
-	Events    cdcSubscriber
-	Telemetry ports.EventSink
-	// TelemetryIdentity is the live telemetry identity, served to the phone by
-	// GET /api/v1/telemetry/identity and updated by the desktop over loopback.
-	TelemetryIdentity ports.TelemetryIdentityStore
-	LifetimeSessions  func(context.Context) (int64, error)
-	BrowserLive       *BrowserLiveHub
-	Browser           controllers.BrowserService
-	BrowserChrome     controllers.BrowserChromeService
+	Settings      controllers.SettingsService
+	DevImport     controllers.DevImportService
+	CDC           cdc.Source
+	Events        cdcSubscriber
+	Telemetry     ports.EventSink
+	BrowserLive   *BrowserLiveHub
+	Browser       controllers.BrowserService
+	BrowserChrome controllers.BrowserChromeService
 	// Panes relays split-pane requests from agents to the desktop window.
 	Panes controllers.PaneService
 	// PaneTerminals lets an agent type into and read its session's shell terminals.
@@ -135,7 +129,6 @@ type API struct {
 	browser       *controllers.BrowserController
 	panes         *controllers.PanesController
 	system        *controllers.SystemController
-	telemetryID   *controllers.TelemetryIdentityController
 	systemInstall *controllers.SystemInstallController
 	computerUse   *controllers.ComputerUseController
 	agentAuth     *controllers.AgentAuthController
@@ -203,7 +196,6 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		browser:       &controllers.BrowserController{Svc: deps.Browser, Chrome: deps.BrowserChrome},
 		panes:         &controllers.PanesController{Svc: deps.Panes, Terminals: deps.PaneTerminals, Sessions: deps.Sessions, Capabilities: deps.SessionCapabilities},
 		system:        &controllers.SystemController{Checks: deps.SystemChecks},
-		telemetryID:   &controllers.TelemetryIdentityController{Source: deps.TelemetryIdentity, LifetimeSessions: deps.LifetimeSessions},
 		systemInstall: &controllers.SystemInstallController{Installer: deps.Installer},
 		computerUse:   &controllers.ComputerUseController{Svc: deps.ComputerUse},
 		agentAuth:     &controllers.AgentAuthController{Svc: deps.AgentAuth},
@@ -353,7 +345,6 @@ func (a *API) Register(root chi.Router) {
 			a.browser.Register(r)
 			a.panes.Register(r)
 			a.system.Register(r)
-			a.telemetryID.Register(r)
 			a.systemInstall.Register(r)
 			a.computerUse.Register(r)
 			a.agentAuth.Register(r)

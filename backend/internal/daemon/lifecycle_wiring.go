@@ -16,7 +16,6 @@ import (
 	agentregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/container/dockerreap"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/runtime/runtimeselect"
-	telemetryadapter "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/telemetry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/artifactversions"
 	artifactsobserver "github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/observe/artifacts"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"
@@ -352,7 +351,7 @@ func telemetryEmitsSpawned(cfg config.Config) bool {
 	if !cfg.Telemetry.Events {
 		return false
 	}
-	return !telemetryadapter.EventDenied(cfg.Telemetry.DisabledEvents, "ao.sessions.spawned")
+	return true
 }
 
 // startSession builds the controller-facing session service: a session manager
@@ -428,7 +427,6 @@ func startSession(ctx context.Context, cfg config.Config, runtime runtimeselect.
 		DataDir:           cfg.DataDir,
 		Tracker:           tracker,
 		Telemetry:         telemetry,
-		Milestones:        installMilestones(cfg),
 		Delivery:          lcm.DeliveryTelemetry(),
 		Logger:            log,
 		BackgroundContext: ctx,
