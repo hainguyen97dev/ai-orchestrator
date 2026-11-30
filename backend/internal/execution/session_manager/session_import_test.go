@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/kimchi"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/nativeconfig"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
@@ -885,8 +886,8 @@ func pendingRelocation(st *fakeStore) domain.SessionRecord {
 	rec := domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Harness: domain.HarnessCodex}
 	rec.Metadata = domain.SessionMetadata{
 		WorkspacePath:        "/ao/worktree",
-		NativeTranscriptPath: "/home/u/.config/kimchi/harness/sessions/--work--/t_native.jsonl",
-		ImportSource:         &domain.SessionImportSource{NativeID: "native", ConfigDir: "/home/u/.config/kimchi/harness", CWD: "/work", Transferred: true, Prepared: true},
+		NativeTranscriptPath: "/home/u/.codex/sessions/2026/11/30/rollout-2026-11-30T00-00-00-native.jsonl",
+		ImportSource:         &domain.SessionImportSource{NativeID: "native", ConfigDir: "/home/u/.codex", CWD: "/work", Transferred: true, Prepared: true},
 	}
 	st.sessions[rec.ID] = rec
 	return rec
@@ -902,8 +903,8 @@ func TestRelocateImportedSessionHandsTheProviderItsLaunchDirectoryAndPinsIt(t *t
 	}
 	want := ports.ImportedSessionRelocation{
 		NativeSessionID: "native",
-		ConfigDir:       "/home/u/.config/kimchi/harness",
-		TranscriptPath:  "/home/u/.config/kimchi/harness/sessions/--work--/t_native.jsonl",
+		ConfigDir:       "/home/u/.codex",
+		TranscriptPath:  "/home/u/.codex/sessions/2026/11/30/rollout-2026-11-30T00-00-00-native.jsonl",
 		SourceCWD:       "/work",
 		LaunchCWD:       "/ao/worktree/child",
 	}
@@ -963,5 +964,24 @@ func TestPinnedImportLaunchPathKeepsTheRelocatedFolder(t *testing.T) {
 		t.Fatal("a folder outside the workspace was accepted")
 	} else if _, ok := ImportFailureNotice(err); !ok {
 		t.Fatalf("outside folder error is not a user notice: %v", err)
+	}
+}
+
+func TestImportedConfigEnvPointsKimchiAtSourceHome(t *testing.T) {
+	source := t.TempDir()
+	m := &Manager{agents: relocatingAgents{agent: kimchi.New()}}
+	rec := domain.SessionRecord{Harness: domain.HarnessKimchi}
+	rec.Metadata = domain.SessionMetadata{
+		ProviderConversationID: "native",
+		NativeTranscriptPath:   filepath.Join(source, "sessions", "--source--", "t_native.jsonl"),
+		ImportSource:           &domain.SessionImportSource{NativeID: "native", ConfigDir: source},
+	}
+	env := map[string]string{"KIMCHI_CODING_AGENT_DIR": t.TempDir()}
+	m.applyImportedConfigEnv(context.Background(), rec, env)
+	if env["KIMCHI_CODING_AGENT_DIR"] != source {
+		t.Fatalf("Kimchi launch lost imported home: %v", env)
+	}
+	if importOwnedElsewhere(context.Background(), rec) {
+		t.Fatal("lock-less Kimchi import was marked open elsewhere")
 	}
 }

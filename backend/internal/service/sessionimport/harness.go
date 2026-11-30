@@ -70,3 +70,11 @@ func importTitle(text string) string {
 	}
 	return text
 }
+
+// HasImporter reports whether harness still has a session importer. Sessions
+// already imported from a removed source keep resuming through their harness,
+// but there is no history left to re-read for them.
+func HasImporter(harness domain.AgentHarness) bool {
+	_, ok := harnessImporters[harness]
+	return ok
+}

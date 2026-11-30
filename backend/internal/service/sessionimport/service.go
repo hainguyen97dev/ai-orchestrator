@@ -680,7 +680,7 @@ func (s *Service) Scan(ctx context.Context) (Preview, error) {
 // retries: later source turns need not exist in the pinned native copy.
 func (s *Service) RefreshArchive(ctx context.Context, rec domain.SessionRecord) error {
 	source := rec.Metadata.ImportSource
-	if source == nil || source.Adopted {
+	if source == nil || source.Adopted || !HasImporter(rec.Harness) {
 		return nil
 	}
 	if source.ResumeNativeID != "" || source.ResumeCwd != "" {
