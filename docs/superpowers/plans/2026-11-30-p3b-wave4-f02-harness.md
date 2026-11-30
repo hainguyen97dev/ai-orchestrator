@@ -1,0 +1,173 @@
+# P3b đợt 4: F-02 thu hẹp harness Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Chỉ giữ 3 harness: Claude Code, Codex, Gemini (K5). Xoá 41 harness còn lại, rồi dời phần giữ lại vào `internal/integrations/{claude,codex,gemini}`.
+
+**Architecture:** Chia 4 đợt, mỗi đợt một nhánh, một lần merge, CI xanh rồi mới sang đợt sau:
+
+| Đợt | Nội dung |
+|---|---|
+| **4a** | Backend: xoá adapter, chat driver, provider trong `modelcatalog`, mục trong registry và các nhánh riêng của harness bị xoá. **Giữ `opencode` và `opencodev2` tạm thời**, vì e2e dùng shim `opencode` để kiểm đường chat ACP chung. |
+| **4b** | Frontend: xoá nhánh riêng, icon, key i18n và test của harness bị xoá. |
+| **4c** | Chuyển các test e2e dùng shim `opencode` sang shim Claude ACP (`claude-agent-acp`), rồi xoá `opencode`/`opencodev2`. |
+| **4d** | Dời adapter và chat driver còn lại vào `internal/integrations/*` bằng `scripts/move-go-package.mjs` (chỉ dời, import-only). |
+
+**Tech Stack:** Go, TypeScript/React, Vitest, GitNexus CLI.
+
+**Spec:** `docs/superpowers/specs/2026-11-27-ddd-platform-restructure-design.md` (§L1, K5, §5.5 hàng P3b); 17 §3 và §4 hàng F-02; plan đợt 3 `2026-11-28-p3b-wave3-moves.md` (cách dời).
+
+## Quyết định của chủ sản phẩm (2026-11-30)
+
+- **Giữ:** Claude Code (`claude-code`), Codex (`codex`), Gemini (`gemini`). Importer giữ lại ở F-16 khớp với danh sách này; Conductor đọc qua Claude/Codex.
+- **Xoá (41):** aider, amp, agy, auggie, autohand, cline, codewhale, command-code, continue, copilot, crush, cursor, deepseek-harness, devin, docker-agent, droid, fx, goose, grok, hermes, kilocode, kimchi, kimi, kiro, mastra-code, memcode, mimo-code, minimax-code, muse, omp, open-interpreter, openhands, pi, prime-agent, qwen, stakpak, tau, unreal-agent, vibe, cùng **opencode và opencodev2 ở đợt 4c**.
+- **Hệ quả đã chấp nhận:** session đã import trước đây từ nguồn đã xoá (F-16 còn giữ đường resume) sẽ mất khả năng resume khi harness của nó bị xoá. Session vẫn phải liệt kê và mở xem được (xem Review Focus 1).
+
+## Số đo (`main` `c17000b`, 2026-11-30)
+
+**Backend:**
+- `internal/adapters/agent`: 60 thư mục, trong đó 44 là harness và 16 là hạ tầng dùng chung.
+  - Hạ tầng: `activitydispatch`, `activitystate`, `agentbase`, `authprobe`, `binaryutil`, `hooksjson`, `hookutil`, `importcopy`, `modelcatalog`, `nativeconfig`, `providerenv`, `registry`, `terminalui`, `fake`, `codewhalestore`, `cursorstore`.
+  - `codewhalestore` và `cursorstore` đi theo harness của chúng.
+  - Code harness (không tính test) khoảng 60k dòng, cộng thêm chat driver.
+- `internal/adapters/chatdriver`: khoảng 25 driver riêng theo harness (`<x>acp`, `unrealagent`), cùng các package chung `acp`, `nativeacp`, `persistenthost`, `registry`, `backgroundtasks`, `citation`, `commanddetail`, `processenv`.
+  - Gemini **không có** chat driver: `geminiacp` chỉ có `live_test.go`. Gemini chạy TUI.
+  - Claude dùng `claudeacp`, Codex dùng `codexappserver`.
+- `modelcatalog`: có file `<x>_providers.go` cho từng harness.
+- `sharedkernel/domain/harness.go`:
+  - các hằng số `Harness*`;
+  - `AllHarnesses`, `IsKnown()`, `ChatOnly()` (`ChatOnly` chỉ dành cho Unreal và DockerAgent).
+- Ngoài `internal/adapters/*` có 19 file không phải test dùng hằng số `domain.Harness*` của harness bị xoá, ví dụ:
+  - `service/usage/collector.go`, `service/shellagent/classify.go`;
+  - `execution/lifecycle/manager.go`, `session_manager/*`;
+  - `service/chat/*`, `cli/hooks.go`;
+  - `adapters/agent/activitydispatch`.
+- Danh sách adapter đăng ký ở `adapters/agent/registry/registry.go` (`Constructors()`); chat driver ở `adapters/chatdriver/registry/registry.go`.
+
+**Frontend:**
+- Danh sách agent lấy từ API (`agentCatalog`), nên bỏ đăng ký ở backend thì UI tự mất lựa chọn.
+- Nhánh riêng theo id thì còn nhiều: `cursor` có trong 53 file, `opencode` trong 40, `aider` trong 16, `kimi` trong 15.
+- `renderer/assets/agents` có 74 file icon.
+
+**e2e:**
+- `backend/e2e/smoke_stub_test.go`, `chat_approval_restart_stub_test.go` và `chat_persistent_acp_host_test.go` dùng shim `opencode acp` để kiểm đường chat ACP chung.
+
+## Global Constraints
+
+- **Hành vi của Claude, Codex và Gemini không được đổi.** Test của 3 harness này pass mà không sửa giá trị mong đợi.
+- **Không đổi bảng SQLite, không viết migration.** Dữ liệu cũ (session, conversation, `agent_native_sessions`, model đã chọn) có harness đã xoá vẫn nằm trong DB.
+- **Không đổi route API.** Nếu OpenAPI có enum harness, chỉ được bớt giá trị; sinh lại bằng `npm run api`.
+- **Chạy GitNexus trước khi xoá:** chạy `impact` upstream (`--repo ai-orchestrator`) cho từng `New` của adapter bị xoá trong registry (hoặc cho `registry.Constructors`). Ghi dependent và mức risk vào commit body.
+- **Test:**
+  - Chỉ xoá test riêng của harness bị xoá.
+  - Test kiểm hành vi chung mà dùng harness bị xoá làm ví dụ thì chuyển sang Claude/Codex/Gemini, không xoá.
+  - Không sửa giá trị mong đợi của test hành vi chung.
+- **Format:** không reformat file không liên quan. File i18n chỉ được xoá đúng dòng.
+- **Ngôn ngữ docs:** `docs/fork/*` và plan viết tiếng Việt.
+- **Git:** không commit `go.work.sum`, commit không thêm dòng attribution. Mỗi đợt dùng nhánh `feat/p3b-w4<x>` và worktree `../aio-p3b4<x>`.
+
+## Review Focus
+
+1. **Session cũ của harness đã xoá.**
+   - Viết test ở `execution/session` (hoặc tầng list/get của API): tạo trực tiếp trong store một session có `harness="aider"` và một session có `harness="kimi"` kèm conversation, rồi khẳng định:
+     - list và get trả về chúng, không lỗi 500;
+     - resume hoặc spawn với harness đó trả lỗi rõ ràng (4xx, có mã lỗi), không panic.
+   - Frontend: session có `harness` lạ vẫn hiện được, dùng icon và nhãn mặc định. Viết test cho component hiển thị icon và nhãn agent.
+2. **Spawn mới với harness đã xoá bị từ chối.** `IsKnown()` trả `false` cho `aider`. API spawn và `ao spawn --agent aider` trả lỗi validation như với id lạ hôm nay. Test hiện có của validation pass.
+3. **Model và provider đã lưu.** Project hoặc config có `agent`/`model` trỏ tới harness đã xoá (ví dụ default agent của project là `cursor`) thì không làm hỏng việc mở project hay danh sách agent. Phải rơi về agent mặc định (`claude-code`) như khi gặp id lạ hôm nay. Viết test.
+4. **Đường ACP chung vẫn được test.** Ở đợt 4a/4b, 3 nhóm test e2e dùng shim `opencode` phải vẫn chạy. Sang 4c, chuyển chúng sang shim Claude ACP mà không giảm số case.
+5. **Usage và shell classify:** `service/usage/collector.go` và `service/shellagent/classify.go` bỏ nhánh của harness đã xoá. Nhánh Claude, Codex và Gemini giữ nguyên kết quả, có test.
+
+---
+
+## Đợt 4a: Backend (nhánh `feat/p3b-w4a`)
+
+**Files:**
+- Xoá: `internal/adapters/agent/<x>/` cho mọi harness bị xoá (trừ opencode/opencodev2), cùng `codewhalestore` và `cursorstore`; `internal/adapters/chatdriver/<x>acp/`, `chatdriver/unrealagent` (nếu là `unrealchat`), `opencodeidentity` (để lại cho 4c); `modelcatalog/<x>_providers*.go` và `<x>_browse*.go` của harness bị xoá.
+- Sửa: hai `registry.go`; `sharedkernel/domain/harness.go` (bỏ hằng số và mục trong `AllHarnesses`, bỏ `ChatOnly` nếu chỉ còn rỗng: khi đó `ChatOnly()` trả `false`); 19 file ngoài adapters; `cli` (help, doctor); `skill/skillassets` nếu có nhắc harness bị xoá; `specgen` nếu có enum.
+
+- [ ] **Step 1.** Chạy GitNexus `impact` (xem Global Constraints). Lưu kết quả để ghi vào commit body.
+- [ ] **Step 2.** Viết test Review Focus 1 (backend), 2 và 3. Chạy, ghi lại kết quả trước khi xoá:
+  - test 1 và 3 phải pass ngay, vì chúng khoá hành vi hiện có;
+  - test 2 phải fail, vì hôm nay `aider` vẫn là harness hợp lệ.
+- [ ] **Step 3.** Xoá theo nhóm, mỗi nhóm build một lần (`go build ./...`):
+  1. registry;
+  2. thư mục adapter và chat driver;
+  3. `modelcatalog`;
+  4. hằng số domain;
+  5. các file dùng hằng số (sửa từng lỗi compile, chỉ bỏ nhánh của harness bị xoá).
+- [ ] **Step 4.** Grep `git grep -nE "Harness(Aider|Amp|Agy|...)" -- backend` phải ra 0. Viết đủ 39 tên trong regex; không tính opencode/opencodev2.
+- [ ] **Step 5.** Chạy `npm run api` ở root. Path không được đổi; schema chỉ được bớt giá trị enum.
+- [ ] **Step 6.** Chạy, theo thứ tự:
+  - `gofmt -l .` (phải rỗng), `go vet ./...`;
+  - `golangci-lint run --timeout 15m ./...` (chỉ được còn 2 lỗi `unconvert` ở `procmem/identity_darwin.go`);
+  - `go test ./...`. Package đã biết là fail: `codex`, `claudecode`, `mimocode`, `modelcatalog`, `opencode`, `opencodev2`, `tmux`, `service/agent` (flake). `mimocode` sẽ không còn. Package khác fail thì chạy riêng; vẫn fail thì phải sửa.
+  - Smoke: `go test -count=1 -run TestSmokeProjectSessionWorktreeDiff ./e2e/`.
+- [ ] **Step 7.** Frontend phải vẫn typecheck, vì `schema.ts` đổi: `cd frontend && npm run typecheck && npm run typecheck:e2e`. Nếu lỗi chỉ vì enum bị bớt, sửa tối thiểu ở chỗ đó; phần dọn frontend còn lại để 4b.
+- [ ] **Step 8.** Commit `refactor(execution): keep only Claude, Codex and Gemini harness adapters (P3b wave 4a, F-02)`. Commit body ghi dependent và risk từ GitNexus.
+- [ ] **Step 9.** Ghi trạng thái 4a vào 17 §5 và `docs/fork/README.md`, sửa `clusters.json` nếu có package bị xoá. Chạy `node scripts/feature-map/feature-map.mjs && node scripts/ddd-spec/check-consistency.mjs`. Commit `docs(fork): P3b wave 4a recorded`.
+- [ ] **Step 10.** Chạy kiểm như CI (danh sách ở phần "Kiểm cuối mỗi đợt" bên dưới), rồi `/code-review medium`, merge và đợi CI.
+
+## Đợt 4b: Frontend (nhánh `feat/p3b-w4b`)
+
+- [ ] **Step 1.** Viết test Review Focus 1 (frontend): session có `harness: "aider"` vẫn hiện, với icon và nhãn mặc định.
+- [ ] **Step 2.** Tìm nhánh riêng theo id của harness bị xoá. Dùng `git grep -nwE '"(aider|amp|...)"' -- frontend/src ':!frontend/src/api/schema.ts'`, viết đủ 39 id (không tính opencode).
+  - Bỏ nhánh, case, map entry và hằng số của chúng.
+  - Giữ nguyên nhánh của `claude-code`, `codex`, `gemini`.
+- [ ] **Step 3.** Xoá icon của harness bị xoá trong `renderer/assets/agents`, cùng mục tương ứng trong map icon. Icon mặc định phải còn.
+- [ ] **Step 4.** Test:
+  - xoá test riêng của harness bị xoá;
+  - test chung dùng harness bị xoá làm ví dụ thì đổi sang `codex` hoặc `claude-code`, giữ giá trị mong đợi.
+- [ ] **Step 5.** i18n:
+  - xoá key chỉ dành cho harness bị xoá, trong cả 10 locale;
+  - kiểm không còn chỗ dùng, kể cả key ghép động;
+  - chỉ xoá đúng dòng.
+- [ ] **Step 6.** Kiểm `frontend/src/docs/content` (trang `agent-setup`, `platforms`…): bỏ mục harness đã xoá. Docs tiếng Anh viết tiếng Anh.
+- [ ] **Step 7.** Chạy kiểm như CI, rồi commit `refactor(frontend): drop UI special cases for removed harnesses (P3b wave 4b, F-02)` và commit docs. Sau đó review medium, merge và đợi CI.
+
+## Đợt 4c: Chuyển e2e sang Claude ACP, xoá opencode (nhánh `feat/p3b-w4c`)
+
+- [ ] **Step 1.** Đọc `chatdriver/claudeacp` để biết lệnh và tham số khi launch `claude-agent-acp` (tên binary, cách tìm qua PATH, biến môi trường).
+- [ ] **Step 2.** Viết shim Claude ACP cho e2e giống shim `opencode` hiện có. Shim chạy `TestFakeSmokeACP` (hoặc bản đổi tên) và trả lời `--version`/auth như Claude cần.
+  - Chuyển `smoke_stub_test.go`, `chat_approval_restart_stub_test.go` và `chat_persistent_acp_host_test.go` sang `"harness": "claude-code"`, giữ nguyên số case và assert.
+  - Nếu `claudeacp` có bước kiểm khiến không shim được (ví dụ bắt buộc có Claude thật), dừng và báo kèm lý do. Khi đó giữ `opencode` làm harness test và ghi vào 17.
+- [ ] **Step 3.** Chạy 3 nhóm test e2e đó, phải pass. Sau đó xoá `opencode`, `opencodev2`, `opencodeacp`, `opencodev2acp`, `opencodeidentity`, cùng các nhánh opencode ở backend (`service/chat/service.go` có 2 chỗ) và frontend (40 file).
+- [ ] **Step 4.** Chạy kiểm như CI, commit, review medium, merge và đợi CI. Cập nhật 17 §4: bỏ ghi chú "giữ opencode cho smoke".
+
+## Đợt 4d: Dời vào `internal/integrations/*` (nhánh `feat/p3b-w4d`)
+
+Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit phải qua `scripts/check-import-only-diff.mjs`, chạy GitNexus `impact` trước khi dời.
+
+| Từ (dưới `backend/internal/`) | Đến |
+|---|---|
+| `adapters/agent/claudecode` | `integrations/claude/claudecode` |
+| `adapters/chatdriver/claudeacp` | `integrations/claude/claudeacp` |
+| `adapters/agent/codex` | `integrations/codex/codex` |
+| `adapters/chatdriver/codexappserver` | `integrations/codex/codexappserver` |
+| `adapters/agent/gemini` | `integrations/gemini/gemini` |
+| `adapters/chatdriver/geminiacp` (chỉ có `live_test`) | xoá nếu không còn ý nghĩa, hoặc `integrations/gemini/geminiacp` |
+
+- Hạ tầng dùng chung (`agentbase`, `activitystate`, `hookutil`, `chatdriver/acp`, `persistenthost`…) giữ nguyên ở Substrate; ghi vào 17.
+- `internal/integration` (số ít) đang có sẵn, nhưng chỉ chứa integration test (`package integration`), nên không trùng nghĩa. Giữ nguyên, tạo mới `internal/integrations`.
+- Đóng đợt như Task 4 của đợt 3: chạy full test, smoke, `npm run api` (`schema.ts` không được đổi), cập nhật 17 §5 và `docs/fork/README.md`.
+
+## Kiểm cuối mỗi đợt (chạy tuần tự)
+
+- `cd frontend && npm run typecheck && npm run typecheck:e2e`
+- `cd packages/product-ui && npm ci && npm run typecheck && npm test`
+- `cd frontend/src/docs && npm ci && npm run check:i18n && npm test && npm run build`
+- `cd frontend && npx vitest run`: chạy một mình. Chỉ được fail `HarnessUpdateNotice` "shows build dates"; file fail vì timeout thì chạy riêng để xác nhận.
+- `cd backend && gofmt -l . && go vet ./... && golangci-lint run --timeout 15m ./...`
+- `cd backend && go test ./...`, chỉ được fail ở các package đã biết.
+- Electron boundary, chạy trong `backend/`:
+  ```bash
+  E=$(node -p "require('../frontend/node_modules/electron')")
+  AO_MUX_ELECTRON=$E AO_BOUNDARY_ELECTRON=$E go test -count=1 -run 'TestMuxOriginElectron|TestBrowserBoundaryElectron' ./internal/httpd/
+  ```
+- Test `scripts/` (chỉ được fail `go-test-parallel.sh`):
+  ```bash
+  node --test scripts/*.test.mjs $(find scripts -mindepth 2 -name '*.test.mjs' -not -path '*/node_modules/*')
+  ```
+- `python3 .github/scripts/contributor-project/scripts/check_areas.py --ref HEAD`: chỉ được còn 8 dead glob có sẵn; glob của file đã xoá thì xoá khỏi `path-areas.json`.
+- `frontend/scripts/ci-vitest-always-run.txt`: bỏ file test đã xoá.
+- `node scripts/feature-map/feature-map.mjs && node scripts/ddd-spec/check-consistency.mjs`
