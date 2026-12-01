@@ -17,12 +17,12 @@ describe("createProjectConfig", () => {
 	it("preserves tracker intake alongside selected agent defaults", () => {
 		expect(
 			createProjectConfig({
-				workerAgent: "cursor",
+				workerAgent: "codex",
 				orchestratorAgent: "opencode",
 				trackerIntake: { enabled: true, provider: "github", assignee: "octocat" },
 			}),
 		).toEqual({
-			worker: { agent: "cursor" },
+			worker: { agent: "codex" },
 			orchestrator: { agent: "opencode" },
 			trackerIntake: { enabled: true, provider: "github", assignee: "octocat" },
 		});

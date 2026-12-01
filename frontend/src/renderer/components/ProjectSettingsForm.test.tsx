@@ -655,14 +655,14 @@ describe("ProjectSettingsForm", () => {
 		const project = {
 			id: "proj-1", name: "Project One", kind: "single_repo", path: "/repo/project-one",
 			repo: "", defaultBranch: "main", config: {
-				worker: { agent: "amp", agentConfig: { mode: "default" } },
+				worker: { agent: "gemini", agentConfig: { mode: "default" } },
 				orchestrator: { agent: "claude-code" },
 			},
 		};
 		getMock.mockImplementation(async (path: string) => {
 			if (path === "/api/v1/agents/readiness") return agentCatalogResponse;
 			if (path === "/api/v1/agents/{agent}/models") return { data: {
-				agentId: "amp", selectionMode: "mode", models: [
+				agentId: "gemini", selectionMode: "mode", models: [
 					{ id: "low", label: "Low", isDefault: true },
 					{ id: "high", label: "High" },
 				],
@@ -673,22 +673,22 @@ describe("ProjectSettingsForm", () => {
 		expect(await screen.findByRole("button", { name: "Worker mode" })).toHaveTextContent("Low");
 	});
 
-	function mockAmpWorker(agentConfig: Record<string, string>, models: Array<{ id: string; label: string; isDefault?: boolean }>) {
+	function mockGeminiWorker(agentConfig: Record<string, string>, models: Array<{ id: string; label: string; isDefault?: boolean }>) {
 		getMock.mockImplementation(async (path: string) => {
 			if (path === "/api/v1/agents" || path === "/api/v1/agents/readiness") return agentCatalogResponse;
-			if (path === "/api/v1/agents/{agent}/models") return { data: { agentId: "amp", selectionMode: "mode", models } };
+			if (path === "/api/v1/agents/{agent}/models") return { data: { agentId: "gemini", selectionMode: "mode", models } };
 			return { data: { status: "ok", project: {
 				id: "proj-1", name: "Project One", kind: "single_repo", path: "/repo/project-one",
 				repo: "", defaultBranch: "main", config: {
-					worker: { agent: "amp", agentConfig },
+					worker: { agent: "gemini", agentConfig },
 					orchestrator: { agent: "claude-code" },
 				},
 			} } };
 		});
 	}
 
-	it("shows Amp's model as Auto and saves its marked mode as unset", async () => {
-		mockAmpWorker({ mode: "high", model: "stale-model" }, [
+	it("shows Gemini's model as Auto and saves its marked mode as unset", async () => {
+		mockGeminiWorker({ mode: "high", model: "stale-model" }, [
 			{ id: "low", label: "Low", isDefault: true },
 			{ id: "high", label: "High" },
 		]);
@@ -707,8 +707,8 @@ describe("ProjectSettingsForm", () => {
 		expect(saved?.model).toBeUndefined();
 	});
 
-	it("names Amp's own default when no mode is marked and can return to it", async () => {
-		mockAmpWorker({ mode: "high" }, [
+	it("names Gemini's own default when no mode is marked and can return to it", async () => {
+		mockGeminiWorker({ mode: "high" }, [
 			{ id: "low", label: "Low" },
 			{ id: "high", label: "High" },
 		]);

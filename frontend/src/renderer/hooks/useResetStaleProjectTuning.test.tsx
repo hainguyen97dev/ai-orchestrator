@@ -52,8 +52,9 @@ describe("useResetStaleProjectTuning", () => {
 
 	it.each([
 		{
-			name: "removed project model with worker effort",
-			saved: { agentConfig: { model: "claude-gone-4", effort: "max" }, worker: { agentConfig: { effort: "high" } } },
+			name: "unsupported worker effort with project effort",
+			saved: { agentConfig: { effort: "max" }, worker: { agentConfig: { effort: "high" } } },
+			catalog: { models: [{ id: "claude-sonnet-5-5", isDefault: true, efforts: ["low"] }] },
 			expected: { agentConfig: { effort: "max" }, worker: { agentConfig: {} } },
 		},
 		{
@@ -67,16 +68,17 @@ describe("useResetStaleProjectTuning", () => {
 			expected: { agentConfig: { model: "claude-sonnet-5-5" }, worker: { agentConfig: {} } },
 		},
 		{
-			name: "removed worker model with project effort",
-			saved: { agentConfig: { effort: "high" }, worker: { agentConfig: { model: "claude-gone-4" } } },
+			name: "unsupported project effort with no saved model",
+			saved: { agentConfig: { effort: "high" }, worker: { agentConfig: {} } },
+			catalog: { models: [{ id: "claude-sonnet-5-5", isDefault: true, efforts: ["low"] }] },
 			expected: { agentConfig: {}, worker: { agentConfig: {} } },
 		},
-	])("resets each effective field in its owning slot: $name", async ({ saved, expected }) => {
+	])("resets each effective field in its owning slot: $name", async ({ saved, catalog: savedCatalog = catalog, expected }) => {
 		const savedConfig = { env: { KEEP: "1" }, ...saved };
 		getMock.mockResolvedValue({ data: { status: "ok", project: { id: "mer", name: "Mer", config: savedConfig } } });
 		renderHook(() => useResetStaleProjectTuning({
-			projectId: "mer", agent: saved.agentConfig?.model === "claude-gone-4" || saved.worker?.agentConfig?.model === "claude-gone-4" ? "memcode" : "claude-code", agentLabel: "Agent", projectAgent: saved.agentConfig?.model === "claude-gone-4" || saved.worker?.agentConfig?.model === "claude-gone-4" ? "memcode" : "claude-code",
-			config: savedConfig, catalog: saved.agentConfig?.model === "claude-gone-4" || saved.worker?.agentConfig?.model === "claude-gone-4" ? { ...catalog, source: "official", customModelEntry: "none" } : catalog,
+			projectId: "mer", agent: "claude-code", agentLabel: "Claude Code", projectAgent: "claude-code",
+			config: savedConfig, catalog: savedCatalog,
 		}), { wrapper });
 		await confirmReset();
 		await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));

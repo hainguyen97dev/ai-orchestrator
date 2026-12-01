@@ -5,17 +5,17 @@ describe("chat last model", () => {
 	beforeEach(() => window.localStorage.clear());
 
 	it("names the model a chat last ran under the same agent only", () => {
-		rememberChatLastModel("chat-1", "cursor", "composer-2.5-fast");
-		expect(readChatLastModel("chat-1", "cursor")).toBe("composer-2.5-fast");
+		rememberChatLastModel("chat-1", "gemini", "composer-2.5-fast");
+		expect(readChatLastModel("chat-1", "gemini")).toBe("composer-2.5-fast");
 		expect(readChatLastModel("chat-1", "codex")).toBeUndefined();
-		expect(readChatLastModel("chat-2", "cursor")).toBeUndefined();
+		expect(readChatLastModel("chat-2", "gemini")).toBeUndefined();
 	});
 
 	it("reads nothing from corrupt storage", () => {
 		window.localStorage.setItem("ao.chatLastModel.v1", "{not json");
-		expect(readChatLastModel("chat-1", "cursor")).toBeUndefined();
-		rememberChatLastModel("chat-1", "cursor", "auto");
-		expect(readChatLastModel("chat-1", "cursor")).toBe("auto");
+		expect(readChatLastModel("chat-1", "gemini")).toBeUndefined();
+		rememberChatLastModel("chat-1", "gemini", "auto");
+		expect(readChatLastModel("chat-1", "gemini")).toBe("auto");
 	});
 
 	it("keeps the most recent chats", () => {

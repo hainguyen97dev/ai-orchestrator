@@ -266,11 +266,11 @@ describe("GlobalSettingsForm", () => {
 	});
 
 	it("propagates a Harness focus target through the settings catalog", async () => {
-		renderForm("harness", "cursor");
+		renderForm("harness", "gemini");
 
 		expect(await screen.findByTestId("harness-settings-section")).toBeInTheDocument();
 		// Headings that repeat the page title are now hidden by SettingsSection, not this flag.
-		expect(harnessSettingsSectionMock).toHaveBeenCalledWith({ focusAgentId: "cursor", titleHidden: false });
+		expect(harnessSettingsSectionMock).toHaveBeenCalledWith({ focusAgentId: "gemini", titleHidden: false });
 	});
 
 	it("keeps download history inside the Browser settings page", async () => {

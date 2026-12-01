@@ -383,7 +383,6 @@ describe("SessionChatSurface pending switch effort", () => {
 	it.each([
 		{ harness: "codex", effort: undefined, shownEffort: "low", expected: "low" },
 		{ harness: "codex", effort: "high", shownEffort: "low", expected: "high" },
-		{ harness: "cursor", effort: undefined, shownEffort: "high", expected: undefined },
 	])("sends $harness effort $expected from the pending picker", async ({ harness, effort, shownEffort, expected }) => {
 		conversationState.snapshot = { ...snapshotFor(session.id), harness: "claude-code" };
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
@@ -434,16 +433,16 @@ describe("SessionChatSurface pending switch effort", () => {
 		conversationCommandState.send = vi.fn().mockResolvedValue({});
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
 		await act(async () => {
-			sideMocks.agentSwitch?.onPendingChange({ harness: "pi" });
+			sideMocks.agentSwitch?.onPendingChange({ harness: "gemini" });
 		});
 		let failure: unknown;
 		await act(async () => {
 			await sideMocks.workspaceSend?.("Only edit after approval", undefined, "permission-race").catch((error) => { failure = error; });
 		});
-		// The bar may still show the chat's mode, which Pi does not run in.
+		// The bar may still show the chat's mode, which Gemini does not run in.
 		expect(conversationCommandState.send).not.toHaveBeenCalled();
 		expect(failure).toMatchObject({ code: "AGENT_SWITCH_FAILED" });
-		expect(sideMocks.agentSwitch?.pending).toEqual({ harness: "pi" });
+		expect(sideMocks.agentSwitch?.pending).toEqual({ harness: "gemini" });
 	});
 
 	it("reports a refused switch as a switch failure, so the draft stays editable", async () => {

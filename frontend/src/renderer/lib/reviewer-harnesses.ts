@@ -36,7 +36,7 @@ export function toReviewerHarnessId(value?: string): ReviewerHarnessId | undefin
 // Cloud runs only these reviewers (the control plane's
 // supportedCloudReviewerHarnesses), so a worker's mapped default outside them
 // falls back to Claude Code there, as the control plane's does.
-const CLOUD_REVIEWER_HARNESS_IDS: ReadonlySet<string> = new Set(["claude-code", "codex", "cursor"]);
+const CLOUD_REVIEWER_HARNESS_IDS: ReadonlySet<string> = new Set(["claude-code", "codex"]);
 
 /** The reviewer a worker agent gets when none is chosen: the local mapping, kept to the reviewers the place it runs supports. */
 export function defaultReviewerHarness(workerHarness: string, cloud = false): ReviewerHarnessId {

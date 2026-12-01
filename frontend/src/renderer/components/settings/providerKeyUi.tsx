@@ -24,10 +24,9 @@ export function savedKeySummary(t: TFunction, key?: ProviderKey): string | undef
 	].filter(Boolean).join(" · ");
 }
 
-/** Harnesses where a key alone can't pick a working provider, so a model ID is required too. */
-export function providerKeyNeedsModel(agentId: AgentId, methodId?: string): boolean {
-	if (!methodId?.startsWith("env_")) return false;
-	return agentId === "qwen" || agentId === "openhands" || (agentId === "continue" && methodId !== "env_CONTINUE_API_KEY");
+/** No kept harness needs a model ID beside a provider key. */
+export function providerKeyNeedsModel(_agentId: AgentId, _methodId?: string): boolean {
+	return false;
 }
 
 /**

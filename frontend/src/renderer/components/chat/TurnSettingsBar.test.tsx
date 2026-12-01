@@ -372,9 +372,9 @@ describe("ACP session config options", () => {
 	});
 
 	it("keeps an agent's own Default mode, with Plan as a toggle beside its permissions", () => {
-		render(<TurnSettingsBar harness="kimi" models={[]} settings={{}} onChangeConfigOption={vi.fn()}
+		render(<TurnSettingsBar harness="gemini" models={[]} settings={{}} onChangeConfigOption={vi.fn()}
 			configOptions={[
-				{ id: "model", name: "Model", category: "model", type: "select", currentValue: "k3", choices: [{ value: "k3", name: "K3" }, { value: "k3-256k", name: "K3-256k" }] },
+				{ id: "model", name: "Model", category: "model", type: "select", currentValue: "model-1", choices: [{ value: "model-1", name: "Model 1" }, { value: "model-2", name: "Model 2" }] },
 				{ id: "thinking", name: "Thinking", category: "thought_level", type: "select", currentValue: "high", choices: [{ value: "low", name: "Thinking Low" }, { value: "high", name: "Thinking High" }] },
 				{
 					id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "yolo",
@@ -562,17 +562,17 @@ describe("ACP session config options", () => {
 		},
 	);
 
-	it("shows Copilot's Agent and Plan as Plan Mode and keeps AO's approval control", async () => {
-		// The daemon removes Autopilot and allow_all from Copilot's catalog.
+	it("shows a provider's Agent and Plan as Plan Mode and keeps AO's approval control", async () => {
+		// The provider reports only the supported Agent and Plan choices.
 		const uri = "https://agentclientprotocol.com/protocol/session-modes#";
-		const copilotModes: ChatConfigOption = {
+		const providerModes: ChatConfigOption = {
 			id: "mode", name: "Mode", category: "mode", type: "select", currentValue: `${uri}agent`,
 			choices: [{ value: `${uri}agent`, name: "Agent" }, { value: `${uri}plan`, name: "Plan" }],
 		};
-		expect(hasProviderPermissionMode([copilotModes])).toBe(false);
+		expect(hasProviderPermissionMode([providerModes])).toBe(false);
 		const user = userEvent.setup();
 		const onChange = vi.fn();
-		render(<TurnSettingsBar models={[]} settings={{}} onChangeConfigOption={onChange} configOptions={[copilotModes]} />);
+		render(<TurnSettingsBar models={[]} settings={{}} onChangeConfigOption={onChange} configOptions={[providerModes]} />);
 		await user.click(screen.getByRole("button", { name: "Model mode for the next turn" }));
 		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
 		expect(onChange).toHaveBeenLastCalledWith("mode", { value: `${uri}plan` });
@@ -862,22 +862,6 @@ describe("ACP session config options", () => {
 	// Hermes' default session mode governs only its file-edit tool; ordinary
 	// shell commands still run without asking, so the hint copy must not read
 	// stronger than Hermes behaves.
-	it("describes what Hermes' Default actually gates in the approval menu", async () => {
-		const user = userEvent.setup();
-		render(
-			<TurnSettingsBar
-				harness="hermes"
-				models={[]}
-				settings={{ approvalMode: "default" }}
-				onChange={vi.fn()}
-				agentSwitch={{ projectId: "p", onPendingChange: vi.fn() }}
-			/>,
-		);
-
-		await user.click(screen.getByRole("button", { name: "Approval policy for the next turn" }));
-		expect(screen.getByText("Asks before file edits; shell commands run without asking")).toBeInTheDocument();
-		expect(screen.getByRole("menuitemradio", { name: /Use agent permissions/ })).toHaveAttribute("aria-checked", "true");
-	});
 
 	// A Cloud chat keeps its approval mode unless the change is marked as a pick
 	// from this menu, so the unified bar's rows must mark it like the plain rows do.
@@ -953,7 +937,7 @@ describe("ACP session config options", () => {
 		const onChange = vi.fn();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
 				showApprovalMode={false}
@@ -1223,10 +1207,10 @@ describe("native model selection", () => {
 	});
 });
 
-describe("Cursor Ask and Agent chat modes", () => {
+describe("Ask and Agent chat modes", () => {
 	// Values are deliberately not lowercase: AO must round-trip whatever the
 	// provider advertised, never a value re-derived from the label.
-	const CURSOR_MODE: ChatConfigOption = {
+	const EXECUTION_MODE_PAIR: ChatConfigOption = {
 		id: "mode",
 		name: "Chat mode",
 		category: "mode",
@@ -1242,10 +1226,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE]}
+				configOptions={[EXECUTION_MODE_PAIR]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1260,10 +1244,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 	it("shows the provider's current choice, starting on Ask", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE]}
+				configOptions={[EXECUTION_MODE_PAIR]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1276,10 +1260,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 	it("shows Agent on the trigger once the provider reports Agent", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[{ ...CURSOR_MODE, currentValue: "AGENT" }]}
+				configOptions={[{ ...EXECUTION_MODE_PAIR, currentValue: "AGENT" }]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1294,10 +1278,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE]}
+				configOptions={[EXECUTION_MODE_PAIR]}
 				onChangeConfigOption={onChange}
 			/>,
 		);
@@ -1314,10 +1298,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 	it("exposes exactly one execution control for the Ask/Agent pair", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE]}
+				configOptions={[EXECUTION_MODE_PAIR]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1333,10 +1317,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE]}
+				configOptions={[EXECUTION_MODE_PAIR]}
 				onChange={vi.fn()}
 				onChangeConfigOption={vi.fn()}
 			/>,
@@ -1409,10 +1393,10 @@ describe("Cursor Ask and Agent chat modes", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODE, OPTIONS[4]]}
+				configOptions={[EXECUTION_MODE_PAIR, OPTIONS[4]]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1426,10 +1410,9 @@ describe("Cursor Ask and Agent chat modes", () => {
 	});
 });
 
-// Captured from a live `cursor-agent acp` session/new response: Cursor advertises
-// three postures in one mode option, alongside its own model catalog.
-describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
-	const CURSOR_MODES: ChatConfigOption = {
+// Provider-supplied choices can expose execution postures alongside a model option.
+describe("Provider-reported Agent/Plan/Ask modes", () => {
+	const EXECUTION_MODE_PAIRS: ChatConfigOption = {
 		id: "mode",
 		name: "Mode",
 		category: "mode",
@@ -1441,15 +1424,15 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 			{ value: "ask", name: "Ask", description: "Q&A mode - no edits or command execution" },
 		],
 	};
-	const CURSOR_MODELS: ChatConfigOption = {
+	const MODEL_OPTION: ChatConfigOption = {
 		id: "model",
 		name: "Model",
 		category: "model",
 		type: "select",
-		currentValue: "grok-4.6[effort=high,fast=true]",
+		currentValue: "grok-4.6",
 		choices: [
-			{ value: "default[]", name: "Auto" },
-			{ value: "grok-4.6[effort=high,fast=true]", name: "grok-4.6" },
+			{ value: "default", name: "Auto" },
+			{ value: "grok-4.6", name: "grok-4.6" },
 		],
 	};
 
@@ -1457,10 +1440,10 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODELS, CURSOR_MODES]}
+				configOptions={[MODEL_OPTION, EXECUTION_MODE_PAIRS]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1475,41 +1458,14 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 		expect(screen.getByRole("menuitemradio", { name: "Ask" })).toBeInTheDocument();
 	});
 
-	it("sends Cursor's own mode ids, including the bracketed model ids untouched", async () => {
-		const onChange = vi.fn();
-		const user = userEvent.setup();
+
+	it("shows Ask on the trigger when the provider reports Ask as current", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODELS, CURSOR_MODES]}
-				onChangeConfigOption={onChange}
-			/>,
-		);
-
-		await user.click(screen.getByRole("button", { name: "Model mode for the next turn" }));
-		await user.click(screen.getByRole("menuitemradio", { name: "Ask" }));
-		expect(onChange).toHaveBeenCalledWith("mode", { value: "ask" });
-
-		await user.click(screen.getByRole("button", { name: "Model mode for the next turn" }));
-		await user.click(screen.getByRole("menuitemradio", { name: "Agent" }));
-		expect(onChange).toHaveBeenLastCalledWith("mode", { value: "agent" });
-
-		await user.click(screen.getByRole("button", { name: "Model" }));
-		await user.click(screen.getByRole("menuitemradio", { name: "grok-4.6" }));
-		expect(onChange).toHaveBeenLastCalledWith("model", {
-			value: "grok-4.6[effort=high,fast=true]",
-		});
-	});
-
-	it("shows Ask on the trigger when Cursor reports Ask as current", () => {
-		render(
-			<TurnSettingsBar
-				harness="cursor"
-				models={[]}
-				settings={{}}
-				configOptions={[CURSOR_MODELS, { ...CURSOR_MODES, currentValue: "ask" }]}
+				configOptions={[MODEL_OPTION, { ...EXECUTION_MODE_PAIRS, currentValue: "ask" }]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1522,10 +1478,10 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 	it("names the option rather than asserting a posture the provider did not report", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[{ ...CURSOR_MODES, currentValue: undefined }]}
+				configOptions={[{ ...EXECUTION_MODE_PAIRS, currentValue: undefined }]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1571,11 +1527,11 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 		const user = userEvent.setup();
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
 				configOptions={[
-					CURSOR_MODES,
+					EXECUTION_MODE_PAIRS,
 					{
 						id: "verbosity",
 						name: "Verbosity",
@@ -1603,11 +1559,11 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 	it("disables the standalone mode trigger and a lone extra while a change is in flight", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
 				configOptions={[
-					CURSOR_MODES,
+					EXECUTION_MODE_PAIRS,
 					{
 						id: "verbosity",
 						name: "Verbosity",
@@ -1628,10 +1584,10 @@ describe("Cursor's live Agent/Plan/Ask mode catalog", () => {
 	it("offers exactly one execution control and no provider approval picker", () => {
 		render(
 			<TurnSettingsBar
-				harness="cursor"
+				harness="gemini"
 				models={[]}
 				settings={{}}
-				configOptions={[CURSOR_MODELS, CURSOR_MODES]}
+				configOptions={[MODEL_OPTION, EXECUTION_MODE_PAIRS]}
 				onChangeConfigOption={vi.fn()}
 			/>,
 		);
@@ -1909,48 +1865,6 @@ describe("effort default when the provider reports none", () => {
 	});
 });
 
-it("presents Antigravity model variants as Codex-style model and effort choices with one approval picker", async () => {
-	const user = userEvent.setup();
-	const onChangeConfigOption = vi.fn();
-	const options: ChatConfigOption[] = [
-		{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gemini-3.8-flash-high", choices: [
-			{ value: "gemini-3.8-flash-low", name: "Gemini 3.8 Flash (Low)" },
-			{ value: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)" },
-			{ value: "gemini-3.8-pro-low", name: "Gemini 3.8 Pro (Low)" },
-			{ value: "gemini-3.8-pro-high", name: "Gemini 3.8 Pro (High)" },
-		] },
-		{ id: "execution_mode", name: "Agent Mode", category: "mode", type: "select", currentValue: "agent", choices: [{ value: "agent", name: "Agent Mode" }] },
-		{ id: "session_mode", name: "Session Mode", type: "select", currentValue: "default", choices: [{ value: "default", name: "Session Mode" }] },
-		{ id: "mode", name: "Session Mode", category: "mode", type: "select", currentValue: "auto_edit", choices: [
-			{ value: "default", name: "Use agent permissions", permissionMode: "default" },
-			{ value: "auto_edit", name: "Accept edits", permissionMode: "accept-edits" },
-			{ value: "yolo", name: "Auto-approve", permissionMode: "auto" },
-			{ value: "agent", name: "Agent Mode" },
-		] },
-	];
-	render(<TurnSettingsBar harness="agy" models={[]} settings={{ approvalMode: "accept-edits" }} configOptions={options} onChangeConfigOption={onChangeConfigOption} />);
-	expect(screen.queryByRole("button", { name: "Session Mode" })).not.toBeInTheDocument();
-	const model = screen.getByRole("button", { name: "Model and reasoning effort for the next turn" });
-	expect(screen.queryByRole("button", { name: "Model mode for the next turn" })).not.toBeInTheDocument();
-	expect(model).toHaveTextContent("Gemini 3.8 Flash High");
-	await user.click(model);
-	await user.keyboard("{ArrowDown}{ArrowRight}");
-	await user.click(await screen.findByRole("menuitemradio", { name: "Gemini 3.8 Pro" }));
-	expect(onChangeConfigOption).toHaveBeenCalledWith("model", { value: "gemini-3.8-pro-high" });
-	await user.click(model);
-	await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
-	await user.click(await screen.findByRole("menuitemradio", { name: "Low" }));
-	expect(onChangeConfigOption).toHaveBeenCalledWith("model", { value: "gemini-3.8-flash-low" });
-	await user.click(screen.getByRole("button", { name: "Approval policy for the next turn" }));
-	expect(screen.queryByRole("menuitemradio", { name: "Use agent permissions" })).not.toBeInTheDocument();
-	expect(screen.queryByRole("menuitemradio", { name: "Agent Mode" })).not.toBeInTheDocument();
-	await user.click(screen.getByRole("menuitemradio", { name: "Ask for approval" }));
-	expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "default" });
-	await user.click(screen.getByRole("button", { name: "Approval policy for the next turn" }));
-	await user.click(screen.getByRole("menuitemradio", { name: "Auto-approve" }));
-	expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "yolo" });
-	expect(options[0].choices).toHaveLength(4);
-});
 
 describe("permissions for the agent picked for the next message", () => {
 	it("marks a mode the pending agent cannot run in and names the one it starts in", async () => {
@@ -1961,10 +1875,10 @@ describe("permissions for the agent picked for the next message", () => {
 				models={[]}
 				settings={{ approvalMode: "auto" }}
 				onChange={vi.fn()}
-				agentSwitch={{ projectId: "p", pending: { harness: "pi" }, pendingPermissionModes: ["bypass-permissions"], onPendingChange: vi.fn() }}
+				agentSwitch={{ projectId: "p", pending: { harness: "gemini" }, pendingPermissionModes: ["bypass-permissions"], onPendingChange: vi.fn() }}
 			/>,
 		);
-		const note = "Pi can't run in Auto-approve. It will start in Bypass permissions.";
+		const note = "Gemini CLI can't run in Auto-approve. It will start in Bypass permissions.";
 		await user.click(screen.getByRole("button", { name: note }));
 		expect(screen.getByRole("note")).toHaveTextContent(note);
 		expect(screen.getByRole("menuitemradio", { name: /Auto-approve/ })).toHaveAttribute("aria-disabled", "true");
@@ -1978,16 +1892,16 @@ describe("permissions for the agent picked for the next message", () => {
 				models={[]}
 				settings={{ approvalMode: "default" }}
 				onChange={vi.fn()}
-				agentSwitch={{ projectId: "p", pending: { harness: "kimi" }, pendingPermissionModes: ["default"], onPendingChange: vi.fn() }}
+				agentSwitch={{ projectId: "p", pending: { harness: "gemini" }, pendingPermissionModes: ["default"], onPendingChange: vi.fn() }}
 			/>,
 		);
-		expect(screen.getByRole("button", { name: "Approval policy for Kimi" })).toHaveTextContent("Use agent permissions");
+		expect(screen.getByRole("button", { name: "Approval policy for Gemini CLI" })).toHaveTextContent("Use agent permissions");
 	});
 
 	it("goes back to the chat's own mode when leaving an agent that needed another", () => {
 		render(
 			<TurnSettingsBar
-				harness="pi"
+				harness="gemini"
 				models={[]}
 				settings={{ approvalMode: "bypass-permissions" }}
 				onChange={vi.fn()}
@@ -2000,7 +1914,7 @@ describe("permissions for the agent picked for the next message", () => {
 	it("shows the pending agent's modes in place of the running agent's own mode option", async () => {
 		const user = userEvent.setup();
 		const onPendingChange = vi.fn();
-		const pending = { harness: "kimi" };
+		const pending = { harness: "gemini" };
 		render(
 			<TurnSettingsBar
 				harness="claude-code"
@@ -2015,11 +1929,11 @@ describe("permissions for the agent picked for the next message", () => {
 				agentSwitch={{ projectId: "p", pending, pendingPermissionModes: ["default"], onPendingChange }}
 			/>,
 		);
-		// Claude Code's own option is gone; the control is Kimi's, and Kimi cannot bypass.
+		// Claude Code's own option is gone; the control is Gemini CLI's, and Gemini CLI cannot bypass.
 		expect(screen.queryByRole("button", { name: /Permission mode/ })).not.toBeInTheDocument();
-		const note = "Kimi can't run in Bypass permissions. It will start in Use agent permissions.";
+		const note = "Gemini CLI can't run in Bypass permissions. It will start in Use agent permissions.";
 		await user.click(screen.getByRole("button", { name: note }));
 		await user.click(screen.getByRole("menuitemradio", { name: /Use agent permissions/ }));
-		expect(onPendingChange).toHaveBeenCalledWith({ harness: "kimi", approvalMode: "default" });
+		expect(onPendingChange).toHaveBeenCalledWith({ harness: "gemini", approvalMode: "default" });
 	});
 });

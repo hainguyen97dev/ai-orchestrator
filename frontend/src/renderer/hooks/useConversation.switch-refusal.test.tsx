@@ -21,7 +21,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 const unavailable = {
 	code: "PROVIDER_SWITCH_unavailable",
-	message: "Pi chat adapter is not installed",
+	message: "Codex chat adapter is not installed",
 };
 
 describe("a definite daemon refusal versus gateway uncertainty", () => {
@@ -35,7 +35,7 @@ describe("a definite daemon refusal versus gateway uncertainty", () => {
 				// The catch below is the SessionChatSurface send path: definitive switch
 				// failures acquire AGENT_SWITCH_FAILED, other failures retain their identity.
 				try {
-					return await commands.send({text,attachments,clientMessageId,providerSwitch:{targetHarness:"pi"}});
+					return await commands.send({text,attachments,clientMessageId,providerSwitch:{targetHarness:"codex"}});
 				} catch (failure) {
 					if (failure instanceof ProviderSwitchFailed) throw Object.assign(new Error(failure.message), {code:AGENT_SWITCH_FAILED});
 					throw failure;
@@ -58,7 +58,7 @@ describe("a definite daemon refusal versus gateway uncertainty", () => {
 		const { result } = renderHook(() => useConversationCommands("ao-1"), {wrapper});
 		let failure: unknown;
 		await act(async () => {
-			failure = await result.current.send({text:"Keep this editable",clientMessageId:"m1",providerSwitch:{targetHarness:"pi"}}).catch(e => e);
+			failure = await result.current.send({text:"Keep this editable",clientMessageId:"m1",providerSwitch:{targetHarness:"codex"}}).catch(e => e);
 		});
 		expect(failure).toBeInstanceOf(ProviderSwitchFailed);
 	});
@@ -68,7 +68,7 @@ describe("a definite daemon refusal versus gateway uncertainty", () => {
 		const { result } = renderHook(() => useConversationCommands("ao-1"), {wrapper});
 		let failure: unknown;
 		await act(async () => {
-			failure = await result.current.send({text:"Do not duplicate",clientMessageId:"m1",providerSwitch:{targetHarness:"pi"}}).catch(e => e);
+			failure = await result.current.send({text:"Do not duplicate",clientMessageId:"m1",providerSwitch:{targetHarness:"codex"}}).catch(e => e);
 		});
 		expect(failure).toBe(unknown);
 		expect(failure).not.toBeInstanceOf(ProviderSwitchFailed);
@@ -78,7 +78,7 @@ describe("a definite daemon refusal versus gateway uncertainty", () => {
 		const { result } = renderHook(() => useProviderSwitchCommand("ao-1"), {wrapper});
 		let failure: unknown;
 		await act(async () => {
-			failure = await result.current.mutateAsync({targetHarness:"pi"}).catch(e => e);
+			failure = await result.current.mutateAsync({targetHarness:"codex"}).catch(e => e);
 		});
 		expect(failure).toBeInstanceOf(ProviderSwitchFailed);
 	});

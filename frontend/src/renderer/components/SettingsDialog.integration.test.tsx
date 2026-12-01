@@ -130,20 +130,20 @@ describe("Settings recovery modal integration", () => {
 	});
 
 	it("leaves focus on the targeted Harness action when readiness is already cached", async () => {
-		// Cursor has no subscription accounts, so Login is its Account tab's primary action.
-		catalog = { agents: [...catalog.agents, agentReadiness("cursor", "Cursor", { authentication: "unauthorized" })] };
+		// Gemini CLI has no subscription accounts, so Login is its Account tab's primary action.
+		catalog = { agents: [...catalog.agents, agentReadiness("gemini", "Gemini CLI", { authentication: "unauthorized" })] };
 		const client = renderDialogs();
 		act(() => {
 			client.setQueryData(agentReadinessQueryKey, catalog);
 			client.setQueryData(["agent-installers"], []);
 			client.setQueryData(["agent-install-jobs"], []);
 			client.setQueryData(agentAuthPlansQueryKey, [
-				{ agentId: "cursor", action: "login", available: true, launchMode: "terminal" },
+				{ agentId: "gemini", action: "login", available: true, launchMode: "terminal" },
 			]);
-			useUiStore.getState().openGlobalSettings("harness", { focusAgentId: "cursor" });
+			useUiStore.getState().openGlobalSettings("harness", { focusAgentId: "gemini" });
 		});
 
-		const row = (await screen.findByText("Cursor")).closest('[data-agent="cursor"]') as HTMLElement;
+		const row = (await screen.findByText("Gemini CLI")).closest('[data-agent="gemini"]') as HTMLElement;
 		const login = await within(row).findByRole("button", { name: "Login" });
 		await waitFor(() => expect(document.activeElement).toBe(login));
 	});

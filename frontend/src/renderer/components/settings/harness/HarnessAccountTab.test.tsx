@@ -13,8 +13,8 @@ afterEach(cleanup);
 
 function details(freshness: "fresh" | "stale" = "fresh") {
 	return describeHarness({
-		agentId: "goose", t: appI18n.t.bind(appI18n) as TFunction, language: "en",
-		readinessAgent: agentReadiness("goose", "goose", { authentication: "authorized", freshness }),
+		agentId: "gemini", t: appI18n.t.bind(appI18n) as TFunction, language: "en",
+		readinessAgent: agentReadiness("gemini", "gemini", { authentication: "authorized", freshness }),
 		authPlan: { available: true, action: "login" } as AgentAuthPlan,
 		installed: true, pending: false, readinessPending: false, readinessFailed: false,
 		authPlansPending: false, authPlansFailed: false, authWorkflow: null,
@@ -54,7 +54,7 @@ describe("HarnessAccountTab sign-in row", () => {
 
 describe("HarnessAccountTab diagnostics", () => {
 	function withDiagnostics() {
-		const job = { agentId: "goose", status: "failed", method: "npm", error: "install failed" } as unknown as InstallJob;
+		const job = { agentId: "gemini", status: "failed", method: "npm", error: "install failed" } as unknown as InstallJob;
 		return { ...details(), hasDiagnostics: true, job };
 	}
 

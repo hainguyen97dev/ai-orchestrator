@@ -84,8 +84,7 @@ vi.mock("./XtermTerminal", () => ({
 		onVisibleContent?: () => void;
 		onLinkOpen?: (uri: string) => void;
 		onReady?: (terminal: AttachableTerminal) => void;
-		supportsCursorColorScheme?: boolean;
-		saveDroppedFile?: unknown;
+			saveDroppedFile?: unknown;
 		droppedFileMaxBytes?: number;
 	}) => {
 		terminalLinkHandler = props.onLinkOpen;
@@ -110,7 +109,6 @@ vi.mock("./XtermTerminal", () => ({
 				hasMeasuredGrid: true,
 				prepareForActivation: prepareForActivationMock,
 				requestActivationFocus: requestActivationFocusMock,
-				notifyCursorColorScheme: vi.fn(),
 				sendUserInput: sendUserInputMock,
 				onUserInput: vi.fn(() => disposable),
 				onResize: vi.fn(() => disposable),
@@ -121,7 +119,6 @@ vi.mock("./XtermTerminal", () => ({
 		}, []);
 		return (
 			<div
-				data-supports-cursor-color-scheme={String(props.supportsCursorColorScheme ?? false)}
 				data-testid="xterm"
 				data-xterm-instance={instance.current}
 				tabIndex={-1}
@@ -327,34 +324,6 @@ function activeXterm(): HTMLElement {
 }
 
 describe("TerminalPane empty states", () => {
-	it("does not send Cursor theme protocol to a standalone shell owned by a Cursor session", () => {
-		const cursorSession = { ...worker, provider: "cursor" } satisfies WorkspaceSession;
-		const shell = {
-			handleId: "shell-handle",
-			sessionId: cursorSession.id,
-			workingDir: "/repo/my-app",
-			title: "Terminal 1",
-			createdAt: "2026-10-02T00:00:00Z",
-		} satisfies ShellTerminal;
-		const view = renderCachedPane({
-			session: cursorSession,
-			sessions: [cursorSession],
-			shellTerminals: [shell],
-			terminalTarget: {
-				generation: shell.createdAt,
-				kind: "shell",
-				handleId: shell.handleId,
-				sessionId: cursorSession.id,
-				title: shell.title,
-			},
-		});
-		try {
-			expect(activeXterm()).toHaveAttribute("data-supports-cursor-color-scheme", "false");
-		} finally {
-			view.restore();
-		}
-	});
-
 	it("reports terminal attachment state changes to an optional observer", async () => {
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 		const previousAO = window.ao;
@@ -1257,17 +1226,11 @@ describe("providerScrollsByKeyboard", () => {
 	it("is true for keyboard-scroll TUIs", () => {
 		expect(providerScrollsByKeyboard("opencode")).toBe(true);
 		expect(providerScrollsByKeyboard("opencode-v2")).toBe(true);
-		expect(providerScrollsByKeyboard("kilocode")).toBe(true);
-		expect(providerScrollsByKeyboard("grok")).toBe(true);
-		expect(providerScrollsByKeyboard("mimo-code")).toBe(true);
 	});
 
 	it("is false for mouse-report/native-scroll providers", () => {
 		expect(providerScrollsByKeyboard("codex")).toBe(false);
 		expect(providerScrollsByKeyboard("claude-code")).toBe(false);
-		// Muse writes its transcript to the normal buffer. PageUp is ignored by
-		// Muse, so wheel input must stay on the SGR -> tmux copy-mode path.
-		expect(providerScrollsByKeyboard("muse")).toBe(false);
 	});
 
 	it("is false when the provider is unknown", () => {

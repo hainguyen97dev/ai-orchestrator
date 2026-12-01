@@ -31,7 +31,6 @@ export function AgentModelField({
 	supportedEfforts,
 	followCatalogDefaults = true,
 	emptyLabel,
-	independentMode = false,
 	warningClassName,
 }: {
 	role: "worker" | "orchestrator" | "reviewer";
@@ -51,8 +50,6 @@ export function AgentModelField({
 	/** Local catalog defaults may differ from the Cloud worker runtime. */
 	followCatalogDefaults?: boolean;
 	emptyLabel?: string;
-	/** Cloud Cursor can select both a model and a launch mode. */
-	independentMode?: boolean;
 	/** Where the warning sits in the caller's layout (a row gives it its own line). */
 	warningClassName?: string;
 }) {
@@ -75,7 +72,7 @@ export function AgentModelField({
 			queryClient.setQueryData(agentModelsQueryKey(agentId, projectId), revalidationQuery.data);
 		}
 	}, [agentId, projectId, queryClient, revalidationQuery.data]);
-	const isMode = !independentMode && catalog?.selectionMode === "mode";
+	const isMode = catalog?.selectionMode === "mode";
 	const label = t(`settings.models.${role}${isMode ? "Mode" : "Model"}`);
 	const warning =
 		(revalidationQuery.isError ? (revalidationQuery.error instanceof Error ? revalidationQuery.error.message : t("settings.models.validateFailed")) : undefined) ??
@@ -171,11 +168,11 @@ export function AgentModelField({
 	};
 	const selectCatalogModel = (value: string) => {
 		onModelChange(value);
-		if (!independentMode) onModeChange("");
+		onModeChange("");
 	};
 	const selectCustomModel = (value: string) => {
 		onModelChange(value);
-		if (!independentMode) onModeChange("");
+		onModeChange("");
 	};
 	// No wrapper: the pickers and the effort warning join the caller's row, so the
 	// warning takes its own line there instead of widening the model's column.

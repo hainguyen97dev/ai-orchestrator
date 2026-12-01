@@ -266,7 +266,7 @@ it("formats elapsed time compactly", () => {
 	expect([0, 38_000, 12 * 60_000 + 59_000, 65 * 60_000, -5_000].map(formatElapsed)).toEqual(["0s", "38s", "12m", "1h 5m", "0s"]);
 });
 
-it.each(["codex", "claude-code", "opencode", "opencode-v2", "droid", "kimi", "kimchi", "pi", "cursor", "omp", "qwen", "unreal-agent", "copilot", "agy", "deepseek-harness", "command-code"])("shows reported background tasks for Chat harness %s", (provider) => {
+it.each(["codex", "claude-code", "gemini", "opencode", "opencode-v2"])("shows reported background tasks for Chat harness %s", (provider) => {
 	queryMock.mockReturnValue({ data: readingOf([shell("shell", "Dev server", { stoppable: false })], "partial") });
 	render(<SessionBackgroundTasks session={{ ...session, provider } as WorkspaceSession} />);
 	expect(screen.getByRole("region", { name: "Background tasks" })).toHaveTextContent("Dev server");

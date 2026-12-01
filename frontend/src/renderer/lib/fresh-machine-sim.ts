@@ -10,7 +10,7 @@ import { developerModeStorageKey } from "./window-translucency";
 //
 // It answers a handful of daemon endpoints from memory: git, the GitHub CLI
 // and the coding agents start missing, GitHub is not signed in, and installs
-// pretend to succeed after a moment (except Aider's, which fails, so the
+// pretend to succeed after a moment (except Codex's, which fails, so the
 // failure path can be walked too). When a daemon is running its real answers
 // are rewritten; without one (the browser preview, `npm run dev:web`) a small
 // baseline stands in, so the whole flow can be walked there too. The switch
@@ -61,7 +61,7 @@ const json = (body: unknown, status = 200) =>
 
 /** Installs that fail, so the failure path can be walked too: the download is
  * refused, as on a network that blocks the installer's site. */
-const FAILING_INSTALLS = new Set(["aider"]);
+const FAILING_INSTALLS = new Set(["codex"]);
 
 /** A pretend install: it downloads, then installs, reporting progress as a
  * real installer's output would, and succeeds after FAKE_INSTALL_MS (or, for
