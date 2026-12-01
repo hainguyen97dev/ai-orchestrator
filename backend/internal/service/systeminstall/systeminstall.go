@@ -1384,9 +1384,6 @@ func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation
 	}
 	if runErr != nil {
 		message := failureSummary(runErr, out)
-		// Cursor's update service accepts anonymous requests but rejects a
-		// stale or revoked saved login, which `cursor-agent status` still
-		// reports as logged in. Without a stored login the update succeeds.
 		// winget reports "no package found" for an ID its catalog dropped, and
 		// also when its local source data is stale. Suggest refreshing the
 		// sources first; if it still fails, the package is gone from the catalog.

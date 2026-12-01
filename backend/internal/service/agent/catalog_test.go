@@ -2691,34 +2691,6 @@ func TestSettingsAndTaskModelsSharePersistentCatalog(t *testing.T) {
 	}
 }
 
-func TestSharedCatalogRefreshRetainsOnlyFailedProviderModels(t *testing.T) {
-	cache := &fakeModelCache{}
-	discoverer := successfulModelDiscoverer()
-	discoverer.catalog = ports.AgentModelCatalog{AgentID: "fx", Models: []ports.AgentModelInfo{
-		{ID: "old", Provider: "gateway"}, {ID: "cached", Provider: "codex"},
-	}}
-	svc := newService([]agentregistry.HarnessAgent{harnessAgent("fx", "FX", nil)}, cache, discoverer)
-	if _, err := svc.ModelCatalog(context.Background(), "fx", "", true); err != nil {
-		t.Fatal(err)
-	}
-	discoverer.mu.Lock()
-	discoverer.catalog = ports.AgentModelCatalog{AgentID: "fx", Models: []ports.AgentModelInfo{{ID: "new", Provider: "gateway"}},
-		Metadata: map[string]string{"unavailableProviders": "codex"}, Warning: "Codex unavailable"}
-	discoverer.mu.Unlock()
-	for range 2 {
-		got, err := svc.ModelCatalog(context.Background(), "fx", "", true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got.Models) != 2 || got.Models[0].ID != "new" || got.Models[1].ID != "cached" {
-			t.Fatalf("models = %#v", got.Models)
-		}
-		if got.Warning == "" {
-			t.Fatal("missing partial refresh explanation")
-		}
-	}
-}
-
 func TestStartupPrefetchIgnoresRetiredSettingsCatalog(t *testing.T) {
 	old := time.Now().Add(-48 * time.Hour)
 	retired := cachedModelRecord(t, "fx", "", old, false)

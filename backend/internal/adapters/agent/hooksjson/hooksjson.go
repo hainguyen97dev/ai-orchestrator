@@ -167,10 +167,10 @@ type HookSpec struct {
 type Manager struct {
 	// Flat selects native event arrays of command entries without matcher groups.
 	Flat bool
-	// Label prefixes error messages, e.g. "claude-code" or "goose", so the
+	// Label prefixes error messages, e.g. "claude-code" or "gemini", so the
 	// wrapped error reads "<label>.GetAgentHooks: ...".
 	Label string
-	// CommandPrefix identifies AO-owned hook commands, e.g. "ao hooks goose ".
+	// CommandPrefix identifies AO-owned hook commands, e.g. "ao hooks gemini ".
 	// Install skips commands already present and uninstall/detect match on it.
 	CommandPrefix string
 	// LegacyCommandPrefixes identifies AO-owned command prefixes from an older

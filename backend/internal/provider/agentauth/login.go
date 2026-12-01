@@ -124,15 +124,15 @@ func (s *Service) StartLogin(ctx context.Context, agentID, method, secret string
 	return s.StartLoginWithModel(ctx, agentID, method, secret, "")
 }
 
-// StartLoginWithModel supplies the model identifier required by Qwen,
-// Continue, and OpenHands provider-key setup. Other methods reject it.
+// StartLoginWithModel supplies a model identifier. No kept harness's login
+// method takes one, so a non-empty model is rejected.
 func (s *Service) StartLoginWithModel(ctx context.Context, agentID, method, secret, model string) (LoginSnapshot, error) {
 	return s.StartLoginWithOptions(ctx, agentID, method, secret, LoginOptions{Model: model})
 }
 
 // LoginOptions carries the optional parts of a provider-key login.
 type LoginOptions struct {
-	// Model is required by Qwen, Continue, and OpenHands provider-key setup.
+	// Model is rejected by every kept harness's login method.
 	Model string
 	// Device also publishes the key to the OS user environment, for programs
 	// started outside AO. AO-launched sessions receive it either way. Nil
@@ -198,8 +198,7 @@ func (s *Service) StartLoginWithOptions(ctx context.Context, agentID, method, se
 			secret = keys[name]
 		}
 	}
-	needsModel := (agentID == "qwen" || agentID == "openhands" || agentID == "continue" && method != "env_CONTINUE_API_KEY") && strings.HasPrefix(method, "env_")
-	if model != "" && !needsModel {
+	if model != "" {
 		return LoginSnapshot{}, apierr.Invalid("AGENT_AUTH_MODEL_INVALID", "This login method does not accept a model.", nil)
 	}
 	if method == "native" {

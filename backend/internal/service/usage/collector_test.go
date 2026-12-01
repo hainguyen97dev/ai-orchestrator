@@ -1918,19 +1918,6 @@ func TestDiscoverCodexPathRequiresConfiguredRoots(t *testing.T) {
 	}
 }
 
-func TestDefaultSourceRootsIncludesManagedKimiHome(t *testing.T) {
-	home := t.TempDir()
-	dataDir := filepath.Join(home, ".ao", "data")
-	t.Setenv("HOME", home)
-	t.Setenv("CODEX_HOME", "")
-
-	got, err := DefaultSourceRoots(context.Background(), dataDir)
-	mustNoError(t, err)
-	if got.KimiHome != filepath.Join(dataDir, "kimi") {
-		t.Fatalf("Kimi home = %q, want %q", got.KimiHome, filepath.Join(dataDir, "kimi"))
-	}
-}
-
 func TestDefaultSourceRootsFollowsClaudeConfigDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1946,67 +1933,6 @@ func TestDefaultSourceRootsFollowsClaudeConfigDir(t *testing.T) {
 	mustNoError(t, err)
 	if want := filepath.Join(custom, "projects"); got.ClaudeProjects != want {
 		t.Fatalf("Claude projects with CLAUDE_CONFIG_DIR = %q, want %q", got.ClaudeProjects, want)
-	}
-}
-
-func TestDiscoverKimiPathRejectsUntrustedIndexRecords(t *testing.T) {
-	const nativeID = "kimi-session-untrusted"
-	tests := []struct {
-		name  string
-		setup func(t *testing.T, home string) string
-	}{
-		{
-			name: "absolute path outside sessions root",
-			setup: func(t *testing.T, home string) string {
-				t.Helper()
-				outside := filepath.Join(t.TempDir(), nativeID)
-				writeUsageFixture(t, filepath.Join(outside, "agents", "main", "wire.jsonl"), "{}\n")
-				return fmt.Sprintf(`{"sessionId":%q,"sessionDir":%q}`+"\n", nativeID, outside)
-			},
-		},
-		{
-			name: "symlink escape",
-			setup: func(t *testing.T, home string) string {
-				t.Helper()
-				outside := filepath.Join(t.TempDir(), nativeID)
-				writeUsageFixture(t, filepath.Join(outside, "agents", "main", "wire.jsonl"), "{}\n")
-				link := filepath.Join(home, "sessions", nativeID)
-				mustNoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
-				if err := os.Symlink(outside, link); err != nil {
-					t.Skipf("symlink unavailable: %v", err)
-				}
-				return fmt.Sprintf(`{"sessionId":%q,"sessionDir":%q}`+"\n", nativeID, link)
-			},
-		},
-		{
-			name: "deleted latest record",
-			setup: func(t *testing.T, home string) string {
-				t.Helper()
-				sessionDir := filepath.Join(home, "sessions", nativeID)
-				writeUsageFixture(t, filepath.Join(sessionDir, "agents", "main", "wire.jsonl"), "{}\n")
-				return fmt.Sprintf(`{"sessionId":%q,"sessionDir":%q}`+"\n"+`{"sessionId":%q,"sessionDir":%q,"deleted":true}`+"\n", nativeID, sessionDir, nativeID, sessionDir)
-			},
-		},
-		{
-			name: "malformed index",
-			setup: func(t *testing.T, _ string) string {
-				t.Helper()
-				return `{"sessionId":` + "\n"
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			home := t.TempDir()
-			writeUsageFixture(t, filepath.Join(home, "session_index.jsonl"), tt.setup(t, home))
-			collector := NewCollector(collectorTestStore(t), SourceRoots{KimiHome: home}, nil)
-
-			path, err := collector.discoverKimiPath(context.Background(), nativeID)
-			mustNoError(t, err)
-			if path != "" {
-				t.Fatalf("untrusted index record discovered %q", path)
-			}
-		})
 	}
 }
 

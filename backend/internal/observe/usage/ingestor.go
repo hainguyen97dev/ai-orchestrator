@@ -122,6 +122,17 @@ func (i *Ingestor) Ingest(ctx context.Context, sourceID int64) (IngestResult, er
 	if err != nil || !ok {
 		return IngestResult{}, err
 	}
+	if !source.Source.Kind.IsKnown() {
+		// A row left by a removed harness has no parser any more. Close it as
+		// an unsupported format without reading it, so it neither retries nor
+		// keeps a finalizing binding from settling.
+		if _, err := i.store.MarkUsageSourceState(
+			ctx, source.Source.ID, domain.UsageSourceComplete, domain.UsageErrorUnsupportedSourceFormat, nil, now,
+		); err != nil {
+			return IngestResult{}, err
+		}
+		return IngestResult{}, i.completeBinding(ctx, source.Source.BindingID, now)
+	}
 	result := IngestResult{
 		SyncWatch: source.Source.State == domain.UsageSourceError &&
 			source.Source.LastErrorCode == domain.UsageErrorArtifactMissing,

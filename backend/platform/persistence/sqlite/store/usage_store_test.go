@@ -128,6 +128,42 @@ func TestSourceLessPiBindingRemainsDiscoverable(t *testing.T) {
 	}
 }
 
+// TestRemovedHarnessBindingsDoNotKeepDiscoveryPending catches the discovery
+// query special-casing harnesses P3b wave 4b removed: their collector paths are
+// gone, so a leftover binding or session must not keep discovery retrying.
+func TestRemovedHarnessBindingsDoNotKeepDiscoveryPending(t *testing.T) {
+	for _, harness := range []domain.AgentHarness{"kimi", "qwen", "pi"} {
+		t.Run(string(harness), func(t *testing.T) {
+			dataDir := t.TempDir()
+			s := sqlitetest.MustOpenAt(t, dataDir)
+			ctx := context.Background()
+			// The store no longer writes these harnesses; rows left from before
+			// the upgrade are rewritten in place.
+			sess := seedUsageSession(t, s, domain.HarnessCodex)
+			now := time.Unix(1700000000, 0).UTC()
+			binding := mustUpsertUsageBinding(t, s, sess, now, domain.UsageBindingRecord{
+				NativeRootID: "legacy-root",
+				State:        domain.UsageBindingActive,
+			})
+			raw, err := sql.Open("sqlite", "file:"+filepath.Join(dataDir, "ao.db"))
+			mustNoError(t, err)
+			t.Cleanup(func() { _ = raw.Close() })
+			_, err = raw.ExecContext(ctx, `UPDATE sessions SET harness = ?, agent_session_id = 'legacy-root' WHERE id = ?`, string(harness), string(sess.ID))
+			mustNoError(t, err, "rewrite session harness")
+			_, err = raw.ExecContext(ctx, `UPDATE usage_bindings SET harness = ? WHERE id = ?`, string(harness), binding.ID)
+			mustNoError(t, err, "rewrite binding harness")
+
+			pending, err := s.HasPendingUsageDiscovery(ctx)
+			mustNoError(t, err)
+			discovery, err := s.ListUsageDiscoveryBindings(ctx, 0, 8)
+			mustNoError(t, err)
+			if pending || len(discovery) != 0 {
+				t.Fatalf("pending=%v discovery=%+v, want neither", pending, discovery)
+			}
+		})
+	}
+}
+
 // TestSettledBindingWithMissingSourceStopsDiscovery catches discovery staying
 // pending for a binding that ListUsageDiscoveryBindings never revisits, which
 // kept the coordinator retrying for as long as the session lived.
@@ -1861,35 +1897,6 @@ func seedUsageSession(t *testing.T, s *sqlite.Store, harness domain.AgentHarness
 	got, err := s.CreateSession(ctx, rec)
 	mustNoError(t, err, "create usage session")
 	return got
-}
-
-func TestQwenUsageEventRoundTrip(t *testing.T) {
-	s := newTestStore(t)
-	now := time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)
-	session := seedUsageSession(t, s, domain.HarnessCodex)
-	binding := mustUpsertUsageBinding(t, s, session, now, domain.UsageBindingRecord{
-		NativeRootID: "qwen-session", State: domain.UsageBindingActive,
-	})
-	source := mustInsertUsageSource(t, s, now, domain.UsageSourceRecord{
-		BindingID: binding.ID, Kind: domain.UsageSourceQwenMonthly,
-		NativeSessionID: "qwen-session", ArtifactPath: "/tmp/qwen/token-usage-2026-08.jsonl",
-		FileIdentity: "dev:ino", State: domain.UsageSourcePending,
-	})
-	event := usageEvent("qwen-event", canonicalUsageTokens(30, 9, 21, 16))
-	event.ModelID = "qwen3-coder"
-	if err := s.ApplyUsageChunk(context.Background(), source.ID, 0, source.UpdatedAt, domain.SourceCursorState{
-		ByteOffset: 100, State: domain.UsageSourceActive, ParserStateJSON: `{}`, UpdatedAt: now,
-	}, []domain.ModelUsageEvent{event}); err != nil {
-		t.Fatalf("apply Qwen usage: %v", err)
-	}
-	models, err := s.ListUsageModelAggregates(context.Background(), session.ID)
-	mustNoError(t, err)
-	if len(models) != 1 || models[0].Harness != domain.HarnessCodex ||
-		models[0].ModelID != "qwen3-coder" ||
-		usageTokenValue(models[0].Tokens.InputTokens) != 30 ||
-		usageTokenValue(models[0].Tokens.OutputTokens) != 16 {
-		t.Fatalf("Qwen aggregate = %+v", models)
-	}
 }
 
 func seedUsageSource(t *testing.T, s *sqlite.Store, sess domain.SessionRecord, now time.Time) domain.UsageSourceRecord {

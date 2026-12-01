@@ -16,9 +16,10 @@ const harnessFilename = "provider-api-keys-harnesses.json"
 
 // subscriptionKeys are variables that would override how a harness signs in:
 // they make it bill an API account instead of its subscription, or beat the
-// key kept in its own credential store (DeepSeek Harness ranks its launch
-// environment first). A session of that harness receives the variable only
-// when that harness's own panel saved it into AO's store.
+// key kept in its own credential store. A session of that harness receives
+// the variable only when that harness's own panel saved it into AO's store.
+// DEEPSEEK_API_KEY stays claimed by the removed DeepSeek Harness so no kept
+// harness starts receiving it (P3b wave 4b keeps their environment as it was).
 var subscriptionKeys = map[string]string{
 	"ANTHROPIC_API_KEY": "claude-code",
 	"OPENAI_API_KEY":    "codex",

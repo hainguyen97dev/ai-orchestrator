@@ -11,37 +11,24 @@ import (
 	usagesvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/service/usage"
 )
 
-// TestUsagePipelineWatchRootsIncludesKimiWrites catches daemon wiring that
-// registers Kimi sources but omits their managed root from the file watcher.
-func TestUsagePipelineWatchRootsIncludesKimiWrites(t *testing.T) {
-	kimiHome := filepath.Join(t.TempDir(), "kimi")
-	wireDir := filepath.Join(kimiHome, "sessions", "native-1", "agents", "main")
-	if err := os.MkdirAll(wireDir, 0o700); err != nil {
+// TestUsagePipelineWatchRootsIncludesCodexWrites catches daemon wiring that
+// registers Codex sources but omits their root from the file watcher.
+func TestUsagePipelineWatchRootsIncludesCodexWrites(t *testing.T) {
+	codexSessions := t.TempDir()
+	rolloutDir := filepath.Join(codexSessions, "2026", "12", "01")
+	if err := os.MkdirAll(rolloutDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wirePath := filepath.Join(wireDir, "wire.jsonl")
+	wirePath := filepath.Join(rolloutDir, "rollout-native-1.jsonl")
 	if err := os.WriteFile(wirePath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	roots := usagesvc.SourceRoots{
-		ClaudeProjects:      t.TempDir(),
-		CodexSessions:       t.TempDir(),
-		CodexArchived:       t.TempDir(),
-		KimiHome:            kimiHome,
-		PiSessions:          t.TempDir(),
-		PiAgentSessions:     t.TempDir(),
-		QwenUsage:           t.TempDir(),
-		OMPSessions:         t.TempDir(),
-		KimchiSessions:      t.TempDir(),
-		GooseSessions:       t.TempDir(),
-		OpenCodeData:        t.TempDir(),
-		KiloData:            t.TempDir(),
-		PrimeAgentSessions:  t.TempDir(),
-		GrokSessions:        t.TempDir(),
-		AgyCLIConversations: t.TempDir(),
-		AgyACPConversations: t.TempDir(),
-		DeepSeekSessions:    t.TempDir(),
+		ClaudeProjects: t.TempDir(),
+		CodexSessions:  codexSessions,
+		CodexArchived:  t.TempDir(),
+		OpenCodeData:   t.TempDir(),
 	}
 	watcher, err := usagepipeline.NewTranscriptWatcher(
 		context.Background(), usagePipelineWatchRoots(roots),
@@ -76,6 +63,6 @@ func TestUsagePipelineWatchRootsIncludesKimiWrites(t *testing.T) {
 			t.Fatalf("usage event path = %q, want %q", event.Path, wantPath)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Kimi wire write did not reach the usage watcher")
+		t.Fatal("Codex rollout write did not reach the usage watcher")
 	}
 }
