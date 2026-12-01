@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -70,28 +69,15 @@ type HookSignal struct {
 // SourceRoots are the provider-owned directories from which AO may read usage
 // transcripts.
 type SourceRoots struct {
-	ClaudeProjects      string
-	CodexSessions       string
-	CodexArchived       string
-	KimiHome            string
-	PiSessions          string
-	PiAgentSessions     string
-	QwenUsage           string
-	OMPSessions         string
-	KimchiSessions      string
-	PrimeAgentSessions  string
-	GooseSessions       string
-	OpenCodeData        string
-	KiloData            string
-	GrokSessions        string
-	DeepSeekSessions    string
-	AgyCLIConversations string
-	AgyACPConversations string
+	ClaudeProjects string
+	CodexSessions  string
+	CodexArchived  string
+	OpenCodeData   string
 }
 
-// DefaultSourceRoots resolves provider-owned transcript directories. dataDir
-// is AO's already-resolved durable data directory.
-func DefaultSourceRoots(ctx context.Context, dataDir string) (SourceRoots, error) {
+// DefaultSourceRoots resolves provider-owned transcript directories. The data
+// directory argument is kept for callers; no kept harness stores usage there.
+func DefaultSourceRoots(ctx context.Context, _ string) (SourceRoots, error) {
 	if err := ctx.Err(); err != nil {
 		return SourceRoots{}, err
 	}
@@ -109,51 +95,12 @@ func DefaultSourceRoots(ctx context.Context, dataDir string) (SourceRoots, error
 	if claudeHome == "" {
 		claudeHome = filepath.Join(home, ".claude")
 	}
-	if strings.TrimSpace(dataDir) == "" {
-		dataDir = filepath.Join(home, ".ao", "data")
-	}
-	qwenRuntime, err := qwenRuntimeBaseDir(ctx, home, "")
-	if err != nil {
-		return SourceRoots{}, err
-	}
-	ompAgentDir := piFamilyAgentDir(home, "PI_CODING_AGENT_DIR", ".omp", "agent")
-	kimchiAgentDir := piFamilyAgentDir(home, "KIMCHI_CODING_AGENT_DIR", ".config", "kimchi", "harness")
 	return SourceRoots{
-		ClaudeProjects:      filepath.Join(claudeHome, "projects"),
-		CodexSessions:       filepath.Join(codexHome, "sessions"),
-		CodexArchived:       filepath.Join(codexHome, "archived_sessions"),
-		KimiHome:            filepath.Join(dataDir, "kimi"),
-		PiSessions:          filepath.Join(dataDir, "pi", "sessions"),
-		PiAgentSessions:     filepath.Join(piFamilyAgentDir(home, "PI_CODING_AGENT_DIR", ".pi", "agent"), "sessions"),
-		QwenUsage:           filepath.Join(qwenRuntime, "usage"),
-		OMPSessions:         filepath.Join(ompAgentDir, "sessions"),
-		KimchiSessions:      filepath.Join(kimchiAgentDir, "sessions"),
-		PrimeAgentSessions:  filepath.Join(dataDir, "agent-runtime", "prime-agent", "sessions"),
-		GooseSessions:       filepath.Join(gooseDataDir(home), "sessions"),
-		OpenCodeData:        openCodeFamilyDataDir(home, "OPENCODE_DATA_DIR", "opencode"),
-		KiloData:            openCodeFamilyDataDir(home, "KILO_DATA_DIR", "kilo"),
-		GrokSessions:        filepath.Join(grokHome(home), "sessions"),
-		DeepSeekSessions:    filepath.Join(deepseekHome(home), "sessions"),
-		AgyCLIConversations: filepath.Join(agyGeminiHome(home), agyCLIStorageDir, "conversations"),
-		AgyACPConversations: filepath.Join(agyGeminiHome(home), agyACPStorageDir, "conversations"),
+		ClaudeProjects: filepath.Join(claudeHome, "projects"),
+		CodexSessions:  filepath.Join(codexHome, "sessions"),
+		CodexArchived:  filepath.Join(codexHome, "archived_sessions"),
+		OpenCodeData:   openCodeFamilyDataDir(home, "OPENCODE_DATA_DIR", "opencode"),
 	}, nil
-}
-
-func gooseDataDir(home string) string {
-	if root := strings.TrimSpace(os.Getenv("GOOSE_PATH_ROOT")); root != "" && filepath.IsAbs(root) {
-		return filepath.Join(root, "data")
-	}
-	if runtime.GOOS == "windows" {
-		appData := strings.TrimSpace(os.Getenv("APPDATA"))
-		if appData == "" {
-			appData = filepath.Join(home, "AppData", "Roaming")
-		}
-		return filepath.Join(appData, "Block", "goose", "data")
-	}
-	if dataHome := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); dataHome != "" && filepath.IsAbs(dataHome) {
-		return filepath.Join(dataHome, "goose")
-	}
-	return filepath.Join(home, ".local", "share", "goose")
 }
 
 func openCodeFamilyDataDir(home, dataDirEnv, app string) string {
@@ -166,114 +113,7 @@ func openCodeFamilyDataDir(home, dataDirEnv, app string) string {
 	return filepath.Join(home, ".local", "share", app)
 }
 
-const (
-	openCodeApp = "opencode"
-	kiloApp     = "kilo"
-)
-
-func grokHome(home string) string {
-	if dir := strings.TrimSpace(os.Getenv("GROK_HOME")); dir != "" && filepath.IsAbs(dir) {
-		return dir
-	}
-	return filepath.Join(home, ".grok")
-}
-
-func deepseekHome(home string) string {
-	if dir := strings.TrimSpace(os.Getenv("DSH_HOME")); dir != "" && filepath.IsAbs(dir) {
-		return dir
-	}
-	return filepath.Join(home, ".dsh")
-}
-
-func agyGeminiHome(home string) string {
-	if dir := strings.TrimSpace(os.Getenv("GEMINI_HOME")); dir != "" && filepath.IsAbs(dir) {
-		return dir
-	}
-	return filepath.Join(home, ".gemini")
-}
-
-const (
-	agyCLIStorageDir = "antigravity-cli"
-	agyACPStorageDir = "antigravity-acp"
-)
-
-func piFamilyAgentDir(home, envName string, defaultParts ...string) string {
-	dir := strings.TrimSpace(os.Getenv(envName))
-	switch {
-	case dir == "~":
-		dir = home
-	case strings.HasPrefix(dir, "~/"):
-		dir = filepath.Join(home, dir[2:])
-	}
-	if dir != "" && filepath.IsAbs(dir) {
-		return filepath.Clean(dir)
-	}
-	return filepath.Join(append([]string{home}, defaultParts...)...)
-}
-
-func qwenRuntimeBaseDir(ctx context.Context, home, workspace string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if runtimeDir := strings.TrimSpace(os.Getenv("QWEN_RUNTIME_DIR")); runtimeDir != "" {
-		return resolveQwenStoragePath(runtimeDir, home, workspace), nil
-	}
-	qwenHome, settingsPaths := qwenSettingsPaths(home, workspace)
-	runtimeDir := ""
-	for _, path := range settingsPaths {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		var settings struct {
-			Advanced struct {
-				RuntimeOutputDir string `json:"runtimeOutputDir"`
-			} `json:"advanced"`
-		}
-		if json.Unmarshal(data, &settings) == nil && strings.TrimSpace(settings.Advanced.RuntimeOutputDir) != "" {
-			runtimeDir = settings.Advanced.RuntimeOutputDir
-		}
-	}
-	if runtimeDir != "" {
-		return resolveQwenStoragePath(runtimeDir, home, workspace), nil
-	}
-	return qwenHome, nil
-}
-
-func qwenSettingsPaths(home, workspace string) (qwenHome string, paths []string) {
-	qwenHome = filepath.Join(home, ".qwen")
-	if configured := strings.TrimSpace(os.Getenv("QWEN_HOME")); configured != "" {
-		qwenHome = resolveQwenStoragePath(configured, home, workspace)
-	}
-	paths = []string{filepath.Join(qwenHome, "settings.json")}
-	if workspace != "" {
-		paths = append(paths, filepath.Join(workspace, ".qwen", "settings.json"))
-	}
-	return qwenHome, paths
-}
-
-func resolveQwenStoragePath(path, home, workspace string) string {
-	path = strings.TrimSpace(path)
-	if path == "~" {
-		return home
-	}
-	if strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
-		return filepath.Join(home, path[2:])
-	}
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path)
-	}
-	if workspace == "" {
-		workspace = home
-	}
-	return filepath.Join(workspace, path)
-}
+const openCodeApp = "opencode"
 
 type collectorStore interface {
 	GetSession(context.Context, domain.SessionID) (domain.SessionRecord, bool, error)
@@ -2419,54 +2259,6 @@ func (c *Collector) discoverPath(ctx context.Context, harness domain.AgentHarnes
 		return "", nil
 	}
 	return matches[0].path, nil
-}
-
-type kimiIndexRecord struct {
-	SessionID  string `json:"sessionId"`
-	SessionDir string `json:"sessionDir"`
-	Deleted    bool   `json:"deleted"`
-}
-
-func (c *Collector) discoverKimiPath(ctx context.Context, nativeID string) (string, error) {
-	index, err := os.Open(filepath.Join(c.roots.KimiHome, "session_index.jsonl")) //nolint:gosec // configured provider-owned root.
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = index.Close() }()
-
-	var latest kimiIndexRecord
-	scanner := bufio.NewScanner(index)
-	scanner.Buffer(make([]byte, 4096), 64<<10)
-	for scanner.Scan() {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		var record kimiIndexRecord
-		if json.Unmarshal(scanner.Bytes(), &record) == nil && record.SessionID == nativeID {
-			latest = record
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return "", err
-	}
-	if latest.Deleted || latest.SessionID == "" || !filepath.IsAbs(latest.SessionDir) ||
-		filepath.Base(filepath.Clean(latest.SessionDir)) != nativeID ||
-		!pathWithinRoot(ctx, latest.SessionDir, filepath.Join(c.roots.KimiHome, "sessions")) {
-		return "", nil
-	}
-	mainPath := filepath.Join(latest.SessionDir, "agents", "main", "wire.jsonl")
-	if info, err := os.Stat(mainPath); err == nil && info.Mode().IsRegular() {
-		return mainPath, nil
-	}
-	paths, err := filepath.Glob(filepath.Join(latest.SessionDir, "agents", "*", "wire.jsonl"))
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	sort.Strings(paths)
-	return paths[0], nil
 }
 
 func (c *Collector) discoverCodexPath(ctx context.Context, nativeID, parentID string) (string, error) {

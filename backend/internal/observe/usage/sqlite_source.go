@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -21,24 +20,11 @@ const defaultSQLiteChunkRows = 1000
 type sqliteUsageReader func(ctx context.Context, db *sql.DB, nativeSessionID string, after int64, limit int) ([]jsonlRecord, error)
 
 var sqliteUsageReaders = map[domain.UsageSourceKind]sqliteUsageReader{
-	domain.UsageSourceGooseLedger:     readGooseLedgerRows,
-	domain.UsageSourceOpenCodeDB:      readOpenCodeSteps,
-	domain.UsageSourceKiloDB:          readOpenCodeSteps,
-	domain.UsageSourceAgyConversation: readAgyGenerations,
-}
-
-type snapshotUsageReader func(ctx context.Context, path, nativeSessionID string, after int64, limit int) ([]jsonlRecord, error)
-
-var snapshotUsageReaders = map[domain.UsageSourceKind]snapshotUsageReader{
-	domain.UsageSourceGrokUsage:       readGrokTurns,
-	domain.UsageSourceDeepSeekSession: readDeepSeekReplies,
+	domain.UsageSourceOpenCodeDB: readOpenCodeSteps,
 }
 
 func sqliteUsageSource(kind domain.UsageSourceKind) bool {
 	_, ok := sqliteUsageReaders[kind]
-	if !ok {
-		_, ok = snapshotUsageReaders[kind]
-	}
 	return ok
 }
 
@@ -70,51 +56,37 @@ func (i *Ingestor) ingestSQLite(
 	path := source.Source.ArtifactPath
 	limit := i.sqliteChunkRows
 	var records []jsonlRecord
-	if readSnapshot, snapshot := snapshotUsageReaders[source.Source.Kind]; snapshot {
-		var err error
-		records, err = readSnapshot(ctx, path, source.Source.NativeSessionID, source.Source.ByteOffset, limit)
-		if err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			if errors.Is(err, os.ErrNotExist) {
-				return i.retrySource(ctx, source.Source, domain.UsageErrorArtifactMissing, now, nil)
-			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, fmt.Errorf("read usage snapshot: %w", err))
+	read := sqliteUsageReaders[source.Source.Kind]
+	identity, err := usagesvc.SourceIdentity(ctx, path)
+	if err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
 		}
-	} else {
-		read := sqliteUsageReaders[source.Source.Kind]
-		identity, err := usagesvc.SourceIdentity(ctx, path)
-		if err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorArtifactMissing, now, nil)
+		return i.retrySource(ctx, source.Source, domain.UsageErrorArtifactMissing, now, nil)
+	}
+	if identity != source.Source.FileIdentity {
+		return i.replaceSource(ctx, source, identity, now)
+	}
+	db, err := openSQLiteUsageDB(ctx, path)
+	if err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
 		}
-		if identity != source.Source.FileIdentity {
-			return i.replaceSource(ctx, source, identity, now)
+		return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, fmt.Errorf("open usage database: %w", err))
+	}
+	defer func() { _ = db.Close() }()
+	records, err = read(ctx, db, source.Source.NativeSessionID, source.Source.ByteOffset, limit)
+	if err != nil {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
 		}
-		db, err := openSQLiteUsageDB(ctx, path)
-		if err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, fmt.Errorf("open usage database: %w", err))
+		return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, fmt.Errorf("read usage database: %w", err))
+	}
+	if after, err := usagesvc.SourceIdentity(ctx, path); err != nil || after != identity {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
 		}
-		defer func() { _ = db.Close() }()
-		records, err = read(ctx, db, source.Source.NativeSessionID, source.Source.ByteOffset, limit)
-		if err != nil {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, fmt.Errorf("read usage database: %w", err))
-		}
-		if after, err := usagesvc.SourceIdentity(ctx, path); err != nil || after != identity {
-			if ctx.Err() != nil {
-				return result, ctx.Err()
-			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, errors.New("usage database replaced during ingestion"))
-		}
+		return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, errors.New("usage database replaced during ingestion"))
 	}
 	nextOffset := source.Source.ByteOffset
 	for _, record := range records {

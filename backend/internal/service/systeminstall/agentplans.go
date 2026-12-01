@@ -58,8 +58,6 @@ func (s requestPlanner) agentMethodPlans(target Target, operation AgentOperation
 		default:
 			plans = []Plan{s.planNPM(target, "@opencode/cli")}
 		}
-	// Aider's installer runs `uv tool install aider-chat`, so uv owns the binary
-	// it leaves behind; listing uv lets updates go through it.
 	case TargetGemini:
 		plans = []Plan{s.planNPM(target, "@google/gemini-cli@latest")}
 	default:
@@ -230,11 +228,8 @@ func (s requestPlanner) planForOperation(plan Plan, operation AgentOperation) Pl
 
 // vendorUpdateCommands are the harnesses' own self-update commands, used only
 // when the vendor installer, not a package manager, owns the running binary.
-// Each updates the stable channel without a terminal: Kimchi's "self" leaves
-// its extensions alone and --force skips its confirmation prompt, and
-// OpenCode is told the install method AO already proved. Amp's --porcelain
-// prints a one-line result instead of interactive progress, and Pi updates
-// only itself without trusting project-local files.
+// Each updates the stable channel without a terminal, and OpenCode is told the
+// install method AO already proved.
 var vendorUpdateCommands = map[Target][]string{
 	TargetClaudeCode: {"claude", "update"},
 	TargetCodex:      {"codex", "update"},
@@ -315,7 +310,7 @@ func manualPlan(target Target, reason, docsURL string) Plan {
 	return Plan{Target: target, Unsupported: true, Method: "manual", Reason: reason, DocsURL: docsURL}
 }
 
-// pinVendorUpdate asks OpenCode and Kimi's installer for the exact release
+// pinVendorUpdate asks OpenCode's installer for the exact release
 // the update advisory reported, so the version installed is the one the
 // update badge announced.
 func pinVendorUpdate(plan Plan, latest string) Plan {

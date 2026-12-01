@@ -396,21 +396,10 @@ func claudeProcessLive(ctx context.Context, pid int, registeredAtMillis int64, v
 }
 
 // writableTranscriptOwner is the fallback for writers without a lock or registry.
-// Read-only descriptors are not ownership.
-//
-// It cannot see a live Pi or Kimchi owner: they open and close the session
-// file for each entry rather than holding it open, keep no writer lock or
-// live-session registry, and their ACP session/load does not refuse a second
-// writer. See importOwnedElsewhere.
+// Read-only descriptors are not ownership. See importOwnedElsewhere.
 func writableTranscriptOwner(ctx context.Context, path string) bool {
 	return writableTranscriptOwnerMatching(ctx, path, func(_ context.Context, _ int, command string) bool {
 		for _, name := range importedProcessNames {
-			if name == "fx" {
-				if command == "fx" || command == "fx.exe" {
-					return true
-				}
-				continue
-			}
 			if strings.Contains(command, name) {
 				return true
 			}

@@ -178,3 +178,15 @@ Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit
 - 3 test Review Focus (backend) pass. `go vet`, `gofmt` sạch; `golangci-lint` chỉ còn 2 `unconvert` của `procmem`. OpenAPI không đổi path, chỉ bớt giá trị enum.
 - Sự cố: lệnh `git checkout main -- .` chạy nhầm đã ghi đè sửa đổi chưa commit; đã khôi phục bằng `git reset --hard HEAD` rồi làm lại, không mất commit WIP của Codex.
 - Việc còn lại cho 4b: `systeminstall` (`Target*`, installer, kế hoạch update của harness bị xoá), parser `observe/usage` cùng `SourceRoots`, và các chuỗi kiểu `"cursor"` còn sót ở `session_manager`/`shellterm`.
+
+## Kết quả 4b
+
+### Backend (nhánh `feat/p3b-w4b-be`)
+
+- `observe/usage`: xoá 7 parser (agy, deepseek, goose, grok, kimi, pi cùng omp/kimchi/prime-agent, qwen), nhánh kilo của parser opencode, đường đọc snapshot (chỉ grok/deepseek dùng), 11 source kind trong `domain/usage.go`. Row `usage_sources` cũ có kind đã xoá vẫn đọc được (store chỉ kiểm kind khi ghi); ingestor đánh dấu chúng `complete` với mã `unsupported_source_format`, không đọc, không đổi cursor, không retry, rồi settle binding đang finalizing (lỗi do review medium tìm ra). Test `TestIngestorSettlesRemovedHarnessSourceKind` viết trước, fail rồi mới sửa.
+- Query `HasPendingUsageDiscovery` và `ListUsageDiscoveryBindings` (`queries/usage.sql`, sinh lại sqlc) bỏ nhánh riêng của kimi, qwen, pi, vốn giữ discovery retry mãi với binding cũ. Không đổi bảng. Test `TestRemovedHarnessBindingsDoNotKeepDiscoveryPending` viết trước, fail rồi mới sửa.
+- `service/usage`: `SourceRoots` chỉ còn `ClaudeProjects`, `CodexSessions`, `CodexArchived`, `OpenCodeData`; xoá path helper (goose, grok, deepseek, agy, pi, qwen), `discoverKimiPath`; daemon chỉ watch 4 root. `DefaultSourceRoots` giữ tham số data dir nhưng không dùng.
+- `systeminstall`: xoá source kind `officialPyPI` (không target nào dùng). **Giữ** nhánh uv, pipx, bun: chúng đến từ `deriveOwnerFromPath` và nhận diện ownership chung cho mọi target (ví dụ Gemini cài bằng `bun -g`), không chứng minh được là code chết.
+- Chuỗi id còn sót: xoá nhánh fx ở `session_import` (danh sách process không còn fx) và `service/agent` (partial refresh), `needsModel` của qwen/openhands/continue ở `agentauth/login.go` (giờ mọi model khác rỗng đều bị từ chối, như harness còn giữ hôm nay), comment mồ côi. **Giữ** `DEEPSEEK_API_KEY` trong `providerkeys.subscriptionKeys` để session Claude/Codex/Gemini/opencode không bắt đầu nhận key này. Giữ các `"cursor"` (phân trang), `"continue"` (động từ), `"copilot"` ở `pricing/identity.go` (id provider), `"kilo"` trong gateway của opencode (id provider).
+- Test: xoá test riêng Kimi, Qwen, kilo, pi-family, goose, grok, deepseek, agy và `TestSharedCatalogRefreshRetainsOnlyFailedProviderModels` (fx). Đổi `TestUsagePipelineWatchRootsIncludesKimiWrites` sang root Codex, test release-channel DB từ kilo sang opencode, giữ giá trị mong đợi. Id harness đã xoá còn trong test được giữ khi là nhãn fake agent, argv mẫu hoặc dữ liệu cũ (migration, Review Focus).
+- OpenAPI không đổi.

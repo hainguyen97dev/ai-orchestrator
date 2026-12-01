@@ -27,8 +27,6 @@ const (
 	officialText officialSourceKind = iota
 	// officialJSON is a JSON object with the version in one string field.
 	officialJSON
-	// officialPyPI is a PyPI project's current release.
-	officialPyPI
 	// officialNPM is an npm package whose release matches the native build.
 	officialNPM
 )
@@ -83,8 +81,6 @@ func officialReleaseVersionWith(client *http.Client, goos, goarch string) func(c
 		var raw string
 		var err error
 		switch source.kind {
-		case officialPyPI:
-			raw, err = pypiLatestRelease(ctx, client, source.ref)
 		case officialNPM:
 			raw, err = npmLatestTag(ctx, client, source.ref)
 			if err == nil && source.match != nil && !source.match.MatchString(strings.TrimPrefix(strings.TrimSpace(raw), "v")) {
@@ -104,9 +100,9 @@ func officialReleaseVersionWith(client *http.Client, goos, goarch string) func(c
 	}
 }
 
-// parseOfficialVersion reads the version from a release document. PyPI and
-// npm sources are read through the registry lookups shared with package
-// updates, so their raw version is parsed as officialText.
+// parseOfficialVersion reads the version from a release document. npm
+// sources are read through the registry lookups shared with package updates,
+// so their raw version is parsed as officialText.
 func parseOfficialVersion(source officialSource, body []byte) (string, error) {
 	var raw string
 	switch source.kind {

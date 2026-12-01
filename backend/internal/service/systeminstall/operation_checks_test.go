@@ -45,8 +45,8 @@ func TestOfficialChannelFitsOnlyMatchingLayouts(t *testing.T) {
 		{officialText, "", true},
 		{officialText, layoutNPM, false},
 		{officialNPM, layoutNPM, true},
-		{officialPyPI, layoutUV, true},
-		{officialPyPI, layoutPipx, true},
+		{officialText, layoutUV, false},
+		{officialJSON, layoutPipx, false},
 		{officialJSON, layoutVersionManager, false},
 	} {
 		if got := officialChannelFits(tt.kind, tt.layout); got != tt.want {
