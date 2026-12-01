@@ -48,9 +48,9 @@ const VENDORS: Array<[RegExp, string]> = [
 	[/^qwen\b/i, "Alibaba"],
 ];
 
-/** Agents whose catalogs fold settings into the model id. */
-export function listsModelVariants(harness: string | undefined): boolean {
-	return harness === "cursor" || harness === "agy";
+/** No kept harness lists variants as separate model ids. */
+export function listsModelVariants(_harness: string | undefined): boolean {
+	return false;
 }
 
 /** The vendor a model belongs to, read from the start of its name. */

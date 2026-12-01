@@ -6618,9 +6618,6 @@ const TurnGroup = memo(function TurnGroup({
 					state={group.outcome.state}
 					error={group.outcome.error}
 					failureCode={group.outcome.failureCode}
-					onConfigure={harness === "deepseek-harness" && group.outcome.failureCode === "provider_key_missing"
-						? () => useUiStore.getState().openGlobalSettings("harness", { focusAgentId: harness, harnessView: "local", preserveProject: true, startLogin: true })
-						: undefined}
 					login={login}
 					usageLimit={group.outcome.usageLimit}
 					retry={group.outcome.state === "failed" ? retry : undefined}

@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HarnessModelsPanel } from "./HarnessModelsPanel";
 
@@ -20,7 +19,7 @@ vi.mock("../../../hooks/useSettings", () => ({
 }));
 vi.mock("../../../hooks/useAgentModelsQuery", () => ({
 	agentModelsQueryOptions: () => ({
-		queryKey: ["agent-models", "cursor"],
+		queryKey: ["agent-models", "codex"],
 		queryFn: async () => h.catalog ?? ({
 			models: [
 				{ id: "claude-opus-4-8-high", label: "Claude Opus 4.8 High", isDefault: true },
@@ -32,19 +31,10 @@ vi.mock("../../../hooks/useAgentModelsQuery", () => ({
 }));
 
 describe("HarnessModelsPanel", () => {
-	it("explains Mastra Code model-ID entry when its native catalog is freeform", async () => {
-		h.catalog = { models: [], allowCustom: true, customModelEntry: "direct" };
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<HarnessModelsPanel agentId="mastra-code" installed needsLogin={false} onOpenAccount={() => {}} />
-			</QueryClientProvider>,
-		);
-		expect(await screen.findByText(/Enter a model ID in New Task/)).toBeInTheDocument();
-		expect(screen.queryByText("This harness reported no models.")).not.toBeInTheDocument();
-	});
+
 
 	it.each([
-		["mastra-code", "configured"], ["mastra-code", "none"], ["codex", "direct"],
+		["claude-code", "configured"], ["claude-code", "none"], ["codex", "direct"],
 	] as const)("does not advertise model-ID entry for %s with a %s catalog", async (agentId, customModelEntry) => {
 		h.catalog = { models: [], allowCustom: true, customModelEntry };
 		render(
@@ -56,15 +46,5 @@ describe("HarnessModelsPanel", () => {
 		expect(screen.queryByText(/Enter a model ID in New Task/)).not.toBeInTheDocument();
 	});
 
-	it("switches a Cursor model's variants together", async () => {
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<HarnessModelsPanel agentId="cursor" installed needsLogin={false} onOpenAccount={() => {}} />
-			</QueryClientProvider>,
-		);
-		const opus = await screen.findByRole("switch", { name: /Claude Opus 4.8/ });
-		expect(screen.getAllByRole("switch")).toHaveLength(2);
-		await userEvent.click(opus);
-		expect(update).toHaveBeenCalledWith({ agentId: "cursor", disabledModels: ["claude-opus-4-8-high", "claude-opus-4-8-thinking-high"] });
-	});
+
 });

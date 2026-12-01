@@ -8,12 +8,9 @@ export function isConcreteModelID(id: string): boolean {
 	return id !== "" && id.toLowerCase() !== "default";
 }
 
-/**
- * Whether a local New Task may take a typed model ID. Mastra Code lists no
- * models and selects its native model by ID; other harnesses keep their catalog.
- */
-export function acceptsLocalModelID(agentId: string, catalog?: { customModelEntry?: string }): boolean {
-	return agentId === "mastra-code" && catalog?.customModelEntry === "direct";
+/** No kept harness accepts a local typed model id without a catalog entry. */
+export function acceptsLocalModelID(_agentId: string, _catalog?: { customModelEntry?: string }): boolean {
+	return false;
 }
 
 /**
@@ -228,7 +225,6 @@ export function foldClaudeAliasDefault<T extends { id: string; label: string; is
 export function recordedModelName(harness: string, model: string, models: Array<{ id: string; label: string }>): string {
 	const id = model.replace(/\[.*$/, "");
 	const label = models.find((entry) => entry.id === id)?.label
-		// Cursor's chat names a model once; its list has an entry per setting.
 		?? (listsModelVariants(harness) ? collapseModelVariants(models).find((family) => family.id === id)?.label : undefined)
 		// Claude Code's "opus" is the newest model of that family.
 		?? (harness === "claude-code" ? splitClaudeModels(models).current.find((entry) => entry.id.includes(`-${id}-`))?.label : undefined);

@@ -2452,27 +2452,6 @@ describe("XtermTerminal", () => {
 		expect(onInput).toHaveBeenCalledWith("a", "keyboard");
 	});
 
-	it("does not forward raw xterm data/control bytes as user input", () => {
-		const onInput = vi.fn();
-		render(
-			<XtermTerminal
-				theme="dark"
-				supportsCursorColorScheme
-				onReady={(terminal) => terminal.onUserInput(onInput)}
-			/>,
-		);
-
-		// One onData hook exists for OSC 10/11/12 color replies (Cursor theme probes).
-		expect(state.lastTerminal!.dataListeners.size).toBe(1);
-		state.lastTerminal!.dataListeners.forEach((listener) => listener("\x1b[A"));
-		expect(onInput).not.toHaveBeenCalled();
-
-		state.lastTerminal!.dataListeners.forEach((listener) =>
-			listener("\x1b]11;rgb:f5f5/f5f5/f4f4\x07"),
-		);
-		expect(onInput).toHaveBeenCalledWith("\x1b]11;rgb:f5f5/f5f5/f4f4\x07", "protocol");
-	});
-
 	it("forwards validated OSC replies for generic terminals without forwarding raw control bytes", () => {
 		const onInput = vi.fn();
 		render(
@@ -2517,18 +2496,6 @@ describe("XtermTerminal", () => {
 		terminal!.write(new TextEncoder().encode("tail"));
 		state.lastTerminal!.dataListeners.forEach((listener) => listener("\x1b[7;21R"));
 		expect(onInput).toHaveBeenCalledWith("\x1b[7;21R", "protocol");
-	});
-
-	it("answers Cursor color-scheme output queries", () => {
-		const onInput = vi.fn();
-		let terminal: AttachableTerminal | undefined;
-		render(<XtermTerminal theme="light" supportsCursorColorScheme onReady={(ready) => {
-			terminal = ready;
-			return ready.onUserInput(onInput);
-		}} />);
-		onInput.mockClear();
-		terminal!.write(new TextEncoder().encode("\x1b[?2031h"));
-		expect(onInput).toHaveBeenCalledWith(expect.stringContaining("\x1b[?997;2n"), "protocol");
 	});
 
 	it("returns a CPR to a fresh shell PTY through coverInitialReplay", async () => {
@@ -2643,27 +2610,6 @@ describe("XtermTerminal", () => {
 		state.lastTerminal!.dataListeners.forEach((listener) => listener("\x1b[7;21R"));
 
 		expect(onInput).not.toHaveBeenCalled();
-	});
-
-	it("updates protocol handling when a retained terminal becomes a Cursor terminal", () => {
-		const onInput = vi.fn();
-		const { rerender } = render(
-			<XtermTerminal theme="dark" onReady={(terminal) => terminal.onUserInput(onInput)} />,
-		);
-		onInput.mockClear();
-		rerender(
-			<XtermTerminal
-				theme="dark"
-				supportsCursorColorScheme
-				onReady={(terminal) => terminal.onUserInput(onInput)}
-			/>,
-		);
-		onInput.mockClear();
-		state.lastTerminal!.dataListeners.forEach((listener) =>
-			listener("\x1b]11;rgb:f5f5/f5f5/f4f4\x07"),
-		);
-
-		expect(onInput).toHaveBeenCalledWith("\x1b]11;rgb:f5f5/f5f5/f4f4\x07", "protocol");
 	});
 
 	it("reports live light and dark changes to mode 2031 subscribers", () => {

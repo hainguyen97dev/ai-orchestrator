@@ -93,8 +93,8 @@ describe("collapseModelVariants", () => {
 	});
 });
 
-// Shapes taken from `agy models` (Antigravity 1.5).
-describe("collapseModelVariants for Antigravity", () => {
+// Level-suffixed model ids, as a variant catalog lists them.
+describe("collapseModelVariants with level-suffixed ids", () => {
 	const families = collapseModelVariants([
 		{ id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
 		{ id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" },
@@ -134,24 +134,24 @@ describe("collapseModelVariants for Antigravity", () => {
 describe("providerQualifiedChoice", () => {
 	it("formats provider headings independently of harness-specific group suppression", () => {
 		expect(modelGroupLabel("opencode", "opencode")).toBeUndefined();
-		expect(modelGroupLabel("managed:kimi-code", "kimi")).toBeUndefined();
-		expect(modelGroupLabel("opencode-go", "pi")).toBe("OpenCode Go");
-		expect(modelGroupLabel("OpenRouter Custom", "pi")).toBe("OpenRouter Custom");
+		expect(modelGroupLabel("managed:codex-cloud", "codex")).toBeUndefined();
+		expect(modelGroupLabel("opencode-go", "codex")).toBe("OpenCode Go");
+		expect(modelGroupLabel("OpenRouter Custom", "codex")).toBe("OpenRouter Custom");
 		expect(providerQualifiedChoice({ value: "opencode/model", name: "Model" }, "opencode"))
 			.toMatchObject({ group: "opencode", groupName: "OpenCode" });
 	});
 
-	it("names a running Pi's model as its catalog does, under its provider", () => {
-		expect(providerQualifiedChoice({ value: "openai-codex/gpt-6.1-sol", name: "openai-codex/GPT-6.1 Sol" }, "pi"))
+	it("names a model as its catalog does, under its provider", () => {
+		expect(providerQualifiedChoice({ value: "openai-codex/gpt-6.1-sol", name: "openai-codex/GPT-6.1 Sol" }, "claude-code"))
 			.toEqual({ value: "openai-codex/gpt-6.1-sol", name: "GPT-6.1 Sol", group: "OpenAI Codex" });
-		expect(providerQualifiedChoice({ value: "openai-codex/gpt-5.5", name: "openai-codex/gpt-5.5" }, "pi").name).toBe("GPT-5.5");
+		expect(providerQualifiedChoice({ value: "openai-codex/gpt-5.5", name: "openai-codex/gpt-5.5" }, "claude-code").name).toBe("GPT-5.5");
 	});
 
 	it("leaves a choice alone that is already grouped or not named by its provider", () => {
 		const grouped = { value: "anthropic/claude-opus", name: "anthropic/claude-opus", group: "Anthropic" };
-		expect(providerQualifiedChoice(grouped, "pi")).toBe(grouped);
+		expect(providerQualifiedChoice(grouped, "codex")).toBe(grouped);
 		const plain = { value: "anthropic/claude-opus", name: "Claude Opus" };
-		expect(providerQualifiedChoice(plain, "pi")).toBe(plain);
+		expect(providerQualifiedChoice(plain, "codex")).toBe(plain);
 	});
 
 	it.each(["opencode", "opencode-v2"])("keeps %s provider identities even when model names match", (harness) => {

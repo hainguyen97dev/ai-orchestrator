@@ -1,15 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import mastraCodeLogo from "../assets/agents/mastra-code.svg";
 import { AgentAvatar } from "./AgentAvatar";
-import dockerAgentDarkLogo from "../assets/agents/docker-agent-dark.svg";
-import dockerAgentLightLogo from "../assets/agents/docker-agent-light.svg";
-import fxDarkLogo from "../assets/agents/fx-dark.svg";
-import fxLightLogo from "../assets/agents/fx-light.svg";
 import geminiLogo from "../assets/agents/gemini.svg";
-import memcodeLogo from "../assets/agents/memcode.png";
-import unrealAgentDarkLogo from "../assets/agents/unreal-agent-dark.png";
-import unrealAgentLightLogo from "../assets/agents/unreal-agent-light.png";
 
 function themeSources(name: string) {
 	const mark = screen.getByRole("img", { name });
@@ -17,19 +9,25 @@ function themeSources(name: string) {
 }
 
 describe("AgentAvatar", () => {
-	it("renders the mastra-code brand asset", () => {
-		render(<AgentAvatar provider="mastra-code" />);
-		expect(screen.getByRole("img", { name: "mastra-code" })).toHaveAttribute("src", mastraCodeLogo);
-	});
+	it("uses the default icon and label for an unknown or removed harness", () => {
+		const { container } = render(
+			<>
+				<AgentAvatar provider="aider" />
+				<AgentAvatar provider="not-a-harness" />
+			</>,
+		);
 
-	it("renders the bundled Memcode mark", () => {
-		render(<AgentAvatar provider="memcode" />);
-		expect(screen.getByRole("img", { name: "memcode" })).toHaveAttribute("src", memcodeLogo);
-	});
-	it("renders the official fx light and dark marks under one accessible name", () => {
-		render(<AgentAvatar provider="fx" />);
-
-		expect(themeSources("fx")).toEqual([fxLightLogo, fxDarkLogo]);
+		const aider = screen.getByRole("img", { name: "aider" });
+		const unknown = screen.getByRole("img", { name: "not-a-harness" });
+		expect(aider.tagName).toBe("SPAN");
+		expect(aider).toHaveAttribute("aria-label", "aider");
+		expect(aider).toHaveAttribute("title", "aider");
+		expect(aider).toHaveClass("text-muted-foreground");
+		expect(aider.textContent).toBe("A");
+		expect(unknown.tagName).toBe(aider.tagName);
+		expect(unknown.className).toBe(aider.className);
+		expect(unknown.textContent).toBe("N");
+		expect(container.querySelectorAll("[role=img]")).toHaveLength(2);
 	});
 
 	it("renders a single mark when the brand reads on both themes", () => {
@@ -38,14 +36,8 @@ describe("AgentAvatar", () => {
 		expect(screen.getByRole("img", { name: "gemini" })).toHaveAttribute("src", geminiLogo);
 	});
 
-	it("keeps raster marks as a theme pair when no vector exists", () => {
-		render(<AgentAvatar provider="unreal-agent" />);
-
-		expect(themeSources("unreal-agent")).toEqual([unrealAgentLightLogo, unrealAgentDarkLogo]);
-	});
-
 	it("gives every harness a theme-safe brand mark", () => {
-		const providers = ["prime-agent", "omp", "codewhale", "deepseek-harness", "mimo-code", "minimax-code", "openhands", "amp"];
+		const providers = ["claude-code", "codex", "gemini", "opencode", "opencode-v2"];
 		render(
 			<>
 				{providers.map((provider) => (
@@ -69,18 +61,5 @@ describe("AgentAvatar", () => {
 		);
 
 		expect(themeSources("opencode-v2")).toEqual(themeSources("opencode"));
-	});
-	it("renders the official Hermes Agent icon", () => {
-		render(<AgentAvatar provider="hermes" />);
-		expect(screen.getByRole("img", { name: "hermes" })).toHaveAttribute("src", expect.stringContaining("hermes.png"));
-	});
-	it("renders the official Docker Agent light and dark marks", () => {
-		render(<AgentAvatar provider="docker-agent" />);
-
-		expect(themeSources("docker-agent")).toEqual([dockerAgentLightLogo, dockerAgentDarkLogo]);
-	});
-	it("renders the official Stakpak icon", () => {
-		render(<AgentAvatar provider="stakpak" />);
-		expect(screen.getByRole("img", { name: "stakpak" })).toHaveAttribute("src", expect.stringContaining("stakpak.png"));
 	});
 });

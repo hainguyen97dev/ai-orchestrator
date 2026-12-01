@@ -2094,8 +2094,8 @@ describe("Sidebar", () => {
 		mockAgentReadinessResponse({
 			data: {
 				agents: [
-					agentReadiness("cursor", "Cursor", { authentication: "unauthorized" }),
-					agentReadiness("aider", "Aider", { installation: "not_installed", authentication: "unknown" }),
+					agentReadiness("claude-code", "Claude Code", { authentication: "unauthorized" }),
+					agentReadiness("gemini", "Gemini", { installation: "not_installed", authentication: "unknown" }),
 					agentReadiness("opencode", "OpenCode"),
 				],
 			},

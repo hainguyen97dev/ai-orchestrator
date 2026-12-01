@@ -5,7 +5,6 @@ import type { WorkspaceSession } from "../types/workspace";
 import type { SessionInterfaceTransition, SessionInterfaceTransitionStatus } from "./useSessionInterfaceTransition";
 import { useSessionInterfaceSwitch } from "./useSessionInterfaceSwitch";
 
-type SwitchDialogElement = ReactElement<{ open: boolean; requireExplicitTerminalStop: boolean }>;
 
 const mocks = vi.hoisted(() => ({
 	getSession: vi.fn(),
@@ -16,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	settling: false,
 }));
 
-vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { chatHarnesses: ["claude-code", "codex", "gemini", "cursor", "hermes"] } }) }));
+vi.mock("./useSettings", () => ({ useSettings: () => ({ settings: { chatHarnesses: ["claude-code", "codex", "gemini", "opencode", "opencode-v2"] } }) }));
 vi.mock("./useSessionInterfaceTransition", async (importOriginal) => ({
 	...await importOriginal<typeof import("./useSessionInterfaceTransition")>(),
 	useSessionInterfaceTransition: (sessionId: string, context: unknown) => {
@@ -76,17 +75,6 @@ describe("useSessionInterfaceSwitch handoff", () => {
 		mocks.settling = false;
 	});
 
-	it.each(["chat", "tui"] as const)("asks before an idle Hermes %s switch can reset context", (mode) => {
-		mocks.status = { supported: true, targetMode: mode === "chat" ? "tui" : "chat" };
-		const localSession = baseSession;
-		const { result } = renderHook(() => useSessionInterfaceSwitch("session-1", { ...localSession, provider: "hermes", mode }));
-		requestSwitch(result.current.switchControl as SwitchControl);
-		expect(mocks.start).not.toHaveBeenCalled();
-		const dialogs = result.current.dialogs as ReactElement<{ children: SwitchDialogElement[] }>;
-		expect(dialogs.props.children[0].props.open).toBe(true);
-	});
-
-
 	it("does not treat a handoff that finished before the view opened as a switch in progress", () => {
 		mocks.settling = true;
 		mocks.status = {
@@ -110,7 +98,7 @@ describe("useSessionInterfaceSwitch handoff", () => {
 		expect(result.current.controllerTransitioning).toBe(false);
 	});
 
-	it.each(["claude-code", "codex", "gemini", "cursor"] as const)("shows the terminal again when the daemon refuses a %s switch to Chat", async (provider) => {
+	it.each(["claude-code", "codex", "gemini"] as const)("shows the terminal again when the daemon refuses a %s switch to Chat", async (provider) => {
 		mocks.status = { supported: true, targetMode: "chat" };
 		mocks.start.mockRejectedValueOnce(new Error("handoff refused"));
 		const localSession = baseSession;

@@ -61,13 +61,13 @@ it("writes no Fast when the favorite's model has none", async () => {
 	expect(change.mock.calls.filter(([id]) => id === "fast")).toEqual([]);
 });
 
-it.each([true, false])("restores a Cursor favorite's saved Thinking %s", async (thinking) => {
+it.each([true, false])("restores a Codex favorite's saved Thinking %s", async (thinking) => {
 	const options: ChatConfigOption[] = [
 		{ id: "model", name: "Model", category: "model", type: "select", currentValue: "model-1", choices: [{ value: "model-1", name: "Model 1" }] },
 		{ id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "high", choices: [{ value: "high", name: "High" }] },
 		{ id: "thinking", name: "Thinking", category: "thought_level", type: "select", currentValue: thinking ? "off" : "on", choices: [{ value: "off", name: "Off" }, { value: "on", name: "On" }] },
 	];
-	const change = await pickSetup("cursor", options, options, { harness: "cursor", row: "model-1", model: "model-1", label: "Model 1", effort: "high", thinking });
+	const change = await pickSetup("codex", options, options, { harness: "codex", row: "model-1", model: "model-1", label: "Model 1", effort: "high", thinking });
 	expect(change).toHaveBeenCalledWith("thinking", { value: thinking ? "on" : "off" });
 });
 

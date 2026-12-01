@@ -248,7 +248,7 @@ it("stays quiet when nothing is at risk", async () => {
 				session({ mode: "tui" }),
 				session({ id: "s2", provider: "codex", chatProviderPreserved: true }),
 				session({ id: "s3", provider: "claude-code", chatProviderPreserved: true }),
-				session({ id: "s4", provider: "cursor", chatProviderPreserved: true }),
+				session({ id: "s4", provider: "gemini", chatProviderPreserved: true }),
 			],
 		},
 	];

@@ -201,8 +201,8 @@ describe("useAgentInstalls", () => {
 	});
 
 	it("knows an agent without a one-click installer", async () => {
-		serve([plan("cursor", false)], []);
-		render(wrap(<AgentHarness agentId="cursor" />));
+		serve([plan("gemini", false)], []);
+		render(wrap(<AgentHarness agentId="gemini" />));
 		await waitFor(() => expect(screen.getByTestId("ready")).toHaveTextContent("true"));
 		expect(screen.getByTestId("can")).toHaveTextContent("false");
 	});
@@ -303,7 +303,7 @@ describe("agentRowState", () => {
 
 describe("verifyAgentSignIn", () => {
 	it("verifies sign-in afresh before reading readiness, so a login that just finished counts", async () => {
-		// Readiness last saw Cursor signed out; the probe is what sees the new login.
+		// Readiness last saw Gemini signed out; the probe is what sees the new login.
 		let signedIn = false;
 		auth.probe.mockReset().mockImplementation(async () => {
 			signedIn = true;
@@ -313,9 +313,9 @@ describe("verifyAgentSignIn", () => {
 		const refresh = vi.fn(async () => {
 			order.push(signedIn ? "read: signed in" : "read: signed out");
 		});
-		await verifyAgentSignIn(new QueryClient(), ["cursor"], refresh);
-		expect(auth.probe).toHaveBeenCalledWith("cursor");
-		expect(refresh).toHaveBeenCalledWith(["cursor"]);
+		await verifyAgentSignIn(new QueryClient(), ["gemini"], refresh);
+		expect(auth.probe).toHaveBeenCalledWith("gemini");
+		expect(refresh).toHaveBeenCalledWith(["gemini"]);
 		expect(order).toEqual(["read: signed in"]);
 	});
 
@@ -329,9 +329,9 @@ describe("verifyAgentSignIn", () => {
 
 describe("useOnboardingLogin", () => {
 	const login = (handleId: string) => ({
-		agentId: "cursor",
+		agentId: "gemini",
 		action: "login",
-		terminal: { handleId, title: "Sign in to Cursor", createdAt: "2026-11-15T00:00:00Z" },
+		terminal: { handleId, title: "Sign in to Gemini", createdAt: "2026-11-15T00:00:00Z" },
 		guidance: "",
 		phase: "running",
 		startedAt: 0,
@@ -364,12 +364,12 @@ describe("useVerifyWhileSigningIn", () => {
 
 	it("notices a login that finishes while its terminal stays open, then stops checking", async () => {
 		vi.useFakeTimers();
-		// Droid-style: the CLI signs in inside the terminal, which never exits.
+		// The CLI signs in inside the terminal, which never exits.
 		let signedIn = false;
 		const verify = vi.fn(async () => undefined);
-		const hook = renderHook(({ done }) => useVerifyWhileSigningIn("droid", done, verify), { initialProps: { done: false } });
+		const hook = renderHook(({ done }) => useVerifyWhileSigningIn("codex", done, verify), { initialProps: { done: false } });
 		await act(async () => { await vi.advanceTimersByTimeAsync(LOGIN_VERIFY_MS); });
-		expect(verify).toHaveBeenLastCalledWith(["droid"]);
+		expect(verify).toHaveBeenLastCalledWith(["codex"]);
 		// The credentials change mid-login; the next check sees it and the row turns ready.
 		signedIn = true;
 		await act(async () => { await vi.advanceTimersByTimeAsync(LOGIN_VERIFY_MS); });
@@ -383,7 +383,7 @@ describe("useVerifyWhileSigningIn", () => {
 		vi.useFakeTimers();
 		let finish: () => void = () => undefined;
 		const verify = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-		renderHook(() => useVerifyWhileSigningIn("qwen", false, verify));
+		renderHook(() => useVerifyWhileSigningIn("gemini", false, verify));
 		await act(async () => { await vi.advanceTimersByTimeAsync(LOGIN_VERIFY_MS * 4); });
 		expect(verify).toHaveBeenCalledOnce();
 		await act(async () => { finish(); await vi.advanceTimersByTimeAsync(LOGIN_VERIFY_MS); });
@@ -393,9 +393,9 @@ describe("useVerifyWhileSigningIn", () => {
 
 describe("harness login lifetime and cleanup", () => {
 	const login = (handleId: string, startedAt = Date.now()) => ({
-		agentId: "cursor",
+		agentId: "gemini",
 		action: "login",
-		terminal: { handleId, title: "Sign in to Cursor", createdAt: "2026-11-15T00:00:00Z" },
+		terminal: { handleId, title: "Sign in to Gemini", createdAt: "2026-11-15T00:00:00Z" },
 		guidance: "",
 		phase: "running",
 		startedAt,
@@ -426,7 +426,7 @@ describe("harness login lifetime and cleanup", () => {
 		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 		expect(terminals.close).toHaveBeenCalledWith("term-2");
 		expect(setWorkflow).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "timed_out", reason: messages.timedOut }));
-		expect(onTimedOut).toHaveBeenCalledWith("cursor");
+		expect(onTimedOut).toHaveBeenCalledWith("gemini");
 	});
 
 	it("offers Retry when the timed-out login's terminal won't close", async () => {

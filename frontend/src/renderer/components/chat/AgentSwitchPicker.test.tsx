@@ -20,15 +20,13 @@ vi.mock("../../hooks/useSettings", () => ({ useSettings: () => ({ settings: unde
 vi.mock("../../hooks/useAgentModelsQuery", () => ({
 	agentModelsQueryOptions: (agent: string) => ({
 		queryKey: ["agent-models", agent],
-		queryFn: async () => agent === "droid" ? {
+		queryFn: async () => agent === "gemini" ? {
 			models: [], refreshState: "error",
-			refreshError: "droid failed to start: Cannot find module 'tree-sitter'\n    at Module._resolveFilename",
+			refreshError: "gemini failed to start: temporary startup error",
 		} : ({
 			models: agent === "codex"
 				? [{ id: "gpt-x", label: "GPT X", isDefault: true, efforts: ["low", "high"], defaultEffort: "high" }]
-				: agent === "cursor"
-					? ["claude-opus-4-8-high", "claude-opus-4-8-thinking-high"].map((id) => ({ id, label: id }))
-					: [],
+				: [],
 		}),
 	}),
 }));
@@ -116,31 +114,12 @@ describe("AgentModelPicker", () => {
 		expect(screen.getByRole("menuitem", { name: /Effort/ })).toBeInTheDocument();
 	});
 
-	it.each(["Fast mode", "Thinking"])("keeps the parent menu open after toggling %s", async (label) => {
+	it("keeps available effort settings visible while the agent answers a change", async () => {
 		const user = userEvent.setup();
-		const onToggle = vi.fn();
-		open(undefined, false, "cursor", { fast: false, thinking: false, onToggleFast: onToggle, onToggleThinking: onToggle });
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		await user.click(screen.getByRole("switch", { name: label }));
-		expect(onToggle).toHaveBeenCalledExactlyOnceWith(true);
-		expect(screen.queryAllByRole("menu")).toHaveLength(1);
-	});
-
-	it("keeps a running Cursor chat's own effort and thinking", async () => {
-		const user = userEvent.setup();
-		open(undefined, false, "cursor", { thinking: true, onToggleThinking: vi.fn() });
-		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		expect(screen.getByRole("menuitem", { name: /Effort.*High/ })).toBeInTheDocument();
-		expect(screen.getByText("Thinking")).toBeInTheDocument();
-	});
-
-	it("keeps the settings in place while the agent answers a change", async () => {
-		const user = userEvent.setup();
-		open(undefined, false, "cursor", { thinking: true, onToggleThinking: vi.fn() }, true);
+		open(undefined, false, "codex", {}, true);
 		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
 		expect(screen.queryByText("Loading settings")).not.toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: /Effort/ })).toBeInTheDocument();
-		expect(screen.getByText("Thinking")).toBeInTheDocument();
 	});
 
 	it("shows the settings as loading while the agent has none to show yet", async () => {
@@ -201,21 +180,22 @@ describe("AgentModelPicker", () => {
 		}
 	});
 
+
+
 	it("lists only the chosen agent's favourites, without agent logos", async () => {
 		const user = userEvent.setup();
 		const favorites = [
 			{ harness: "claude-code", row: "opus", model: "opus", label: "Opus" },
-			{ harness: "cursor", row: "claude-opus-4-8", model: "claude-opus-4-8-high", label: "Opus 4.8" },
+			{ harness: "gemini", row: "gemini-pro", model: "gemini-pro", label: "Gemini Pro" },
 		];
 		favorites.forEach(toggleModelFavorite);
 		try {
 			open();
 			await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-			// The favourite at the top and its model row below it.
 			const rows = screen.getAllByRole("menuitemradio", { name: /^Opus/ });
 			expect(rows).toHaveLength(2);
 			expect(rows[0].querySelector("img")).not.toBeInTheDocument();
-			expect(screen.queryByRole("menuitemradio", { name: /^Opus 4\.8/ })).not.toBeInTheDocument();
+			expect(screen.queryByRole("menuitemradio", { name: /^Gemini Pro/ })).not.toBeInTheDocument();
 		} finally {
 			act(() => favorites.forEach(toggleModelFavorite));
 		}
@@ -373,18 +353,18 @@ describe("AgentModelPicker", () => {
 	});
 
 	it("hides a chat agent whose chat adapter is missing", async () => {
-		unavailableGet.mockResolvedValue({ data: { agents: [{ agent: "pi", reason: "pi-acp is not installed" }] }, error: undefined });
+		unavailableGet.mockResolvedValue({ data: { agents: [{ agent: "future-agent", reason: "chat adapter is not installed" }] }, error: undefined });
 		const user = userEvent.setup();
 		open();
 		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
 		expect(unavailableGet).toHaveBeenCalledWith("/api/v1/agents/chat/unavailable", expect.anything());
-		await vi.waitFor(() => expect(screen.queryByRole("radio", { name: /^Pi/ })).not.toBeInTheDocument());
+		await vi.waitFor(() => expect(screen.queryByRole("radio", { name: /^Future Agent/ })).not.toBeInTheDocument());
 	});
 
 	it("hides agents that are not installed or signed in", async () => {
 		readiness.agents = [
 			agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
-			agentReadiness("cursor", "Cursor", { installation: "not_installed" }),
+			agentReadiness("gemini", "Gemini", { installation: "not_installed" }),
 		] satisfies AgentReadinessSnapshot[];
 		const user = userEvent.setup();
 		open();
@@ -392,7 +372,7 @@ describe("AgentModelPicker", () => {
 		const rail = within(screen.getByRole("radiogroup", { name: "Agents" }));
 		// Not there at all, under any name, rather than there without a reason.
 		expect(rail.queryByRole("radio", { name: /^Codex/ })).not.toBeInTheDocument();
-		expect(rail.queryByRole("radio", { name: /^Cursor/ })).not.toBeInTheDocument();
+		expect(rail.queryByRole("radio", { name: /^Gemini/ })).not.toBeInTheDocument();
 		expect(rail.getAllByRole("radio")[0]).toHaveAccessibleName("Claude Code");
 		// Usable agents stay: only the unusable ones are left out.
 		expect(rail.getByRole("radio", { name: "OpenCode" })).not.toHaveAttribute("aria-disabled");
@@ -441,18 +421,11 @@ describe("AgentModelPicker", () => {
 
 	it("says why the pending agent has no models", async () => {
 		const user = userEvent.setup();
-		open({ harness: "droid" });
+		open({ harness: "gemini" });
 		await user.click(screen.getByRole("button", { name: /Agent, model and reasoning effort/ }));
-		expect(await screen.findByText("Couldn't load Droid's models: droid failed to start: Cannot find module 'tree-sitter'")).toBeInTheDocument();
+		expect(await screen.findByText("Couldn't load Gemini CLI's models: gemini failed to start: temporary startup error")).toBeInTheDocument();
 	});
 
-	it("offers Cursor's thinking when a terminal switches to it", async () => {
-		const user = userEvent.setup();
-		const { onPendingChange } = open({ harness: "cursor", model: "claude-opus-4-8-high" }, true);
-		await user.click(screen.getByRole("button", { name: "Agent running in this terminal" }));
-		await user.click(await screen.findByText("Thinking"));
-		expect(onPendingChange).toHaveBeenCalledWith(expect.objectContaining({ harness: "cursor", model: "claude-opus-4-8-thinking-high" }));
-	});
 
 	it("keeps Home, End and the wrap among the agents, reaching the gear only past the last one", async () => {
 		const user = userEvent.setup();
@@ -511,15 +484,6 @@ describe("AgentModelPicker", () => {
 		expect(screen.getByText("Switch to another agent")).toBeInTheDocument();
 	});
 
-	it("greys out DeepSeek for a terminal and says why", async () => {
-		const user = userEvent.setup();
-		const { onPendingChange } = open(undefined, true);
-		await user.click(screen.getByRole("button", { name: "Agent running in this terminal" }));
-		const deepseek = screen.getByRole("radio", { name: /^DeepSeek · .*exits in a terminal/ });
-		expect(deepseek).toHaveAttribute("aria-disabled", "true");
-		fireEvent.click(deepseek);
-		expect(onPendingChange).not.toHaveBeenCalled();
-	});
 
 	it("offers other agents with Developer Mode off", async () => {
 		const user = userEvent.setup();

@@ -838,7 +838,6 @@ function enumOptions(property: Record<string, unknown>): Array<{ value: string; 
  */
 const QUESTION_FIELD_SCHEMES: Array<{ pattern: RegExp; promptInTitle: boolean; harness?: string }> = [
 	{ pattern: /^question_(\d+)(_custom)?$/, promptInTitle: false },
-	{ pattern: /^q(\d+)(_other)?$/, promptInTitle: true, harness: "agy" },
 ];
 
 type QuestionForm = { groups: PropertyEntry[][]; promptInTitle: boolean };

@@ -10,10 +10,10 @@ vi.mock("../lib/api-client", async (importOriginal) => ({
 	apiClient: new Proxy({}, { get: (_target, key) => (() => ({ GET: h.get }))()[key as never] }),
 }));
 
-it("does not reuse another agent's modes while Kimi's capability request is pending", async () => {
-	let answerKimi!: (value: unknown) => void;
+it("does not reuse another agent's modes while Codex's capability request is pending", async () => {
+	let answerCodex!: (value: unknown) => void;
 	h.get.mockImplementation((_path: string, options: { params: { query: { agents: string } } }) => {
-		if (options.params.query.agents === "kimi") return new Promise((resolve) => { answerKimi = resolve; });
+		if (options.params.query.agents === "codex") return new Promise((resolve) => { answerCodex = resolve; });
 		return Promise.resolve({ data: { agents: [{ agent: "claude-code", modes: ["default", "accept-edits", "auto", "bypass-permissions"] }] } });
 	});
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -22,13 +22,13 @@ it("does not reuse another agent's modes while Kimi's capability request is pend
 		wrapper, initialProps: { harness: "claude-code" },
 	});
 	await waitFor(() => expect(result.current?.get("claude-code")).toEqual(["default", "accept-edits", "auto", "bypass-permissions"]));
-	rerender({ harness: "kimi" });
+	rerender({ harness: "codex" });
 	expect(result.current).toBeUndefined();
 	await waitFor(() => expect(h.get).toHaveBeenCalledWith("/api/v1/agents/chat/permission-modes", {
-		params: { query: { agents: "kimi" } },
+		params: { query: { agents: "codex" } },
 	}));
-	await act(async () => { answerKimi({ data: { agents: [{ agent: "kimi", modes: ["default"] }] } }); });
-	await waitFor(() => expect(result.current?.get("kimi")).toEqual(["default"]));
+	await act(async () => { answerCodex({ data: { agents: [{ agent: "codex", modes: ["default"] }] } }); });
+	await waitFor(() => expect(result.current?.get("codex")).toEqual(["default"]));
 	expect(result.current?.has("claude-code")).toBe(false);
 	unmount();
 	client.clear();

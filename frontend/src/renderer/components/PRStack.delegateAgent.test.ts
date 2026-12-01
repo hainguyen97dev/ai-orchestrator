@@ -6,6 +6,5 @@ describe("delegateAgent", () => {
 		expect(delegateAgent("codex")).toBe("codex");
 		expect(delegateAgent("gemini")).toBe("gemini");
 		expect(delegateAgent("fake")).toBeUndefined();
-		expect(delegateAgent("aider")).toBeUndefined();
 	});
 });

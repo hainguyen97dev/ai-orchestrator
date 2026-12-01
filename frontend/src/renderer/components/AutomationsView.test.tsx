@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 	capture: vi.fn(),
 	defaultWorker: "codex",
 	defaultsLoaded: true,
-	fallbackAmp: false,
+	fallbackGemini: false,
 	workerTuning: {} as { model?: string; mode?: string; effort?: string },
 	baseTuning: {} as { model?: string; mode?: string; effort?: string },
 	workspaces: [] as Array<Record<string, unknown>>,
@@ -35,16 +35,15 @@ vi.mock("../lib/platform", async (importOriginal) => ({
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 const codexSnapshot = { id: "codex", label: "Codex", installation: { state: "installed", freshness: "fresh" }, authentication: { state: "authorized", freshness: "fresh" }, effectiveReadiness: "ready", usageCount: 3, lastUsedAt: null };
-const ampSnapshot = { ...codexSnapshot, id: "amp", label: "Amp" };
-const cursorSnapshot = { id: "cursor", label: "Cursor", installation: { state: "not_installed", freshness: "fresh" }, authentication: { state: "unknown", freshness: "stale" }, effectiveReadiness: "not_ready", usageCount: 0, lastUsedAt: null };
-vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: [mocks.fallbackAmp ? { ...codexSnapshot, effectiveReadiness: "not_ready" } : codexSnapshot, cursorSnapshot, ampSnapshot] } }) }));
+const geminiSnapshot = { ...codexSnapshot, id: "gemini", label: "Gemini" };
+vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: [mocks.fallbackGemini ? { ...codexSnapshot, effectiveReadiness: "not_ready" } : codexSnapshot, geminiSnapshot] } }) }));
 vi.mock("../hooks/useProjectDefaultWorker", () => ({ useProjectWorkerDefaults: () => ({ loaded: mocks.defaultsLoaded, harness: mocks.defaultWorker, agentConfig: mocks.baseTuning, worker: { agent: mocks.defaultWorker, agentConfig: mocks.workerTuning } }) }));
 vi.mock("../hooks/useWorkspaceQuery", () => ({ useWorkspaceQuery: () => ({ data: mocks.workspaces }) }));
 vi.mock("../hooks/useAgentModelsQuery", () => ({
 	agentModelsQueryKey: (agentId: string, projectId: string) => ["agent-models", agentId, projectId],
 	agentModelsQueryOptions: (agentId: string, projectId: string) => ({
 		queryKey: ["agent-models", agentId, projectId],
-		queryFn: async () => agentId === "amp" ? ({ models: [{ id: "smart", label: "Smart", isDefault: true }, { id: "rush", label: "Rush" }], allowCustom: false, customModelEntry: "none", selectionMode: "mode" }) : ({
+		queryFn: async () => agentId === "gemini" ? ({ models: [{ id: "smart", label: "Smart", isDefault: true }, { id: "rush", label: "Rush" }], allowCustom: false, customModelEntry: "none", selectionMode: "catalog" }) : ({
 			models: [{ id: "gpt-5", label: "GPT-5", isDefault: true, efforts: ["low", "high"], defaultEffort: "high" }, { id: "capable", label: "Capable", efforts: ["low", "high"], defaultEffort: "high" }, { id: "plain", label: "Plain", efforts: [] }, { id: "project-model", label: "Project model", efforts: ["minimal", "low"], defaultEffort: "low" }],
 			allowCustom: false,
 			customModelEntry: "none",
@@ -78,7 +77,7 @@ async function openBlankCreate(user: Pick<typeof userEvent, "click">) {
 }
 
 describe("AutomationsView", () => {
-	beforeEach(() => { mocks.workspaces = [{ id: "demo", name: "Demo" }]; mocks.defaultWorker = "codex"; mocks.defaultsLoaded = true; mocks.fallbackAmp = false; mocks.workerTuning = {}; mocks.baseTuning = {}; mocks.automations = []; mocks.runsError = null; mocks.create.mockReset(); mocks.update.mockReset(); mocks.capture.mockReset(); });
+	beforeEach(() => { mocks.workspaces = [{ id: "demo", name: "Demo" }]; mocks.defaultWorker = "codex"; mocks.defaultsLoaded = true; mocks.fallbackGemini = false; mocks.workerTuning = {}; mocks.baseTuning = {}; mocks.automations = []; mocks.runsError = null; mocks.create.mockReset(); mocks.update.mockReset(); mocks.capture.mockReset(); });
 
 	it("shows a discoverable empty state and create action", () => {
 		renderView();
@@ -232,12 +231,12 @@ describe("AutomationsView", () => {
 		const dialog = screen.getByRole("dialog", { name: "Edit automation" });
 		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled());
 		await user.click(within(dialog).getByRole("combobox", { name: "Agent" }));
-		await user.click(screen.getByRole("option", { name: /Amp/ }));
+		await user.click(screen.getByRole("option", { name: /Gemini/ }));
 		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Model" })).toHaveTextContent("Smart"));
 		expect(within(dialog).queryByRole("button", { name: "Effort" })).not.toBeInTheDocument();
 		expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeEnabled();
 		await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-		expect(mocks.update).toHaveBeenCalledWith({ id: "automation-1", body: expect.objectContaining({ harness: "amp", model: "", effort: "" }) });
+		expect(mocks.update).toHaveBeenCalledWith({ id: "automation-1", body: expect.objectContaining({ harness: "gemini", model: "", effort: "" }) });
 	});
 
 	it("pins the catalog harness when adding a model to an unpinned automation", async () => {
@@ -252,23 +251,18 @@ describe("AutomationsView", () => {
 		expect(mocks.update).toHaveBeenCalledWith({ id: "automation-1", body: expect.objectContaining({ harness: "codex", model: "capable" }) });
 	});
 
-	it.each(["effort", "mode"] as const)("pins the harness for an %s-only edit", async (field) => {
-		mocks.defaultWorker = field === "mode" ? "amp" : "codex";
-		mocks.automations = [{ id: "automation-1", projectId: "demo", displayName: "Review", prompt: "Review", kind: "worker", harness: "", model: field === "effort" ? "capable" : "", rrule: "FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0", timezone: "UTC", enabled: true }];
+	it("pins the harness for an effort-only edit", async () => {
+		mocks.defaultWorker = "codex";
+		mocks.automations = [{ id: "automation-1", projectId: "demo", displayName: "Review", prompt: "Review", kind: "worker", harness: "", model: "capable", rrule: "FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0", timezone: "UTC", enabled: true }];
 		const user = userEvent.setup();
 		renderView();
 		await user.click(screen.getByRole("button", { name: "Edit Review" }));
 		const dialog = screen.getByRole("dialog", { name: "Edit automation" });
-		if (field === "effort") {
-			await user.click(await within(dialog).findByRole("button", { name: "Effort" }));
-			await user.click(screen.getByRole("menuitemradio", { name: "Low" }));
-		} else {
-			await user.click(await within(dialog).findByRole("button", { name: "Model" }));
-			await user.click(screen.getByRole("menuitem", { name: "Rush" }));
-		}
+		await user.click(await within(dialog).findByRole("button", { name: "Effort" }));
+		await user.click(screen.getByRole("menuitemradio", { name: "Low" }));
 		await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-		expect(mocks.update).toHaveBeenCalledWith({ id: "automation-1", body: expect.objectContaining({ harness: mocks.defaultWorker, [field]: field === "effort" ? "low" : "rush" }) });
-		expect(mocks.update.mock.calls[0][0].body).toMatchObject({ model: field === "effort" ? "capable" : "", mode: field === "mode" ? "rush" : "", effort: field === "effort" ? "low" : "" });
+		expect(mocks.update).toHaveBeenCalledWith({ id: "automation-1", body: expect.objectContaining({ harness: "codex", effort: "low" }) });
+		expect(mocks.update.mock.calls[0][0].body).toMatchObject({ model: "capable", mode: "", effort: "low" });
 	});
 
 	it("clears fallback tuning when the project default harness resolves later", async () => {
@@ -285,12 +279,12 @@ describe("AutomationsView", () => {
 		await user.click(screen.getByRole("menuitem", { name: "Capable" }));
 		await user.click(within(dialog).getByRole("button", { name: "Effort" }));
 		await user.click(screen.getByRole("menuitemradio", { name: "Low" }));
-		mocks.defaultWorker = "amp";
+		mocks.defaultWorker = "gemini";
 		view.rerender(<AutomationsView />);
 		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Model" })).toHaveTextContent("Smart"));
 		expect(within(dialog).queryByRole("button", { name: "Effort" })).not.toBeInTheDocument();
 		await user.click(within(dialog).getByRole("button", { name: "Create automation" }));
-		expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ harness: "amp", model: "", mode: "", effort: "" }));
+		expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ harness: "gemini", model: "", mode: "", effort: "" }));
 	});
 
 	it.each(["worker", "base"] as const)("shows inherited %s model and effort and pins them on an effort edit", async (source) => {
@@ -342,7 +336,7 @@ describe("AutomationsView", () => {
 	it("preserves hydrated unpinned tuning until project defaults finish loading", async () => {
 		mocks.defaultWorker = "";
 		mocks.defaultsLoaded = false;
-		mocks.fallbackAmp = true;
+		mocks.fallbackGemini = true;
 		mocks.automations = [{ id: "automation-1", projectId: "demo", displayName: "Review", prompt: "Review", kind: "worker", harness: "", model: "capable", effort: "low", rrule: "FREQ=DAILY;BYHOUR=9;BYMINUTE=30;BYSECOND=0", timezone: "UTC", enabled: true }];
 		const user = userEvent.setup();
 		const view = renderView();

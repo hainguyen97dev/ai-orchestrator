@@ -1,5 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareChatComposerDelivery, readChatSessionDraft, writeChatComposerText } from "../lib/chat-drafts";
@@ -540,28 +539,8 @@ describe("New chat opened from Report a problem", () => {
 });
 
 describe("New Chat permission menu capabilities", () => {
-	it.each([false, true])("offers only Kimi's default with saved template %s", async (saved) => {
-		h.harness = "kimi";
-		h.approvalMode = "default";
-		h.approvalModes = ["default"];
-		if (saved) rememberChatSettingsTemplate("kimi", { options: [
-			{ id: "model", name: "Model", category: "model", type: "select", currentValue: "gpt-6", choices: [{ value: "gpt-6", name: "GPT-6" }] },
-			{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "auto", choices: [
-				{ value: "default", name: "Default", permissionMode: "default" },
-				{ value: "auto", name: "Auto", permissionMode: "auto" },
-				{ value: "bypass", name: "Bypass", permissionMode: "bypass-permissions" },
-			] },
-		] });
-		const queryClient = renderPage();
-		render(<QueryClientProvider client={queryClient}>{h.workspace?.draftSettings}</QueryClientProvider>);
-		await userEvent.click(screen.getByRole("button", { name: saved ? "Mode" : "Approval policy for the next turn" }));
-		expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
-		expect(screen.getByRole("menuitemradio")).toHaveTextContent("Use agent permissions");
-		expect(screen.queryByRole("menuitemradio", { name: /Auto-approve/ })).toBeNull();
-		expect(screen.queryByRole("menuitemradio", { name: /Bypass/ })).toBeNull();
-	});
 	it("does not advertise generic permissions before capability discovery", () => {
-		h.harness = "kimi";
+		h.harness = "gemini";
 		h.approvalModes = [];
 		const queryClient = renderPage();
 		render(<QueryClientProvider client={queryClient}>{h.workspace?.draftSettings}</QueryClientProvider>);

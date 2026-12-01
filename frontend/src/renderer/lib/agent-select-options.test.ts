@@ -137,7 +137,7 @@ describe("configured but unverified credentials", () => {
 	// The whole point of the "configured" state is that it must not look like
 	// a working credential. Falling through to the known-good branch would
 	// paint an unvalidated — possibly revoked — credential green.
-	it.each(["mimo-code", "hermes", "claude-code"])("omits the verification badge for %s while keeping a neutral tone", (id) => {
+	it.each(["codex", "claude-code", "gemini"])("omits the verification badge for %s while keeping a neutral tone", (id) => {
 		const [option] = buildRankedAgentOptions({
 			agents: [agent(id, "installed", "configured")],
 			priorityRank,
@@ -175,10 +175,10 @@ describe("configured but unverified credentials", () => {
 
 describe("preferredAgentList", () => {
 	it("orders ready agents by how well AO integrates them", () => {
-		expect(preferredAgentList([agent("aider"), agent("codex"), agent("claude-code")])).toEqual([
+		expect(preferredAgentList([agent("gemini"), agent("codex"), agent("claude-code")])).toEqual([
 			"claude-code",
 			"codex",
-			"aider",
+			"gemini",
 		]);
 	});
 
@@ -206,12 +206,12 @@ describe("preferredAgentList", () => {
 
 	it("leaves out agents that are missing or signed out", () => {
 		expect(
-			preferredAgentList([agent("claude-code", "not_installed"), agent("codex", "installed", "unauthorized"), agent("cursor")]),
-		).toEqual(["cursor"]);
+			preferredAgentList([agent("claude-code", "not_installed"), agent("codex", "installed", "unauthorized"), agent("gemini")]),
+		).toEqual(["gemini"]);
 	});
 
 	it("ranks agents outside AO's priority list after the ones in it", () => {
-		expect(preferredAgentList([agent("goose"), agent("aider")])).toEqual(["aider", "goose"]);
+		expect(preferredAgentList([agent("gemini"), agent("claude-code")])).toEqual(["claude-code", "gemini"]);
 	});
 });
 
@@ -247,12 +247,12 @@ describe("defaultProjectAgents", () => {
 	});
 
 	it("reviews with Claude Code when no unattended-safe reviewer is usable", () => {
-		expect(defaultProjectAgents([agent("cursor"), agent("codex", "not_installed")])).toEqual({
-			workerAgent: "cursor",
-			orchestratorAgent: "cursor",
+		expect(defaultProjectAgents([agent("gemini"), agent("codex", "not_installed")])).toEqual({
+			workerAgent: "gemini",
+			orchestratorAgent: "gemini",
 			reviewerAgent: "claude-code",
 		});
-		expect(defaultProjectAgents([agent("goose")]).reviewerAgent).toBe("claude-code");
+		expect(defaultProjectAgents([agent("future-agent")]).reviewerAgent).toBe("claude-code");
 	});
 
 	it("falls back to Claude Code when no agent is usable", () => {

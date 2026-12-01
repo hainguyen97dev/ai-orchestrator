@@ -27,7 +27,7 @@ function mockStack() {
 	const readiness = { agents: [
 		agentReadiness("claude-code", "Claude Code", { usageCount: 5 }),
 		agentReadiness("codex", "Codex", { usageCount: 30, lastUsedAt: "2026-10-06T12:00:00Z" }),
-		agentReadiness("cursor", "Cursor", { usageCount: 30, lastUsedAt: "2026-10-07T12:00:00Z" }),
+		agentReadiness("gemini", "Gemini CLI", { usageCount: 30, lastUsedAt: "2026-10-07T12:00:00Z" }),
 	] };
 	const original = vi.mocked(apiClient.GET).getMockImplementation()!;
 	vi.mocked(apiClient.GET).mockImplementation(async (path, options) => {
@@ -43,10 +43,10 @@ function mockUpdatableStack() {
 	mockStack();
 	const original = vi.mocked(apiClient.GET).getMockImplementation()!;
 	vi.mocked(apiClient.GET).mockImplementation(async (path, options) => {
-		if (path === "/api/v1/agents/installers") return { data: { agents: ["claude-code", "codex", "cursor"].map((agentId) => ({
+		if (path === "/api/v1/agents/installers") return { data: { agents: ["claude-code", "codex", "gemini"].map((agentId) => ({
 			agentId, methods: [{ id: "official-installer", available: true, updateAvailable: true }],
 		})) } } as never;
-		if (path === "/api/v1/agents/auth-plans") return { data: { plans: ["claude-code", "codex", "cursor"].map((agentId) => ({ agentId, action: "login", available: true })) } } as never;
+		if (path === "/api/v1/agents/auth-plans") return { data: { plans: ["claude-code", "codex", "gemini"].map((agentId) => ({ agentId, action: "login", available: true })) } } as never;
 		if (path === "/api/v1/agents/{agent}/update-advisory") return { data: {
 			status: "behind_latest", currentVersion: "1.0.0", latestVersion: "2.0.0", maintenanceMethod: "official-installer",
 		} } as never;
@@ -219,7 +219,7 @@ describe("startup harness update notice", () => {
 			if (path !== "/api/v1/agents/{agent}/install") return (original as (path: string, options: unknown) => Promise<never>)(path, options);
 			const agentId = (options as { params: { path: { agent: string } } }).params.path.agent;
 			started.push(agentId);
-			if (agentId === "cursor") return pending.promise;
+			if (agentId === "gemini") return pending.promise;
 			return { data: { target: agentId, status: "installing" } } as never;
 		});
 		const before = useUiStore.getState().settingsModal;
@@ -230,12 +230,12 @@ describe("startup harness update notice", () => {
 		expect(screen.getByRole("group", { name: "Agent updates available" })).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "Show all (3)" }));
 		await userEvent.dblClick(screen.getByRole("button", { name: "Update all" }));
-		await waitFor(() => expect(started).toEqual(["cursor"]));
+		await waitFor(() => expect(started).toEqual(["gemini"]));
 		expect(screen.getByRole("button", { name: "Starting updates…" })).toBeDisabled();
 		expect(within(screen.getByRole("article", { name: "Codex" })).getByRole("button", { name: "Update" })).toBeDisabled();
-		await act(async () => pending.resolve({ error: { message: "Cursor update refused" } } as never));
-		await waitFor(() => expect(started).toEqual(["cursor", "codex", "claude-code"]));
-		expect(await screen.findByRole("alert")).toHaveTextContent("Cursor update refused");
+		await act(async () => pending.resolve({ error: { message: "Gemini update refused" } } as never));
+		await waitFor(() => expect(started).toEqual(["gemini", "codex", "claude-code"]));
+		expect(await screen.findByRole("alert")).toHaveTextContent("Gemini update refused");
 		expect(useUiStore.getState().settingsModal).toBe(before);
 	});
 
@@ -257,9 +257,9 @@ describe("startup harness update notice", () => {
 			client.setQueryData(["agent-readiness"], { agents: [
 				agentReadiness("claude-code", "Claude Code"),
 				agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
-				agentReadiness("cursor", "Cursor"),
+				agentReadiness("gemini", "Gemini CLI"),
 			] });
-			client.setQueryData(installJobsQueryKey, [{ target: "cursor", status: "installing" }]);
+			client.setQueryData(installJobsQueryKey, [{ target: "gemini", status: "installing" }]);
 		});
 		// Claude Code is still eligible.
 		expect(screen.getByRole("button", { name: "Update all" })).toBeEnabled();
@@ -417,10 +417,10 @@ describe("startup harness update notice", () => {
 		expect(await screen.findByRole("group", { name: "Agent updates available" })).toBeInTheDocument();
 		expect(screen.queryAllByRole("article")).toHaveLength(0);
 		await userEvent.click(screen.getByRole("button", { name: "Show all (3)" }));
-		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Cursor", "Codex", "Claude Code"]);
-		await userEvent.click(screen.getByRole("button", { name: "Dismiss Cursor update" }));
+		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Gemini CLI", "Codex", "Claude Code"]);
+		await userEvent.click(screen.getByRole("button", { name: "Dismiss Gemini CLI update" }));
 		await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Codex", "Claude Code"]));
-		expect(JSON.parse(localStorage.getItem("ao.harness-update-dismissals.v1")!)).toEqual([JSON.stringify(["local", "cursor", "2.0.0"])]);
+		expect(JSON.parse(localStorage.getItem("ao.harness-update-dismissals.v1")!)).toEqual([JSON.stringify(["local", "gemini", "2.0.0"])]);
 		await userEvent.click(screen.getByRole("button", { name: "Dismiss Codex update" }));
 		await waitFor(() => expect(screen.queryByRole("article", { name: "Codex" })).toBeNull());
 		expect(screen.getByRole("article", { name: "Claude Code" })).toBeInTheDocument();
@@ -432,9 +432,9 @@ describe("startup harness update notice", () => {
 		mockStack();
 		mountNotice();
 		const summary = await screen.findByRole("group", { name: "Agent updates available" });
-		expect(screen.queryByRole("article", { name: "Cursor" })).toBeNull();
+		expect(screen.queryByRole("article", { name: "Gemini CLI" })).toBeNull();
 		await userEvent.click(within(summary).getByRole("button", { name: "Show all (3)" }));
-		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Cursor", "Codex", "Claude Code"]);
+		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Gemini CLI", "Codex", "Claude Code"]);
 		expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
 		await userEvent.click(screen.getByRole("button", { name: "Dismiss Codex update" }));
 		await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
@@ -452,7 +452,7 @@ describe("startup harness update notice", () => {
 		const original = vi.mocked(apiClient.GET).getMockImplementation()!;
 		vi.mocked(apiClient.GET).mockImplementation((path, options) => {
 			const agentId = (options as { params?: { path?: { agent?: string } } } | undefined)?.params?.path?.agent;
-			if (path === "/api/v1/agents/{agent}/update-advisory" && agentId === "cursor") return pending.promise;
+			if (path === "/api/v1/agents/{agent}/update-advisory" && agentId === "gemini") return pending.promise;
 			return (original as (path: string, options: unknown) => Promise<never>)(path, options);
 		});
 		const { client } = mountNotice();
@@ -460,7 +460,7 @@ describe("startup harness update notice", () => {
 		expect(screen.queryByRole("region")).toBeNull();
 		await act(async () => pending.resolve({ data: { status: "behind_latest", currentVersion: "1.0.0", latestVersion: "2.0.0", maintenanceMethod: "official-installer" } } as never));
 		await userEvent.click(await screen.findByRole("button", { name: "Show all (3)" }));
-		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))[0]).toBe("Cursor");
+		expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))[0]).toBe("Gemini CLI");
 	});
 
 	it("keeps other update notices when one harness lookup fails", async () => {
@@ -468,7 +468,7 @@ describe("startup harness update notice", () => {
 		const original = vi.mocked(apiClient.GET).getMockImplementation()!;
 		vi.mocked(apiClient.GET).mockImplementation((path, options) => {
 			const agentId = (options as { params?: { path?: { agent?: string } } } | undefined)?.params?.path?.agent;
-			if (path === "/api/v1/agents/{agent}/update-advisory" && agentId === "cursor") return Promise.reject(new Error("lookup timed out"));
+			if (path === "/api/v1/agents/{agent}/update-advisory" && agentId === "gemini") return Promise.reject(new Error("lookup timed out"));
 			return (original as (path: string, options: unknown) => Promise<never>)(path, options);
 		});
 		mountNotice();
@@ -480,8 +480,8 @@ describe("startup harness update notice", () => {
 		mockStack();
 		const view = mountNotice();
 		await userEvent.click(await screen.findByRole("button", { name: "Show all (3)" }));
-		await userEvent.click(screen.getByRole("button", { name: "Dismiss Cursor update" }));
-		await waitFor(() => expect(screen.queryByRole("article", { name: "Cursor" })).toBeNull());
+		await userEvent.click(screen.getByRole("button", { name: "Dismiss Gemini CLI update" }));
+		await waitFor(() => expect(screen.queryByRole("article", { name: "Gemini CLI" })).toBeNull());
 		view.unmount();
 		mountNotice();
 		expect(await screen.findByRole("group", { name: "Agent updates available" })).toBeInTheDocument();
@@ -520,12 +520,12 @@ describe("startup harness update notice", () => {
 			client.setQueryData(["agent-readiness"], { agents: [
 				agentReadiness("claude-code", "Claude Code"),
 				agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
-				agentReadiness("cursor", "Cursor"),
+				agentReadiness("gemini", "Gemini CLI"),
 			] });
 			client.setQueryData(installerQueryKey, [
 				{ agentId: "claude-code", methods: [{ id: "official-installer", available: true, updateAvailable: true }] },
 				{ agentId: "codex", methods: [{ id: "official-installer", available: true, updateAvailable: true }] },
-				{ agentId: "cursor", methods: [{ id: "official-installer", available: true, updateAvailable: false }] },
+				{ agentId: "gemini", methods: [{ id: "official-installer", available: true, updateAvailable: false }] },
 			]);
 		});
 		await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Claude Code"]));
@@ -695,11 +695,11 @@ describe("harness updates while sessions run", () => {
 		advisories = {
 			"claude-code": { ...claudeAdvisory, inUse: { liveSessions: 2, sessionIds: ["s1", "s2"], level: "warn" } },
 			codex: { ...claudeAdvisory, agentId: "codex", inUse: { liveSessions: 2, sessionIds: ["s3", "s4"], level: "blocked" } },
-			cursor: { ...claudeAdvisory, agentId: "cursor", inUse: { liveSessions: 1, sessionIds: ["s5"], level: "idle" } },
+			gemini: { ...claudeAdvisory, agentId: "gemini", inUse: { liveSessions: 1, sessionIds: ["s5"], level: "idle" } },
 		};
 		mountNotice();
 		await userEvent.click(await screen.findByRole("button", { name: "Update all" }));
-		await waitFor(() => expect(installs.map((install) => install.agent).sort()).toEqual(["claude-code", "cursor"]));
+		await waitFor(() => expect(installs.map((install) => install.agent).sort()).toEqual(["claude-code", "gemini"]));
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(await screen.findByText("Updating 2 · Skipped Codex (2)")).toBeInTheDocument();
 	});
