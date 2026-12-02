@@ -47,7 +47,7 @@ import { useBackgroundTasks, useReleaseTaskOutputs } from "../hooks/useBackgroun
 import { BackgroundTasksPanel } from "./BackgroundTaskPanel";
 import { supportsLocalBackgroundTasks } from "./BackgroundTasks";
 import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
-import { WORKER_DEFAULT_REVIEWERS } from "../lib/reviewer-harnesses";
+import { toReviewerHarnessId, WORKER_DEFAULT_REVIEWERS } from "../lib/reviewer-harnesses";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { captureRendererEvent } from "../lib/telemetry";
 import { formatTimeCompact } from "../lib/format-time";
@@ -1708,7 +1708,7 @@ function LocalReviewsSection({
 	// it, and resync when the inspector moves to another session.
 	const currentDefaultReviewerHarness = resolveDefaultReviewerHarness(projectConfigQuery.data, session.provider);
 	const [reviewerOverride, setReviewerOverride] = useState<ReviewerHarness | "">(
-		session.reviewerHarness ?? "",
+		toReviewerHarnessId(session.reviewerHarness) ?? "",
 	);
 	const [reviewerModel, setReviewerModel] = useState(session.reviewerConfig?.model ?? "");
 	const [reviewerMode, setReviewerMode] = useState(session.reviewerConfig?.mode ?? "");
@@ -1725,7 +1725,7 @@ function LocalReviewsSection({
 		enabled: reviewerOverride !== "",
 	});
 	useEffect(() => {
-		setReviewerOverride(session.reviewerHarness ?? "");
+		setReviewerOverride(toReviewerHarnessId(session.reviewerHarness) ?? "");
 		setReviewerModel(session.reviewerConfig?.model ?? "");
 		setReviewerMode(session.reviewerConfig?.mode ?? "");
 		setReviewerEffort(session.reviewerConfig?.effort ?? "");

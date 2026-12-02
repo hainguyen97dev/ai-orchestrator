@@ -12,7 +12,7 @@ import {
 	type SessionStatus,
 } from "@aoagents/product-ui";
 
-import type { ReviewerHarnessId } from "../lib/reviewer-harnesses";
+import type { PersistedReviewerHarnessId } from "../lib/reviewer-harnesses";
 
 export { toKanbanColumn, toSessionActivity, toSessionStatus };
 export type { KanbanColumn, SessionActivity, SessionActivityState, SessionStatus };
@@ -144,7 +144,7 @@ export type WorkspaceSession = {
 	issueId?: string;
 	provider: AgentProvider;
 	/** Reviewer selected for this session; absent means use the project default. */
-	reviewerHarness?: ReviewerHarnessId;
+	reviewerHarness?: PersistedReviewerHarnessId;
 	/** Per-session reviewer override, including hidden fields preserved across saves. */
 	reviewerConfig?: {
 		model?: string;

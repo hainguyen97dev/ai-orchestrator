@@ -6,7 +6,7 @@ import type { components } from "../../api/schema";
 import { apiClient, apiErrorCode, hasTrustedApiBaseUrl } from "../lib/api-client";
 import { mockWorkspaces } from "../lib/mock-data";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
-import { toReviewerHarnessId } from "../lib/reviewer-harnesses";
+import { toPersistedReviewerHarnessId } from "../lib/reviewer-harnesses";
 import { captureRendererEvent } from "../lib/telemetry";
 import { withQueryFields } from "../lib/query-result";
 import { refetchWhenOlderThan } from "../lib/refetch-when-older-than";
@@ -98,7 +98,7 @@ export function toWorkspaceSession(
 		title: session.terminalTitle ?? session.displayName ?? session.issueId ?? session.id,
 		issueId: session.issueId,
 		provider: toAgentProvider(session.harness),
-		reviewerHarness: toReviewerHarnessId(session.reviewerHarness),
+		reviewerHarness: toPersistedReviewerHarnessId(session.reviewerHarness),
 		reviewerConfig: session.reviewerConfig
 			? {
 					model: session.reviewerConfig.model ?? undefined,
@@ -192,7 +192,7 @@ function toLocalWorkspaceSession(
 		title: session.terminalTitle ?? session.displayName ?? session.issueId ?? session.id,
 		issueId: session.issueId,
 		provider: toAgentProvider(session.harness),
-		reviewerHarness: toReviewerHarnessId(session.reviewerHarness),
+		reviewerHarness: toPersistedReviewerHarnessId(session.reviewerHarness),
 		reviewerConfig: session.reviewerConfig
 			? {
 					model: session.reviewerConfig.model ?? undefined,

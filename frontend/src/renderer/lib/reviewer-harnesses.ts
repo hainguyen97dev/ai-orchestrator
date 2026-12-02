@@ -12,6 +12,8 @@ export type ReviewerHarnessId = Exclude<
 	"opencode" | "opencode-v2"
 >;
 
+export type PersistedReviewerHarnessId = ReviewerHarnessId | "opencode" | "opencode-v2";
+
 const REVIEWER_HARNESS_IDS = [
 	"claude-code",
 	"codex",
@@ -30,6 +32,10 @@ export const WORKER_DEFAULT_REVIEWERS: Readonly<Partial<Record<string, ReviewerH
 
 export function toReviewerHarnessId(value?: string): ReviewerHarnessId | undefined {
 	return value && KNOWN_REVIEWER_HARNESS_IDS.has(value) ? (value as ReviewerHarnessId) : undefined;
+}
+
+export function toPersistedReviewerHarnessId(value?: string): PersistedReviewerHarnessId | undefined {
+	return value === "opencode" || value === "opencode-v2" ? value : toReviewerHarnessId(value);
 }
 
 // Cloud runs only these reviewers (the control plane's
