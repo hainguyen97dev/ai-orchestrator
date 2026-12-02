@@ -27,7 +27,7 @@
   {"glob": "backend/internal/execution/sessionguard/*", "area": "security-observability"},
   {"glob": "backend/internal/adapters/telemetry/*", "area": "security-observability"},
   {"glob": "backend/internal/telemetrymeta/*", "area": "security-observability"},
-  {"glob": "backend/internal/observe/sentryobs/*", "area": "security-observability"},
+  {"glob": "backend/platform/observability/*", "area": "security-observability"},
   {"glob": "backend/internal/provider/agentaccount/*", "area": "auth-accounts-usage"},
   {"glob": "backend/pkg/agentcreds/*", "area": "auth-accounts-usage"},
   {"glob": "backend/internal/provider/agentaccounts/*", "area": "auth-accounts-usage"},
