@@ -4627,6 +4627,16 @@ func TestSendWhileBusyQueuesUntilTheTurnEnds(t *testing.T) {
 	if states["first"] != domain.TurnStateCompleted {
 		t.Errorf("first turn = %q, want completed", states["first"])
 	}
+	// ClaimQueuedBatch marks the durable turn running before dispatch crosses
+	// the provider seam. Wait for that external side effect instead of assuming
+	// it has completed when the snapshot first reflects the database transition.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := h.conv.sentTexts(); len(got) == 2 && got[1] == "second" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if got := h.conv.sentTexts(); len(got) != 2 || got[1] != "second" {
 		t.Fatalf("provider received %v, want the queued message dispatched second", got)
 	}
