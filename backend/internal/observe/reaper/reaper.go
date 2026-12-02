@@ -15,7 +15,7 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
+	sentryobs "github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 // DefaultTickInterval is the cadence used when Config.Tick is zero. It mirrors

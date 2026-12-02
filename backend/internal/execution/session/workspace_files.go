@@ -27,7 +27,7 @@ import (
 	aoprocess "github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
+	sentryobs "github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 const (

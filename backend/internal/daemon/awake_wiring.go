@@ -6,7 +6,7 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/controllers"
 	awakesvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/service/awake"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
+	sentryobs "github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 // startAwake isolates optional wake intent failures from daemon startup. Preserve

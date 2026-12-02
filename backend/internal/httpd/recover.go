@@ -13,7 +13,7 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/envelope"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/telemetrymeta"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
+	sentryobs "github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 func recoverTelemetry(log *slog.Logger, sink ports.EventSink) func(http.Handler) http.Handler {
