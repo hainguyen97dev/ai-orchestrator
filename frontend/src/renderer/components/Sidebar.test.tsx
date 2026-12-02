@@ -1655,7 +1655,7 @@ describe("Sidebar", () => {
 			data: {
 				agents: [
 					agentReadiness("gemini", "Gemini"),
-					agentReadiness("opencode", "OpenCode"),
+				agentReadiness("claude-code", "Claude Code"),
 				],
 			},
 			error: undefined,
@@ -1668,14 +1668,14 @@ describe("Sidebar", () => {
 		expect(screen.queryByRole("combobox", { name: "Worker agent" })).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Create and start" }));
-		// OpenCode leads AO's priority among these and is an unattended-safe
-		// reviewer, so it works, orchestrates and reviews.
+		// Claude Code leads AO's priority among these, so it works, orchestrates
+		// and reviews.
 		await waitFor(() =>
 			expect(onCreateProject).toHaveBeenCalledWith(
 				expect.objectContaining({
-					workerAgent: "opencode",
-					orchestratorAgent: "opencode",
-					reviewerAgent: "opencode",
+					workerAgent: "claude-code",
+					orchestratorAgent: "claude-code",
+					reviewerAgent: "claude-code",
 				}),
 			),
 		);
@@ -2096,7 +2096,7 @@ describe("Sidebar", () => {
 				agents: [
 					agentReadiness("claude-code", "Claude Code", { authentication: "unauthorized" }),
 					agentReadiness("gemini", "Gemini", { installation: "not_installed", authentication: "unknown" }),
-					agentReadiness("opencode", "OpenCode"),
+					agentReadiness("codex", "Codex"),
 				],
 			},
 			error: undefined,
@@ -2110,9 +2110,9 @@ describe("Sidebar", () => {
 
 		await waitFor(() =>
 			expect(onCreateProject).toHaveBeenCalledWith(expect.objectContaining({
-				workerAgent: "opencode",
-				orchestratorAgent: "opencode",
-				reviewerAgent: "opencode",
+				workerAgent: "codex",
+				orchestratorAgent: "codex",
+				reviewerAgent: "codex",
 			})),
 		);
 	});

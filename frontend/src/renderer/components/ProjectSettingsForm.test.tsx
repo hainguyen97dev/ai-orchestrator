@@ -156,7 +156,6 @@ const agentCatalogResponse = {
 			agentReadiness("claude-code", "Claude Code"),
 			agentReadiness("codex", "Codex"),
 			agentReadiness("gemini", "Gemini", { authentication: "unknown" }),
-			agentReadiness("opencode", "OpenCode"),
 		],
 	},
 	error: undefined,
@@ -254,7 +253,7 @@ describe("ProjectSettingsForm", () => {
 				agents: [
 					agentReadiness("claude-code", "Claude Code", { authentication: "unauthorized" }),
 					agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
-					agentReadiness("opencode", "OpenCode"),
+					agentReadiness("gemini", "Gemini"),
 				],
 			},
 			error: undefined,
@@ -264,7 +263,7 @@ describe("ProjectSettingsForm", () => {
 		const trigger = await screen.findByRole("button", { name: field });
 		await userEvent.click(trigger);
 		expect((await screen.findAllByRole("menuitem")).map((option) => option.textContent)).toEqual([
-			"OpenCode",
+			"Gemini",
 			"Manage agents…",
 		]);
 		await userEvent.click(screen.getByRole("menuitem", { name: "Manage agents…" }));
@@ -772,7 +771,7 @@ describe("ProjectSettingsForm", () => {
 		expect(orchestratorAgent).toHaveTextContent(/^claude[- ]code$/i);
 		expect(permissionMode).toHaveTextContent("Auto");
 
-		await chooseOption(workerAgent, "OpenCode");
+		await chooseOption(workerAgent, "Claude Code");
 		await chooseOption(orchestratorAgent, "Gemini");
 		await chooseCustomModel("Worker model", "openai/gpt-5.4");
 		await chooseCustomModel("Orchestrator model", "anthropic/claude-sonnet");
@@ -793,7 +792,7 @@ describe("ProjectSettingsForm", () => {
 					reviewers: [{ harness: "claude-code", agentConfig: { model: "claude-opus-4-5", permissions: "auto" } }],
 					// Agents changes applied
 					worker: {
-						agent: "opencode",
+						agent: "claude-code",
 						agentConfig: { model: "openai/gpt-5.4", permissions: "auto" },
 					},
 					orchestrator: {
@@ -974,6 +973,49 @@ describe("ProjectSettingsForm", () => {
 		expect(putMock.mock.calls[0]?.[1]?.body.config.attribution).toBeUndefined();
 	});
 
+	it("does not allow arbitrary model text for configured-only agents", async () => {
+		getMock.mockImplementation(async (path: string) => {
+			if (path === "/api/v1/agents/readiness") return agentCatalogResponse;
+			if (path === "/api/v1/agents/{agent}/models") {
+				return {
+					data: {
+						agentId: "claude-code",
+						selectionMode: "catalog",
+						models: [],
+						customModelEntry: "configured",
+						allowCustom: false,
+						source: "manual",
+						fetchedAt: "2026-08-29T00:00:00Z",
+						stale: false,
+					},
+					error: undefined,
+				};
+			}
+			return {
+				data: {
+					status: "ok",
+					project: {
+						id: "proj-1",
+						name: "Project One",
+						kind: "single_repo",
+						path: "/repo/project-one",
+						repo: "",
+						defaultBranch: "main",
+						config: { worker: { agent: "claude-code" }, orchestrator: { agent: "claude-code" } },
+					},
+				},
+				error: undefined,
+			};
+		});
+
+		renderSettings("proj-1", undefined, "agents");
+
+		const workerModel = await screen.findByRole("button", { name: "Worker model" });
+		expect(screen.queryByRole("textbox", { name: "Worker model" })).not.toBeInTheDocument();
+		await userEvent.click(workerModel);
+		expect(screen.getByText("Configure the model in claude-code, then refresh.")).toBeInTheDocument();
+	});
+
 	// With no reviewer configured the daemon reviews with the default worker
 	// agent and its model, so the reviewer row must show that model.
 	it("shows the default worker model as the inherited reviewer model", async () => {
@@ -1077,50 +1119,6 @@ describe("ProjectSettingsForm", () => {
 		expect(screen.getByRole("menuitem", { name: /GPT-5\.4/ })).toBeInTheDocument();
 		expect(screen.getByRole("searchbox", { name: "Search worker model" })).toBeInTheDocument();
 	});
-
-	it("does not allow arbitrary model text for configured-only agents", async () => {
-		getMock.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents") return agentCatalogResponse;
-			if (path === "/api/v1/agents/{agent}/models") {
-				return {
-					data: {
-						agentId: "opencode",
-						selectionMode: "catalog",
-						models: [],
-						customModelEntry: "configured",
-						allowCustom: false,
-						source: "manual",
-						fetchedAt: "2026-08-29T00:00:00Z",
-						stale: false,
-					},
-					error: undefined,
-				};
-			}
-			return {
-				data: {
-					status: "ok",
-					project: {
-						id: "proj-1",
-						name: "Project One",
-						kind: "single_repo",
-						path: "/repo/project-one",
-						repo: "",
-						defaultBranch: "main",
-						config: { worker: { agent: "opencode" }, orchestrator: { agent: "opencode" } },
-					},
-				},
-				error: undefined,
-			};
-		});
-
-		renderSettings("proj-1", undefined, "agents");
-
-		const workerModel = await screen.findByRole("button", { name: "Worker model" });
-		expect(screen.queryByRole("textbox", { name: "Worker model" })).not.toBeInTheDocument();
-		await userEvent.click(workerModel);
-		expect(screen.getByText("Configure the model in opencode, then refresh.")).toBeInTheDocument();
-	});
-
 
 	it("preserves existing reviewer-only config fields when saving project settings", async () => {
 		getMock.mockImplementation(async (path: string) => {
@@ -1241,8 +1239,8 @@ describe("ProjectSettingsForm", () => {
 		expect(reviewer).toHaveTextContent("Codex");
 		expect(screen.getByRole("button", { name: "Reviewer model" })).toHaveTextContent("GPT-5 Mini");
 
-		await chooseOption(reviewer, "OpenCode");
-		expect(reviewer).toHaveTextContent("OpenCode");
+		await chooseOption(reviewer, "Claude Code");
+		expect(reviewer).toHaveTextContent("Claude Code");
 
 		submitSettings();
 
@@ -1253,7 +1251,7 @@ describe("ProjectSettingsForm", () => {
 				config: expect.objectContaining({
 					reviewers: [
 						expect.objectContaining({
-							harness: "opencode",
+							harness: "claude-code",
 							agentConfig: undefined,
 						}),
 					],
@@ -1518,7 +1516,6 @@ describe("ProjectSettingsForm", () => {
 		expect(reviewerLabels).toEqual([
 			"Codex",
 			"Claude Code",
-			"OpenCode",
 			"Manage agents…",
 		]);
 	});
@@ -1545,11 +1542,10 @@ describe("ProjectSettingsForm", () => {
 		expect(options.map((option) => option.textContent)).toEqual([
 			"Claude Code",
 			"Codex",
-			"OpenCode",
 			"Gemini",
 			"Manage agents…",
 		]);
-		expect(options[3]).not.toHaveAttribute("aria-disabled", "true");
+		expect(options[2]).not.toHaveAttribute("aria-disabled", "true");
 	});
 
 	it("saves a concrete model selected from the inherited reviewer", async () => {
