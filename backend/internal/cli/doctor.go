@@ -20,7 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/agentlaunch"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"

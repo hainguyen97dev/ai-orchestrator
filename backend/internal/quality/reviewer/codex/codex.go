@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	workeragent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
+	workeragent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/agentrestore"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"

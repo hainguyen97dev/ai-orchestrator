@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	workeragent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
+	workeragent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/agentrestore"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"

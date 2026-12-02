@@ -9,8 +9,8 @@ import (
 	"github.com/yuin/goldmark/ast"
 	gmtext "github.com/yuin/goldmark/text"
 
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver/codexproto"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/citation"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )
 

@@ -20,8 +20,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/activitydispatch"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/pricing"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"

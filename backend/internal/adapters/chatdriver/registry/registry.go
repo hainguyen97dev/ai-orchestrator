@@ -10,10 +10,10 @@ package registry
 import (
 	"log/slog"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/claudeacp"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudeacp"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )

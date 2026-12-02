@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver/codexproto"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )

@@ -15,7 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
+	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/execution/lifecycle"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"

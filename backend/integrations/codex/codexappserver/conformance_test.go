@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver/codexproto"
 )
 
 // Does the driver still agree with the provider about the protocol?
@@ -205,7 +205,7 @@ func TestGeneratedProtocolMatchesTheInstalledProvider(t *testing.T) {
 	// feature comes from.
 	if len(missing) > 0 {
 		t.Logf("installed provider declares %d method(s) the generated file lacks; "+
-			"run `go generate ./internal/adapters/chatdriver/codexappserver/...` to pick them up: %v",
+			"run `go generate ./integrations/codex/codexappserver/...` to pick them up: %v",
 			len(missing), truncate(missing))
 	}
 	// A method AO's generated file has and the provider does not is the dangerous

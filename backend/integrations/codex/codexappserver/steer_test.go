@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver/codexproto"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )
@@ -228,7 +228,7 @@ func TestSteerFallsBackToTheRequestedTurnWhenTheProviderNamesNone(t *testing.T) 
 // unless AO_CODEX_LIVE=1: it needs a local Codex install, working auth, and it makes
 // real model calls.
 //
-//	AO_CODEX_LIVE=1 go test ./internal/adapters/chatdriver/codexappserver/ -run LiveSteer -v
+//	AO_CODEX_LIVE=1 go test ./integrations/codex/codexappserver/ -run LiveSteer -v
 //
 // This is the test that earns the capability. Steering is advertised only because
 // this passed against codex-cli 0.146.0, and the claim it checks is the one the

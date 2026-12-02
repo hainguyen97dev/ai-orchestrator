@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	claudeagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
+	claudeagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
 	browsersvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/browser"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/persistence/sqlite"

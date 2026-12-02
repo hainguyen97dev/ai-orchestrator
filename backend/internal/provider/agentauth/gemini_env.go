@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/gemini"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/gemini/gemini"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 )
 

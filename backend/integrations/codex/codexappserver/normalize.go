@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
+	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver/codexproto"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/commanddetail"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"

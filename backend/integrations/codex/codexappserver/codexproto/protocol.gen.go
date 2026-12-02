@@ -5,7 +5,7 @@
 //
 // Regenerate with:
 //
-//	go generate ./internal/adapters/chatdriver/codexappserver/...
+//	go generate ./integrations/codex/codexappserver/...
 //
 // The provider marks app-server [experimental], so this file describes one build
 // rather than a stable contract. ProtocolDigest below is what the driver's

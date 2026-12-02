@@ -62,7 +62,7 @@ Google's Gemini CLI independently uses the same design: native confirmation deta
 
 ### 1. Approval is not a draft
 
-AO's Claude inspector already has independent work and composer facts, but its confirmation recognizer is tied to one exact question and one exact footer (`backend/internal/adapters/agent/claudecode/terminal_surface.go:99-118`). More importantly, handoff currently returns `errDrainDraftPresent` before it evaluates `WorkBlocked` (`backend/internal/execution/session_manager/interface_transition.go:599-618`). Therefore even a correctly recognized approval can lose to a false draft.
+AO's Claude inspector already has independent work and composer facts, but its confirmation recognizer is tied to one exact question and one exact footer (`backend/integrations/claude/claudecode/terminal_surface.go:99-118`). More importantly, handoff currently returns `errDrainDraftPresent` before it evaluates `WorkBlocked` (`backend/internal/execution/session_manager/interface_transition.go:599-618`). Therefore even a correctly recognized approval can lose to a false draft.
 
 Required behavior:
 
@@ -76,7 +76,7 @@ This matches AO's existing chat boundary: `ResolveRequest` is already a typed ac
 
 ### 2. Output requires a commit-and-replay barrier
 
-AO's existing `ChatHistoryReader` contract is a strong foundation: settled events have stable `ProviderEventID` values so repeated imports are idempotent (`backend/internal/ports/chat.go:821-831`). The immediate hole is Codex history: `ReadHistory` silently skips running and queued turns (`backend/internal/adapters/chatdriver/codexappserver/history.go:102-124`). That turns “history is not settled yet” into apparent success with missing output.
+AO's existing `ChatHistoryReader` contract is a strong foundation: settled events have stable `ProviderEventID` values so repeated imports are idempotent (`backend/internal/ports/chat.go:821-831`). The immediate hole is Codex history: `ReadHistory` silently skips running and queued turns (`backend/integrations/codex/codexappserver/history.go:102-124`). That turns “history is not settled yet” into apparent success with missing output.
 
 Use this handoff transaction:
 
