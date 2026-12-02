@@ -2,14 +2,14 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { actOnAgentUILogin, cancelAgentUILogin, getAgentUILogin, startAgentUILogin, submitAgentUILoginCode, type AgentLoginSnapshot, fetchCatalogProviders, startCatalogKeyLogin } from "../../../hooks/useAgentAuth";
+import { actOnAgentUILogin, cancelAgentUILogin, getAgentUILogin, startAgentUILogin, submitAgentUILoginCode, type AgentLoginSnapshot } from "../../../hooks/useAgentAuth";
 import { isAgentLoginPending } from "../../../lib/agent-login-lifecycle";
 import { checkProviderKey, removeProviderKey } from "../../../hooks/useProviderKeys";
 import { aoBridge } from "../../../lib/bridge";
 import { HarnessLoginPanel } from "./HarnessLoginPanel";
 
 vi.mock("../../../hooks/useProviderKeys", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../hooks/useProviderKeys")>()), checkProviderKey: vi.fn(), removeProviderKey: vi.fn() }));
-vi.mock("../../../hooks/useAgentAuth", () => ({ startAgentUILogin: vi.fn(), startCatalogKeyLogin: vi.fn(), fetchCatalogProviders: vi.fn(), getAgentUILogin: vi.fn(), cancelAgentUILogin: vi.fn(), actOnAgentUILogin: vi.fn(), submitAgentUILoginCode: vi.fn() }));
+vi.mock("../../../hooks/useAgentAuth", () => ({ startAgentUILogin: vi.fn(), getAgentUILogin: vi.fn(), cancelAgentUILogin: vi.fn(), actOnAgentUILogin: vi.fn(), submitAgentUILoginCode: vi.fn() }));
 
 const methods = [
 	{ id: "browser", label: "ChatGPT in browser", secret: false },
@@ -103,75 +103,18 @@ describe("HarnessLoginPanel", () => {
 		expect(screen.getByText(/instead of your Claude subscription/).closest("p")?.querySelector("svg.text-warning")).not.toBeNull();
 		expect(screen.getByRole("checkbox", { name: "Share with other apps" })).not.toBeChecked();
 	});
-	it("offers the harness's provider catalog and needs a provider before saving", async () => {
-		const user = userEvent.setup();
-		vi.mocked(fetchCatalogProviders).mockResolvedValue([{ id: "zeta", name: "Zeta AI", env: "ZETA_API_KEY", models: 2 }]);
-		render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "provider_key", label: "Provider API key", secret: true }, { id: "native", label: "Other native sign-in", secret: false }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		// Once the catalog loads, the row says how many providers it offers.
-		await waitFor(() => expect(screen.getByRole("button", { name: "Provider API key" })).toHaveAccessibleDescription(/^1 provider/));
-		expect(fetchCatalogProviders).toHaveBeenCalledWith("opencode");
-		await user.type(screen.getByLabelText("API key"), "zeta-secret");
-		expect(screen.getByRole("button", { name: "Save and verify" })).toBeDisabled();
-		expect(startCatalogKeyLogin).not.toHaveBeenCalled();
-	});
 	it("lists API keys before native sign-in, and keeps a real account sign-in first", () => {
-		vi.mocked(fetchCatalogProviders).mockReturnValue(new Promise(() => undefined));
-		const { unmount } = render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "native", label: "Other native sign-in", secret: false }, { id: "provider_key", label: "Provider API key", secret: true }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
+		const { unmount } = render(<HarnessLoginPanel agentId="codex" methods={[{ id: "native", label: "Other native sign-in", secret: false }, { id: "api_key", label: "Provider API key", secret: true }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		const order = () => Array.from(document.querySelectorAll("[data-login-method]")).map((button) => button.getAttribute("aria-label"));
 		// The panel shows its own translated label for the native method.
-		expect(order()).toEqual(["Provider API key", "Native sign-in"]);
+		expect(order()).toEqual(["OpenAI API key", "Native sign-in"]);
 		unmount();
 		render(<HarnessLoginPanel agentId="codex" methods={methods} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
 		expect(order()[0]).toBe("ChatGPT in browser");
 	});
-	it("says the catalog is loading once, in the form, while the method keeps a plain description", () => {
-		vi.mocked(fetchCatalogProviders).mockReturnValue(new Promise(() => undefined));
-		render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "provider_key", label: "Provider API key", secret: true }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		expect(screen.getByRole("button", { name: "Provider API key" })).toHaveAccessibleDescription("Choose a provider from OpenCode's catalog. The key is saved in OpenCode's own settings.");
-		expect(screen.getAllByText("Loading OpenCode's providers…")).toHaveLength(1);
-	});
 	it("says which other agents also get a key saved for Gemini", () => {
-		render(<HarnessLoginPanel agentId="gemini" methods={[{ id: "gemini_api_key", label: "Google AI Studio API key", secret: true }]} providerKeys={[{ ...unsavedKey("GEMINI_API_KEY"), agents: ["gemini", "opencode", "claude-code"] }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		expect(screen.getByText("AO also gives this key to OpenCode, Claude Code, which read GEMINI_API_KEY.")).toBeVisible();
-	});
-	it("clears a key typed for one catalog provider when another is chosen", async () => {
-		const user = userEvent.setup();
-		vi.mocked(fetchCatalogProviders).mockResolvedValue([
-			{ id: "zai", name: "Z.AI", env: "ZAI_API_KEY", models: 14 },
-			{ id: "groq", name: "Groq", env: "GROQ_API_KEY", models: 1 },
-		]);
-		render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "provider_key", label: "Provider API key", secret: true }]} onVerify={vi.fn().mockResolvedValue("configured")} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		await user.click(await screen.findByRole("button", { name: "Provider" }));
-		await user.click(screen.getByRole("menuitem", { name: "Z.AI" }));
-		await user.type(screen.getByLabelText("API key"), "zai-secret");
-		await user.click(screen.getByRole("button", { name: "Provider" }));
-		await user.click(screen.getByRole("menuitem", { name: "Groq" }));
-		expect(screen.getByLabelText("API key")).toHaveValue("");
-		expect(screen.getByRole("button", { name: "Save and verify" })).toBeDisabled();
-		expect(startCatalogKeyLogin).not.toHaveBeenCalled();
-	});
-	it("picks a catalog provider from the searchable menu and saves its key", async () => {
-		const user = userEvent.setup();
-		vi.mocked(fetchCatalogProviders).mockResolvedValue([
-			{ id: "zai", name: "Z.AI", env: "ZAI_API_KEY", models: 14 },
-			{ id: "zai-coding-plan", name: "Z.AI Coding Plan", env: "ZAI_API_KEY", models: 9 },
-			{ id: "groq", name: "Groq", env: "GROQ_API_KEY", models: 1 },
-		]);
-		vi.mocked(startCatalogKeyLogin).mockResolvedValue({ ...snapshot, agentId: "opencode", method: "provider_key", status: "succeeded", loginUrl: undefined, deviceCode: undefined });
-		render(<HarnessLoginPanel agentId="opencode" methods={[{ id: "provider_key", label: "Provider API key", secret: true }]} onVerify={vi.fn().mockResolvedValue("configured")} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		await user.click(await screen.findByRole("button", { name: "Provider" }));
-		expect(screen.getAllByRole("menuitem")).toHaveLength(3);
-		await user.type(screen.getByRole("searchbox", { name: "Search provider" }), "coding");
-		expect(screen.getAllByRole("menuitem")).toHaveLength(1);
-		await user.click(screen.getByRole("menuitem", { name: "Z.AI Coding Plan" }));
-		expect(screen.getByRole("button", { name: "Provider" })).toHaveTextContent("Z.AI Coding Plan");
-		// The chosen provider's key variable is the key field's placeholder.
-		expect(screen.getByLabelText("API key")).toHaveAttribute("placeholder", "ZAI_API_KEY");
-		await user.click(screen.getByRole("button", { name: "Provider" }));
-		await user.click(screen.getByRole("menuitem", { name: "Groq" }));
-		await user.type(screen.getByLabelText("API key"), "groq-secret");
-		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startCatalogKeyLogin).toHaveBeenCalledWith("opencode", "groq", "groq-secret");
+		render(<HarnessLoginPanel agentId="gemini" methods={[{ id: "gemini_api_key", label: "Google AI Studio API key", secret: true }]} providerKeys={[{ ...unsavedKey("GEMINI_API_KEY"), agents: ["gemini", "codex", "claude-code"] }]} onVerify={vi.fn()} onClose={vi.fn()} onTerminal={vi.fn()} />);
+		expect(screen.getByText("AO also gives this key to Codex, Claude Code, which read GEMINI_API_KEY.")).toBeVisible();
 	});
 	it("runs a native login invisibly and presents reviewed menu controls", async () => {
 		const user = userEvent.setup();
@@ -264,16 +207,6 @@ describe("HarnessLoginPanel", () => {
 
 
 
-	it.each(["opencode", "opencode-v2"] as const)("offers %s provider keys as masked inline methods", async (agentId) => {
-		const user = userEvent.setup();
-		render(<HarnessLoginPanel agentId={agentId} methods={[{ id: "anthropic_key", label: "Anthropic API key", secret: true }]} onVerify={vi.fn().mockResolvedValue(false)} onClose={vi.fn()} onTerminal={vi.fn()} />);
-		expect(screen.getByRole("button", { name: "Anthropic API key" })).toBeVisible();
-		const input = screen.getByLabelText("API key");
-		expect(input).toHaveAttribute("type", "password");
-		await user.type(input, "test-secret");
-		await user.click(screen.getByRole("button", { name: "Save and verify" }));
-		expect(startAgentUILogin).toHaveBeenCalledWith(agentId, "anthropic_key", "test-secret");
-	});
 	// Keys are set here, so this is where the user hears that turning sharing
 	// off left AO's copy in the user environment.
 	it("warns when a saved key is still in the user environment", async () => {
@@ -589,7 +522,7 @@ describe("HarnessLoginPanel", () => {
 		// is removed from here as well, without offering sharing it does not take.
 		it("removes the GEMINI_API_KEY that Gemini's key method saved in AO", async () => {
 			const user = userEvent.setup();
-			const savedGeminiKey = { name: "GEMINI_API_KEY", label: "Gemini API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["gemini", "opencode"] };
+			const savedGeminiKey = { name: "GEMINI_API_KEY", label: "Gemini API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["gemini"] };
 			vi.mocked(removeProviderKey).mockResolvedValue({ ...savedGeminiKey, configured: false, hint: undefined });
 			const onProviderKeysChanged = vi.fn();
 			render(<HarnessLoginPanel agentId="gemini" methods={[{ id: "gemini_api_key", label: "Google AI Studio API key", secret: true }, { id: "native", label: "Other native sign-in", secret: false }]} providerKeys={[savedGeminiKey]} onProviderKeysChanged={onProviderKeysChanged} onVerify={vi.fn().mockResolvedValue("configured")} onClose={vi.fn()} onTerminal={vi.fn()} />);

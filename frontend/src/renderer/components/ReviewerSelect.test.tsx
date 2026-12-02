@@ -60,6 +60,8 @@ describe("ReviewerSelect", () => {
 		await userEvent.click(trigger);
 		expect(screen.getByRole("menuitem", { name: /Claude Code/ })).toBeInTheDocument();
 		expect(screen.getByRole("menuitem", { name: /Codex/ })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: /OpenCode/ })).not.toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: /OpenCode 2/ })).not.toBeInTheDocument();
 	});
 
 	it("shows the catalog's concrete model for an inherited reviewer", () => {

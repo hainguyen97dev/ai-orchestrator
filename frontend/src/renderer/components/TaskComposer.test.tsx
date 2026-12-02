@@ -259,19 +259,19 @@ describe("TaskComposer", () => {
 	});
 
 	it("reuses a task request id after an uncertain response and changes it with the draft", async () => {
-		h.agentCatalog = { agents: [agentReadiness("opencode", "OpenCode")] };
+		h.agentCatalog = { agents: [agentReadiness("codex", "Codex")] };
 		h.get.mockImplementation(async (path: string) => {
-			if (path.includes("/models")) return { data: { agent: "opencode", selectionMode: "text", models: [], allowCustom: true } };
-			if (path === "/api/v1/settings") return { data: { defaultSessionMode: "chat", chatHarnesses: ["opencode"] } };
+			if (path.includes("/models")) return { data: { agent: "codex", selectionMode: "text", models: [], allowCustom: true } };
+			if (path === "/api/v1/settings") return { data: { defaultSessionMode: "chat", chatHarnesses: ["codex"] } };
 			return {
 				data: {
 					status: "ok",
-					project: { id: "project-a", config: { worker: { agent: "opencode" } } },
+					project: { id: "project-a", config: { worker: { agent: "codex" } } },
 				},
 			};
 		});
 		h.post.mockImplementation(async (path: string) => {
-			if (path === "/api/v1/agents/readiness/ensure") return { data: { agents: [agentReadiness("opencode", "OpenCode")] } };
+			if (path === "/api/v1/agents/readiness/ensure") return { data: { agents: [agentReadiness("codex", "Codex")] } };
 			if (path === "/api/v1/projects/{id}/tasks/prepare") return { data: { taskPreparation: "" } };
 			if (path === "/api/v1/orchestrators/delegate") return { error: { code: "SPAWN_TIMEOUT", message: "response lost" } };
 			return { data: {} };
@@ -1855,35 +1855,6 @@ describe("TaskComposer", () => {
 		expect(screen.queryByRole("menuitem", { name: /as a custom model/ })).not.toBeInTheDocument();
 	});
 
-	it("does not render free text when models must be configured in the agent", async () => {
-		h.get.mockImplementation(async (path: string) => {
-			if (path.includes("/models")) {
-				return {
-					data: {
-						agentId: "opencode",
-						selectionMode: "catalog",
-						models: [],
-						customModelEntry: "configured",
-						allowCustom: false,
-					},
-				};
-			}
-			return { data: { status: "ok", project: { agent: "opencode", config: {} } } };
-		});
-
-		render(
-			<Wrap>
-				<TaskComposer projectId="proj-1" onCreated={vi.fn()} />
-			</Wrap>,
-		);
-
-		const picker = await screen.findByRole("button", { name: "Model" });
-		expect(screen.queryByRole("textbox", { name: "Model" })).not.toBeInTheDocument();
-		await waitFor(() => expect(localModelReads().length).toBeGreaterThan(0));
-		await userEvent.click(picker);
-		expect(await screen.findByText("Configure the model in OpenCode, then refresh.")).toBeInTheDocument();
-	});
-
 	it("uses the project worker model as the new task model default", async () => {
 		h.get.mockImplementation(async (path: string) => {
 			if (path.includes("/models")) {
@@ -2137,6 +2108,35 @@ describe("TaskComposer", () => {
 		expect(saved[preferenceField]).toBe(expectedModel ?? "");
 	});
 
+	it("does not render free text when models must be configured in the agent", async () => {
+		h.get.mockImplementation(async (path: string) => {
+			if (path.includes("/models")) {
+				return {
+					data: {
+						agentId: "claude-code",
+						selectionMode: "catalog",
+						models: [],
+						customModelEntry: "configured",
+						allowCustom: false,
+					},
+				};
+			}
+			return { data: { status: "ok", project: { agent: "claude-code", config: {} } } };
+		});
+
+		render(
+			<Wrap>
+				<TaskComposer projectId="proj-1" onCreated={vi.fn()} />
+			</Wrap>,
+		);
+
+		const picker = await screen.findByRole("button", { name: "Model" });
+		expect(screen.queryByRole("textbox", { name: "Model" })).not.toBeInTheDocument();
+		await waitFor(() => expect(localModelReads().length).toBeGreaterThan(0));
+		await userEvent.click(picker);
+		expect(await screen.findByText("Configure the model in Claude Code, then refresh.")).toBeInTheDocument();
+	});
+
 	it("overrides an explicitly configured project model when choosing the provider's model", async () => {
 		h.get.mockImplementation(async (path: string) => path.includes("/models")
 			? { data: { agent: "codex", selectionMode: "catalog", models: [
@@ -2366,12 +2366,11 @@ describe("useTaskLaunch agent choices", () => {
 		h.agentCatalog = { agents: [
 			agentReadiness("claude-code", "Claude Code"),
 			agentReadiness("gemini", "Gemini", { authentication: "unknown" }),
-			agentReadiness("codex", "Codex", { authentication: "configured" }),
+			agentReadiness("codex", "Codex", { installation: "not_installed" }),
 			agentReadiness("future-agent", "Future Agent", { installation: "unknown" }),
-			agentReadiness("opencode", "OpenCode", { installation: "not_installed" }),
 		] };
 		render(<Wrap><Choices /></Wrap>);
-		await waitFor(() => expect(screen.getAllByRole("listitem").map((item) => item.textContent).sort()).toEqual(["claude-code", "codex", "opencode: Not installed"]));
+		await waitFor(() => expect(screen.getAllByRole("listitem").map((item) => item.textContent).sort()).toEqual(["claude-code", "codex: Not installed"]));
 	});
 
 	it("offers a chat agent that is not installed, and any agent not signed in, dimmed for setup", async () => {
@@ -2380,11 +2379,10 @@ describe("useTaskLaunch agent choices", () => {
 			agentReadiness("claude-code", "Claude Code"),
 			agentReadiness("codex", "Codex", { installation: "not_installed" }),
 			agentReadiness("gemini", "Gemini", { authentication: "unauthorized" }),
-			agentReadiness("opencode", "OpenCode", { installation: "not_installed" }),
 		] };
 		render(<Wrap><Choices /></Wrap>);
 		await waitFor(() => expect(screen.getAllByRole("listitem").map((item) => item.textContent).sort())
-			.toEqual(["claude-code", "codex: Not installed", "gemini: Not signed in", "opencode: Not installed"]));
+			.toEqual(["claude-code", "codex: Not installed", "gemini: Not signed in"]));
 	});
 });
 

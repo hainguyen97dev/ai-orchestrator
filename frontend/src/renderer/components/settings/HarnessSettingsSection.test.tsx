@@ -51,8 +51,6 @@ function catalogWithInstalled(...installed: string[]) {
 			{ id: "claude-code", label: "Claude Code" },
 			{ id: "codex", label: "Codex" },
 			{ id: "gemini", label: "Gemini CLI" },
-			{ id: "opencode", label: "OpenCode" },
-			{ id: "opencode-v2", label: "OpenCode 2" },
 		].map((agent) => ({
 			...agent,
 			installation: { state: installed.includes(agent.id) ? "installed" : "not_installed", freshness: "fresh", reason: "", reasonCode: "", attemptedAt: null, checkedAt: null },
@@ -335,7 +333,7 @@ describe("HarnessSettingsSection", () => {
 			] }] } } as never;
 			if (path === "/api/v1/agents/provider-keys") {
 				keyLoads += 1;
-				return { data: { keys: [{ name: "GEMINI_API_KEY", label: "Gemini", agents: ["gemini", "opencode", "claude-code"], configured: keyLoads > 1, checkable: true, device: false, deviceAvailable: true }] } } as never;
+				return { data: { keys: [{ name: "GEMINI_API_KEY", label: "Gemini", agents: ["gemini", "claude-code"], configured: keyLoads > 1, checkable: true, device: false, deviceAvailable: true }] } } as never;
 			}
 			return { data: undefined } as never;
 		});
@@ -349,7 +347,7 @@ describe("HarnessSettingsSection", () => {
 		renderSection();
 		const page = await findAgentRow("gemini");
 		await user.click(await within(page).findByRole("button", { name: "Login" }));
-		expect(await within(page).findByText("AO also gives this key to OpenCode, Claude Code, which read GEMINI_API_KEY.")).toBeVisible();
+		expect(await within(page).findByText("AO also gives this key to Claude Code, which read GEMINI_API_KEY.")).toBeVisible();
 		expect(keyLoads).toBe(1);
 
 		await user.type(within(page).getByLabelText("API key"), "sk-gemini");
@@ -1330,11 +1328,11 @@ describe("HarnessSettingsSection", () => {
 
 	it("explains a harness with no installable method instead of questioning its ownership", async () => {
 		const reason = "Built into AO; update AO to update the harness.";
-		const readiness = catalogWithInstalled("opencode-v2");
+		const readiness = catalogWithInstalled("claude-code");
 		vi.mocked(apiClient.GET).mockImplementation(async (path, options) => {
 			if (path === "/api/v1/agents/readiness") return { data: readiness } as never;
-			if (path === "/api/v1/agents/installers") return { data: { agents: [...plans.agents.filter((plan) => plan.agentId !== "opencode-v2"), {
-				agentId: "opencode-v2", available: false, automatic: false, method: "manual", reason,
+			if (path === "/api/v1/agents/installers") return { data: { agents: [...plans.agents.filter((plan) => plan.agentId !== "claude-code"), {
+				agentId: "claude-code", available: false, automatic: false, method: "manual", reason,
 				methods: [{ id: "manual", label: "Manual", available: false, recommended: true, reason, reinstallAvailable: false, updateAvailable: false }],
 			}] } } as never;
 			if (path === "/api/v1/agents/install-jobs") return { data: { jobs: [] } } as never;
@@ -1346,7 +1344,7 @@ describe("HarnessSettingsSection", () => {
 		});
 		vi.mocked(apiClient.POST).mockResolvedValue({ data: readiness } as never);
 		renderSection();
-		const row = await findAgentRow("opencode-v2");
+		const row = await findAgentRow("claude-code");
 		expect(within(row).getAllByText(reason).length).toBeGreaterThan(0);
 		expect(within(row).queryByText("Installation method could not be verified. Manage this CLI using its original installer.")).toBeNull();
 		expect(within(row).queryByText("Update availability could not be verified.")).toBeNull();
@@ -2164,11 +2162,10 @@ describe("HarnessSettingsSection", () => {
 	});
 
 	it("sorts harnesses by authentication state while preserving catalog order within each group", async () => {
-		const readiness = catalogWithInstalled("claude-code", "codex", "gemini", "opencode");
-		readiness.agents[0].authentication.state = "unknown";
+		const readiness = catalogWithInstalled("claude-code", "codex", "gemini");
+		readiness.agents[0].authentication.state = "unauthorized";
 		readiness.agents[1].authentication.state = "authorized";
-		readiness.agents[2].authentication.state = "unauthorized";
-		readiness.agents[3].authentication.state = "not_applicable";
+		readiness.agents[2].authentication.state = "authorized";
 		vi.mocked(apiClient.GET).mockImplementation(async (path) => {
 			if (path === "/api/v1/agents/readiness") return { data: readiness } as never;
 			if (path === "/api/v1/agents/installers") return { data: plans } as never;
@@ -2181,7 +2178,7 @@ describe("HarnessSettingsSection", () => {
 		await waitFor(() => {
 			const agentIds = Array.from(document.querySelectorAll<HTMLElement>("[data-agent]"))
 				.map((row) => row.dataset.agent);
-			expect(agentIds.slice(0, 4)).toEqual(["codex", "opencode", "gemini", "claude-code"]);
+			expect(agentIds.slice(0, 3)).toEqual(["codex", "gemini", "claude-code"]);
 		});
 	});
 
@@ -2250,51 +2247,6 @@ describe("HarnessSettingsSection", () => {
 
 		await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/agents/{agent}/install", {
 			params: { path: { agent: "codex" } },
-			body: { method: "npm", operation: "install" },
-		}));
-	});
-
-	it("treats a separate OpenCode major as ordinarily not installed", async () => {
-		const reason = 'OpenCode 2 requires OpenCode 2, but "/usr/local/bin/opencode" reports OpenCode 1 (1.18.33); select the matching harness or put OpenCode 2 on PATH';
-		const mismatch = agentReadiness("opencode-v2", "OpenCode 2", {
-			installation: "not_installed",
-			authentication: "unknown",
-		});
-		mismatch.installation.reasonCode = "install_incompatible_version";
-		mismatch.installation.reason = reason;
-		const readiness = { agents: [mismatch] };
-		const installerPlans = { agents: [{
-			agentId: "opencode-v2",
-			available: true,
-			automatic: true,
-			method: "npm",
-			command: "npm install -g opencode-ai@latest",
-			methods: [{ id: "npm", label: "npm", available: true, recommended: true, command: "npm install -g opencode-ai@latest", reinstallAvailable: true }],
-		}] };
-		vi.mocked(apiClient.GET).mockImplementation(async (path) => {
-			if (path === "/api/v1/agents/readiness") return { data: readiness } as never;
-			if (path === "/api/v1/agents/installers") return { data: installerPlans } as never;
-			if (path === "/api/v1/agents/install-jobs") return { data: { jobs: [] } } as never;
-			return { data: undefined } as never;
-		});
-		vi.mocked(apiClient.POST).mockImplementation(async (path) => {
-			if (path === "/api/v1/agents/{agent}/install") {
-				return { data: { target: "opencode-v2", status: "installing", method: "npm" } } as never;
-			}
-			return { data: readiness } as never;
-		});
-
-		renderSection();
-		const row = await findAgentRow("opencode-v2");
-		const install = await within(row).findByRole("button", { name: "Install" });
-		expect(row).toHaveTextContent("Available via npm");
-		expect(row).not.toHaveTextContent(reason);
-		expect(row).not.toHaveTextContent("Installation status unknown");
-		expect(install).toBeEnabled();
-
-		await userEvent.click(install);
-		await waitFor(() => expect(apiClient.POST).toHaveBeenCalledWith("/api/v1/agents/{agent}/install", {
-			params: { path: { agent: "opencode-v2" } },
 			body: { method: "npm", operation: "install" },
 		}));
 	});

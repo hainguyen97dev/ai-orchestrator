@@ -388,13 +388,13 @@ describe("AgentModelCombobox", () => {
 		renderCombobox([{ id: "configured/model", label: "Configured model" }], {
 			allowCustom: false,
 			customModelEntry: "configured",
-			agentLabel: "OpenCode",
+			agentLabel: "Claude Code",
 			onRefresh,
 		});
 
 		await userEvent.click(screen.getByRole("button", { name: "Worker model" }));
 		expect(screen.getByText("Can’t find your model?")).toBeInTheDocument();
-		expect(screen.getByText("Configure the model in OpenCode, then refresh.")).toBeInTheDocument();
+		expect(screen.getByText("Configure the model in Claude Code, then refresh.")).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("menuitem", { name: "Refresh models" }));
 		expect(onRefresh).toHaveBeenCalledOnce();
 	});

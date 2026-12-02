@@ -7,8 +7,6 @@ import claudeLogo from "../assets/agents/claude.svg";
 import claudeCodeLogo from "../assets/agents/claude-code.svg";
 import codexLogo from "../assets/agents/codex.svg";
 import geminiLogo from "../assets/agents/gemini.svg";
-import opencodeDarkLogo from "../assets/agents/opencode-dark.svg";
-import opencodeLightLogo from "../assets/agents/opencode-light.svg";
 
 // Official brand marks keyed by the harness name AO stores on session.provider.
 // A { light, dark } pair is used where the brand ships separate marks for each
@@ -19,8 +17,6 @@ const LOGOS: AgentLogoSources = {
 	"claude-code": claudeCodeLogo,
 	claude: claudeLogo,
 	gemini: geminiLogo,
-	opencode: { light: opencodeLightLogo, dark: opencodeDarkLogo },
-	"opencode-v2": { light: opencodeLightLogo, dark: opencodeDarkLogo },
 };
 
 /**

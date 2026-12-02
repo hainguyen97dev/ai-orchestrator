@@ -108,7 +108,7 @@ describe("install window layout", () => {
 	it("keeps every harness tile in the margins and points it at a real logo", () => {
 		const tiles = [...svg.matchAll(/<g class="harness"[^>]*>\s*<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"[\s\S]*?href="([^"]+)"/g)];
 		expect(tiles.map(([, , , , , href]) => path.basename(href)).sort()).toEqual([
-			"claude-code.svg", "codex.svg", "gemini.svg", "opencode-light.svg",
+			"claude-code.svg", "codex.svg", "gemini.svg",
 		]);
 		// Each icon plus its label (about 160pt wide, 20pt below the icon).
 		const keepOut = [DMG_LAYOUT.app, DMG_LAYOUT.applications].map(({ x, y }) => ({

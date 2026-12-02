@@ -11,7 +11,6 @@ export type ReviewerHarnessId = Exclude<
 	NonNullable<components["schemas"]["TriggerReviewRequest"]["harness"]>,
 	"opencode" | "opencode-v2"
 >;
-
 export type PersistedReviewerHarnessId = ReviewerHarnessId | "opencode" | "opencode-v2";
 
 const REVIEWER_HARNESS_IDS = [

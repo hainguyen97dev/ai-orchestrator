@@ -11,9 +11,6 @@ import { cn } from "../../lib/utils";
 
 const SOURCES = import.meta.glob<string>("../../assets/agents/*.svg", { query: "?raw", import: "default" });
 
-/** Logos shared between agents (AgentAvatar's LOGOS uses the same pairs). */
-const SAME_MARK: Record<string, string> = { "opencode-v2": "opencode" };
-
 /** What survives of a logo: its shapes and groups. Gradients, masks, styles,
  * embedded images and anything scriptable are dropped. */
 const DROPPED_ELEMENTS = "defs, style, script, title, desc, image, mask, clipPath, linearGradient, radialGradient, pattern, filter, foreignObject, metadata";
@@ -27,9 +24,8 @@ const loaded = new Map<string, Outline | null>();
 const loading = new Map<string, Promise<Outline | null>>();
 
 function sourceFor(agent: string): (() => Promise<string>) | undefined {
-	const base = SAME_MARK[agent] ?? agent;
 	// A single mark reads on both backgrounds; otherwise the light-background one.
-	return SOURCES[`../../assets/agents/${base}.svg`] ?? SOURCES[`../../assets/agents/${base}-light.svg`];
+	return SOURCES[`../../assets/agents/${agent}.svg`] ?? SOURCES[`../../assets/agents/${agent}-light.svg`];
 }
 
 function toOutline(source: string): Outline | null {

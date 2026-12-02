@@ -373,9 +373,9 @@ describe("AgentModelPicker", () => {
 		// Not there at all, under any name, rather than there without a reason.
 		expect(rail.queryByRole("radio", { name: /^Codex/ })).not.toBeInTheDocument();
 		expect(rail.queryByRole("radio", { name: /^Gemini/ })).not.toBeInTheDocument();
-		expect(rail.getAllByRole("radio")[0]).toHaveAccessibleName("Claude Code");
-		// Usable agents stay: only the unusable ones are left out.
-		expect(rail.getByRole("radio", { name: "OpenCode" })).not.toHaveAttribute("aria-disabled");
+		expect(rail.getAllByRole("radio")).toHaveLength(1);
+		// The one ready retained harness remains usable.
+		expect(rail.getByRole("radio", { name: "Claude Code" })).not.toHaveAttribute("aria-disabled");
 	});
 
 	it("keeps a pending agent that stops being usable on the rail, dimmed, with none of its models pickable", async () => {

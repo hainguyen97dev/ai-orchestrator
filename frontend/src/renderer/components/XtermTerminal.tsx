@@ -100,13 +100,6 @@ export type XtermTerminalProps = {
 	onChangeFontSize?: (delta: number) => void;
 	/** Enter or exit fullscreen for the terminal pane that owns this xterm. */
 	onToggleFullscreen?: () => void | Promise<void>;
-	/**
-	 * The pane app scrolls its transcript by keyboard (PageUp/PageDown) rather
-	 * than acting on SGR wheel reports — e.g. opencode, which enables mouse
-	 * tracking but never scrolls on wheel reports. Routes the wheel to page keys
-	 * on every platform (see the wheel handler), fixing it under a mux too.
-	 */
-	paneScrollsByKeyboard?: boolean;
 	/** Terminal construction failed; the owner decides how to surface it. */
 	onError?: (error: unknown) => void;
 	/** Called once the visible xterm viewport has painted nonblank content. */
@@ -125,6 +118,8 @@ export type XtermTerminalProps = {
 	suppressLoginDim?: boolean;
 	/** Move keyboard focus into xterm when a controller needs human input. */
 	focusRequested?: boolean;
+	/** Route wheel scrolling through page keys for legacy OpenCode sessions. */
+	usePageKeyWheel?: boolean;
 	/**
 	 * The terminal is open in the DOM and ready to be attached to a PTY. The
 	 * handle stays valid until unmount; cols/rows are live getters.
@@ -450,9 +445,8 @@ const SELECT_HINT_MS = 15_000;
 
 // xterm deliberately keeps drag selection listening on document. When a drag
 // leaves the terminal horizontally, its coordinate conversion clamps the pointer
-// to the last terminal column. In split layouts that turns a drag into the
-// neighboring inspector into a selection of a full-width TUI sidebar (OpenCode
-// is the visible example). Keep vertical overflow intact for xterm's standard
+// to the last terminal column. In split layouts that can select content beyond
+// the terminal's bounds. Keep vertical overflow intact for xterm's standard
 // drag-to-scroll behavior, but do not extend a selection into a sibling pane.
 function confineDragSelectionToTerminalWidth(term: Terminal): void {
 	const internal = term as XtermInternal;
@@ -1819,11 +1813,9 @@ export function XtermTerminal(props: XtermTerminalProps) {
 				wheelAccumPx -= lines * rowHeight;
 			}
 			if (lines === 0) return false;
-			// A full-screen TUI that keeps its own transcript and scrolls it only by
-			// keyboard (opencode) ignores wheel/mouse reports on every platform; route
-			// its wheel to page keys. Kept first so opencode is unaffected by the
-			// buffer-aware paths below.
-			if (callbacksRef.current.paneScrollsByKeyboard) {
+			// Legacy OpenCode TUIs ignore SGR wheel reports and scroll their own
+			// transcript with PageUp/PageDown, including when mouse tracking is on.
+			if (callbacksRef.current.usePageKeyWheel) {
 				emitUserInput(pageKeyReport(lines), "wheel");
 				return false;
 			}
@@ -1852,8 +1844,8 @@ export function XtermTerminal(props: XtermTerminalProps) {
 				emitUserInput(sgrWheelReport(button, Math.abs(lines), column, row), "wheel");
 				return false;
 			}
-			// Alt-buffer pane with mouse tracking off and no keyboard-scroll hint:
-			// no scrollback to move locally, so fall back to page keys.
+			// An alt-buffer pane with mouse tracking off has no local scrollback,
+			// so fall back to page keys.
 			emitUserInput(pageKeyReport(lines), "wheel");
 			return false;
 		});

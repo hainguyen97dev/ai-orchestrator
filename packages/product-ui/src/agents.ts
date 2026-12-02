@@ -3,8 +3,6 @@ import type { AgentProfile } from "./agent-capabilities";
 export const AGENT_OPTIONS = [
 	"claude-code",
 	"codex",
-	"opencode",
-	"opencode-v2",
 	"gemini",
 ] as const;
 
@@ -19,8 +17,6 @@ export type AgentIdentity = Pick<AgentProfile, "id" | "label"> & {
 export const AGENT_LABELS: Record<AgentId, string> = {
 	"claude-code": "Claude Code",
 	codex: "Codex",
-	opencode: "OpenCode",
-	"opencode-v2": "OpenCode 2",
 	gemini: "Gemini CLI",
 };
 

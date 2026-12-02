@@ -621,7 +621,7 @@ function CheckRow({ icon, label, detail, trailing, below }: { icon?: ReactNode; 
 }
 
 /** Harnesses whose marks stand for "N more" (well-known ones, one per brand). */
-const MORE_HARNESS_MARKS = ["gemini", "opencode"];
+const MORE_HARNESS_MARKS = ["gemini"];
 
 /** The last row of the harness list: three well-known marks and how many more
  * harnesses AO can install, opening the full list. */

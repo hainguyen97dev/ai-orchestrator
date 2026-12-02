@@ -590,44 +590,6 @@ describe("ACP session config options", () => {
 		expect(screen.getByRole("switch", { name: "Fast mode" })).toBeInTheDocument();
 	});
 
-	it("keeps OpenCode Plan Mode reversible through its Build mode", async () => {
-		const user = userEvent.setup();
-		const onChange = vi.fn();
-		const mode: ChatConfigOption = {
-			id: "mode",
-			name: "Session Mode",
-			category: "mode",
-			type: "select",
-			currentValue: "build",
-			choices: [
-				{ value: "build", name: "build" },
-				{ value: "agents/custom", name: "agents/custom" },
-				{ value: "plan", name: "plan" },
-			],
-		};
-		const view = (currentValue: string) => (
-			<TurnSettingsBar
-				models={[]}
-				settings={{}}
-				configOptions={[OPTIONS[0], { ...mode, currentValue }]}
-				onChangeConfigOption={onChange}
-			/>
-		);
-		const { rerender } = render(view("build"));
-		await user.click(screen.getByRole("button", { name: "Model and reasoning effort for the next turn" }));
-		expect(screen.getByRole("switch", { name: "Plan Mode" })).not.toBeChecked();
-		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
-		expect(onChange).toHaveBeenLastCalledWith("mode", { value: "plan" });
-		rerender(view("plan"));
-		expect(screen.getByRole("switch", { name: "Plan Mode" })).toBeChecked();
-		await user.keyboard("{Escape}");
-		await user.click(screen.getByRole("button", { name: "Model and reasoning effort for the next turn" }));
-		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
-		expect(onChange).toHaveBeenLastCalledWith("mode", { value: "build" });
-		rerender(view("build"));
-		expect(screen.getByRole("switch", { name: "Plan Mode" })).not.toBeChecked();
-	});
-
 	it("keeps model, effort, and provider mode explicit while hiding ACP agent internals", async () => {
 		const user = userEvent.setup();
 		render(
@@ -1015,6 +977,56 @@ describe("ACP session config options", () => {
 		expect(
 			screen.queryByRole("button", { name: "Model and reasoning effort for the next turn" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("shows a readable provider heading for a single model choice", async () => {
+		const user = userEvent.setup();
+		render(
+			<TurnSettingsBar
+				harness="claude-code"
+				models={[]}
+				settings={{}}
+				configOptions={[{
+					id: "model", name: "Model", category: "model", type: "select", currentValue: "sample/model",
+					choices: [{ value: "sample/model", name: "Sample Model", group: "sample", groupName: "Sample Provider" }],
+				}]}
+				onChangeConfigOption={vi.fn()}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Model" }));
+		expect(screen.getByText("Sample Provider")).toBeInTheDocument();
+		expect(screen.getByRole("menuitemradio", { name: "Sample Model", checked: true })).toBeInTheDocument();
+	});
+
+	it("keeps a provider plan mode reversible through its build mode", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		const mode: ChatConfigOption = {
+			id: "mode", name: "Session Mode", category: "mode", type: "select", currentValue: "build",
+			choices: [
+				{ value: "build", name: "build" },
+				{ value: "agents/custom", name: "agents/custom" },
+				{ value: "plan", name: "plan" },
+			],
+		};
+		const view = (currentValue: string) => (
+			<TurnSettingsBar harness="gemini" models={[]} settings={{}}
+				configOptions={[OPTIONS[0], { ...mode, currentValue }]} onChangeConfigOption={onChange} />
+		);
+		const { rerender } = render(view("build"));
+		await user.click(screen.getByRole("button", { name: "Model and reasoning effort for the next turn" }));
+		expect(screen.getByRole("switch", { name: "Plan Mode" })).not.toBeChecked();
+		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
+		expect(onChange).toHaveBeenLastCalledWith("mode", { value: "plan" });
+		rerender(view("plan"));
+		expect(screen.getByRole("switch", { name: "Plan Mode" })).toBeChecked();
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("button", { name: "Model and reasoning effort for the next turn" }));
+		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
+		expect(onChange).toHaveBeenLastCalledWith("mode", { value: "build" });
+		rerender(view("build"));
+		expect(screen.getByRole("switch", { name: "Plan Mode" })).not.toBeChecked();
 	});
 });
 
@@ -1598,15 +1610,9 @@ describe("Provider-reported Agent/Plan/Ask modes", () => {
 	});
 });
 
-describe("OpenCode's live permission tiers", () => {
-	// What the daemon publishes for OpenCode: AO's tiers (relabelled from the
-	// injected agents) alongside OpenCode's own build and plan agents.
-	const OPENCODE_MODES: ChatConfigOption = {
-		id: "mode",
-		name: "Session Mode",
-		category: "mode",
-		type: "select",
-		currentValue: "ao-default",
+describe("provider-reported permission modes", () => {
+	const PROVIDER_MODES: ChatConfigOption = {
+		id: "mode", name: "Session Mode", category: "mode", type: "select", currentValue: "ao-default",
 		choices: [
 			{ value: "ao-default", name: "Use agent permissions", permissionMode: "default" },
 			{ value: "ao-accept-edits", name: "Accept edits", permissionMode: "accept-edits" },
@@ -1617,46 +1623,29 @@ describe("OpenCode's live permission tiers", () => {
 		],
 	};
 
-	it("returns from Plan Mode to the approval mode, not the bare agent mode", async () => {
+	it("returns from Plan Mode to the selected approval mode", async () => {
 		const user = userEvent.setup();
 		const onChangeConfigOption = vi.fn();
-		render(
-			<TurnSettingsBar
-				harness="opencode"
-				models={[]}
-				settings={{ approvalMode: "auto" }}
-				configOptions={[{ ...OPENCODE_MODES, currentValue: "plan" }]}
-				onChangeConfigOption={onChangeConfigOption}
-			/>,
-		);
-
+		render(<TurnSettingsBar harness="claude-code" models={[]} settings={{ approvalMode: "auto" }}
+			configOptions={[{ ...PROVIDER_MODES, currentValue: "plan" }]}
+			onChangeConfigOption={onChangeConfigOption} />);
 		await user.click(screen.getByRole("button", { name: "Model mode for the next turn" }));
 		await user.click(screen.getByRole("switch", { name: "Plan Mode" }));
 		expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "ao-auto" });
 	});
 
-	it("splits the catalog into a plan toggle and an approvals picker", async () => {
+	it("splits provider approval modes from its plan mode", async () => {
 		const user = userEvent.setup();
 		const onChangeConfigOption = vi.fn();
-		render(
-			<TurnSettingsBar
-				harness="opencode"
-				models={[]}
-				settings={{}}
-				configOptions={[OPENCODE_MODES]}
-				onChangeConfigOption={onChangeConfigOption}
-			/>,
-		);
-
-		expect(hasProviderPermissionMode([OPENCODE_MODES])).toBe(true);
+		render(<TurnSettingsBar harness="claude-code" models={[]} settings={{}}
+			configOptions={[PROVIDER_MODES]} onChangeConfigOption={onChangeConfigOption} />);
+		expect(hasProviderPermissionMode([PROVIDER_MODES])).toBe(true);
 		const approvals = screen.getByRole("button", { name: "Session Mode" });
 		expect(approvals).toHaveTextContent("Use agent permissions");
 		await user.click(approvals);
 		expect(screen.getByRole("menuitemradio", { name: "Use agent permissions", checked: true })).toBeInTheDocument();
 		await user.click(screen.getByRole("menuitemradio", { name: "Bypass permissions" }));
 		expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "ao-bypass" });
-
-		// build is OpenCode's agent mode, so the toggle must not invent a second one.
 		await user.click(screen.getByRole("button", { name: "Model mode for the next turn" }));
 		expect(screen.getByRole("switch", { name: "Plan Mode" })).toBeInTheDocument();
 		expect(screen.queryByRole("menuitemradio", { name: "Agent Mode" })).not.toBeInTheDocument();
@@ -1665,12 +1654,36 @@ describe("OpenCode's live permission tiers", () => {
 	it("can switch back to the agent's permission policy", async () => {
 		const user = userEvent.setup();
 		const onChangeConfigOption = vi.fn();
-		render(<TurnSettingsBar harness="opencode" models={[]} settings={{ approvalMode: "accept-edits" }}
-			configOptions={[{ ...OPENCODE_MODES, currentValue: "ao-accept-edits" }]}
+		render(<TurnSettingsBar harness="claude-code" models={[]} settings={{ approvalMode: "accept-edits" }}
+			configOptions={[{ ...PROVIDER_MODES, currentValue: "ao-accept-edits" }]}
 			onChangeConfigOption={onChangeConfigOption} />);
 		await user.click(screen.getByRole("button", { name: "Session Mode" }));
 		await user.click(screen.getByRole("menuitemradio", { name: "Use agent permissions" }));
 		expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "ao-default" });
+	});
+});
+
+describe("provider build and plan modes", () => {
+	const BUILD_PLAN_MODES: ChatConfigOption = {
+		id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "build",
+		choices: [{ value: "build", name: "build" }, { value: "plan", name: "plan" }],
+	};
+
+	it("does not treat build/plan as the provider's approval catalog", () => {
+		expect(hasProviderPermissionMode([BUILD_PLAN_MODES])).toBe(false);
+		expect(hasProviderPermissionMode(OPTIONS)).toBe(true);
+	});
+
+	it("keeps AO's approval picker beside the plan toggle", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(<TurnSettingsBar harness="gemini" models={[]} settings={{ approvalMode: "accept-edits" }}
+			configOptions={[BUILD_PLAN_MODES]} onChange={onChange} onChangeConfigOption={vi.fn()} />);
+		const approvals = screen.getByRole("button", { name: "Approval policy for the next turn" });
+		expect(approvals).toHaveTextContent("Accept edits");
+		await user.click(approvals);
+		await user.click(screen.getByRole("menuitemradio", { name: "Use agent permissions" }));
+		expect(onChange).toHaveBeenCalledWith({ approvalMode: "default" }, "approvalMode");
 	});
 });
 
@@ -1700,46 +1713,6 @@ it("keeps Claude's concrete Manual mode even though its wire value is default", 
 	expect(screen.getByRole("menuitemradio", { name: "Manual" })).toHaveAttribute("aria-checked", "true");
 	await user.click(screen.getByRole("menuitemradio", { name: "Manual" }));
 	expect(onChangeConfigOption).toHaveBeenCalledWith("mode", { value: "default" });
-});
-
-describe("OpenCode-style execution modes", () => {
-	const OPENCODE_MODES: ChatConfigOption = {
-		id: "mode",
-		name: "Mode",
-		category: "mode",
-		type: "select",
-		currentValue: "build",
-		choices: [
-			{ value: "build", name: "build" },
-			{ value: "plan", name: "plan" },
-		],
-	};
-
-	it("does not treat build/plan as the provider's approval catalog", () => {
-		expect(hasProviderPermissionMode([OPENCODE_MODES])).toBe(false);
-		expect(hasProviderPermissionMode(OPTIONS)).toBe(true);
-	});
-
-	it("keeps AO's approval picker beside the plan toggle", async () => {
-		const user = userEvent.setup();
-		const onChange = vi.fn();
-		render(
-			<TurnSettingsBar
-				harness="opencode"
-				models={[]}
-			settings={{ approvalMode: "accept-edits" }}
-				configOptions={[OPENCODE_MODES]}
-				onChange={onChange}
-				onChangeConfigOption={vi.fn()}
-			/>,
-		);
-
-		const approvals = screen.getByRole("button", { name: "Approval policy for the next turn" });
-		expect(approvals).toHaveTextContent("Accept edits");
-		await user.click(approvals);
-		await user.click(screen.getByRole("menuitemradio", { name: "Use agent permissions" }));
-		expect(onChange).toHaveBeenCalledWith({ approvalMode: "default" }, "approvalMode");
-	});
 });
 
 describe("agent picker effort names", () => {

@@ -18,12 +18,12 @@ describe("createProjectConfig", () => {
 		expect(
 			createProjectConfig({
 				workerAgent: "codex",
-				orchestratorAgent: "opencode",
+				orchestratorAgent: "codex",
 				trackerIntake: { enabled: true, provider: "github", assignee: "octocat" },
 			}),
 		).toEqual({
 			worker: { agent: "codex" },
-			orchestrator: { agent: "opencode" },
+			orchestrator: { agent: "codex" },
 			trackerIntake: { enabled: true, provider: "github", assignee: "octocat" },
 		});
 	});

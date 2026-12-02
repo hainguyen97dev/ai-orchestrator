@@ -30,7 +30,7 @@ describe("sessionsAtRiskFromInstall", () => {
 		expect(sessionsAtRiskFromInstall([session({ mode: "tui" })])).toEqual([]);
 	});
 
-	it.each(["claude-code", "codex", "gemini", "opencode", "opencode-v2"] as const)(
+	it.each(["claude-code", "codex", "gemini"] as const)(
 		"spares %s only when the daemon confirms persistent ownership",
 		(provider) => {
 			expect(sessionsAtRiskFromInstall([session({ provider, chatProviderPreserved: true })])).toEqual([]);

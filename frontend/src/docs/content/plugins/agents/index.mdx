@@ -22,8 +22,6 @@ The current daemon registers the following capabilities. Availability still depe
 | --- | --- | --- | --- |
 | `claude-code` | Yes | Yes | Yes |
 | `codex` | Yes | Yes | Yes |
-| `opencode` | Yes | Yes | Yes |
-| `opencode-v2` | Yes | Yes | Yes |
 | `gemini` | Yes | — | — |
 
 The table shows shipped capabilities, not whether an agent is ready on your machine. Run the catalog for current readiness or when scripting:
@@ -43,8 +41,6 @@ Gemini is Terminal UI-only. These harnesses have structured Chat drivers:
 | --- | --- |
 | `codex` | Codex native app-server |
 | `claude-code` | `claude-agent-acp` using the user's Claude executable |
-| `opencode` | Native ACP (OpenCode 1) |
-| `opencode-v2` | Native ACP (OpenCode 2) |
 Choose the initial interface with `ao spawn --mode chat|tui`. Compatible Claude Code and Codex sessions can hand off between Chat and Terminal UI while retaining the Orchestrator session and worktree.
 
 Chat registration does not imply interface handoff support. Use the switch action and its disabled reason in the session UI. Experimental reviewer modes and prompts do not sandbox tools or network access.
@@ -62,6 +58,5 @@ To make Codex the default worker, use `ao project set-config my-app --worker-age
 <Cards>
 	<Card title="Claude Code" description="Terminal UI and structured Chat." href="/plugins/agents/claude-code" />
 	<Card title="Codex" description="Terminal UI and native app-server Chat." href="/plugins/agents/codex" />
-	<Card title="OpenCode" description="Terminal UI and native ACP Chat." href="/plugins/agents/opencode" />
 	<Card title="Gemini" description="Terminal UI." href="/plugins/agents/gemini" />
 </Cards>

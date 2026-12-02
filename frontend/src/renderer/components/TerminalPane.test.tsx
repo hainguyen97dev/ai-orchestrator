@@ -13,7 +13,7 @@ import { useUiStore } from "../stores/ui-store";
 import {
 	TerminalCacheProvider,
 	TerminalPane,
-	providerScrollsByKeyboard,
+	usesLegacyPageWheel,
 } from "./TerminalPane";
 import { TooltipProvider } from "./ui/tooltip";
 
@@ -162,6 +162,16 @@ const orchestrator = {
 	title: "orchestrate",
 	kind: "orchestrator",
 } satisfies WorkspaceSession;
+
+describe("legacy terminal wheel routing", () => {
+	it.each(["opencode", "opencode-v2"])("%s routes wheel scrolling through page keys", (provider) => {
+		expect(usesLegacyPageWheel(provider)).toBe(true);
+	});
+
+	it.each(["claude-code", "codex", "gemini", "fake", "unknown", undefined])("does not enable page-key wheel routing for %s", (provider) => {
+		expect(usesLegacyPageWheel(provider)).toBe(false);
+	});
+});
 
 beforeEach(() => {
 	getMock.mockClear();
@@ -1216,25 +1226,6 @@ describe("terminal restore", () => {
 		} finally {
 			view.restore();
 		}
-	});
-});
-
-describe("providerScrollsByKeyboard", () => {
-	// opencode, its derivatives kilocode and MiMo Code, and grok use TUIs that scroll their own transcripts
-	// by keyboard and ignore SGR wheel reports, so they must opt into the
-	// PageUp/PageDown wheel routing (see XtermTerminal's paneScrollsByKeyboard).
-	it("is true for keyboard-scroll TUIs", () => {
-		expect(providerScrollsByKeyboard("opencode")).toBe(true);
-		expect(providerScrollsByKeyboard("opencode-v2")).toBe(true);
-	});
-
-	it("is false for mouse-report/native-scroll providers", () => {
-		expect(providerScrollsByKeyboard("codex")).toBe(false);
-		expect(providerScrollsByKeyboard("claude-code")).toBe(false);
-	});
-
-	it("is false when the provider is unknown", () => {
-		expect(providerScrollsByKeyboard(undefined)).toBe(false);
 	});
 });
 
