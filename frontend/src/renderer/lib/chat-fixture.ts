@@ -87,7 +87,7 @@ export const chatFixture: ConversationSnapshot = {
 			diff: {
 				files: [
 					{ path: "backend/internal/ports/chat.go", additions: 34, deletions: 2, status: "modified" },
-					{ path: "backend/internal/adapters/chatdriver/codexappserver/diff.go", additions: 128, deletions: 0, status: "added" },
+					{ path: "backend/integrations/codex/codexappserver/diff.go", additions: 128, deletions: 0, status: "added" },
 					{ path: "backend/internal/chat/legacy_shim.go", additions: 0, deletions: 61, status: "deleted" },
 					{ path: "backend/internal/chat/normalize.go", oldPath: "backend/internal/chat/translate.go", additions: 4, deletions: 4, status: "renamed" },
 				],
