@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/gemini"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/gemini/gemini"
 )
 
 // Gemini CLI and Qwen Code read settings.json as JSON with comments, trailing
