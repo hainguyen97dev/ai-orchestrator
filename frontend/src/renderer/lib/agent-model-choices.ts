@@ -46,8 +46,8 @@ export function offeredCatalogModels<T extends { id: string; provider?: string }
 	keep: ReadonlyArray<string | undefined> = [],
 ): T[] {
 	const models = catalog?.models ?? [];
-	// An agent that names the models it can run (OpenCode) is taken at its word;
-	// the rest of its catalog is every model it knows of, there to browse.
+	// An agent that names the models it can run is taken at its word; the rest
+	// of its catalog is every model it knows of, there to browse.
 	const runnable = new Set([...(catalog?.runnableModels ?? []), ...keep.filter((id): id is string => Boolean(id))]);
 	const configured = new Set(catalog?.configuredProviders ?? []);
 	const usable = catalog?.runnableModels?.length

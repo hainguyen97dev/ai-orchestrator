@@ -17,10 +17,6 @@ import { HARNESS_CARD_CLASS, HARNESS_CARD_ROW_CLASS, HarnessStatusDot } from "./
 
 const MODELS_PAGE_SIZE = 10;
 
-// Multi-provider catalogs can be browsed before credentials are configured.
-// Account-scoped harnesses retain their sign-in gate.
-export const MULTI_PROVIDER_HARNESSES = new Set<string>(["opencode", "opencode-v2"]);
-
 /** The harness catalog, browsed by provider. */
 export function HarnessModelsPanel({ agentId, installed, needsLogin, onOpenAccount }: {
 	agentId: AgentId;
@@ -30,7 +26,7 @@ export function HarnessModelsPanel({ agentId, installed, needsLogin, onOpenAccou
 }) {
 	const { i18n, t } = useTranslation();
 	const options = agentModelsQueryOptions(agentId, "", true);
-	const loginBlocksCatalog = needsLogin && !MULTI_PROVIDER_HARNESSES.has(agentId);
+	const loginBlocksCatalog = needsLogin;
 	// The saved catalog lists without waiting on readiness; only its refresh
 	// (refreshModelsOnOpen) and the daemon's discovery wait for readiness.
 	const catalog = useQuery(options);

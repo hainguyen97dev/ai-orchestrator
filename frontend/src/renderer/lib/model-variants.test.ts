@@ -133,12 +133,9 @@ describe("collapseModelVariants with level-suffixed ids", () => {
 
 describe("providerQualifiedChoice", () => {
 	it("formats provider headings independently of harness-specific group suppression", () => {
-		expect(modelGroupLabel("opencode", "opencode")).toBeUndefined();
 		expect(modelGroupLabel("managed:codex-cloud", "codex")).toBeUndefined();
-		expect(modelGroupLabel("opencode-go", "codex")).toBe("OpenCode Go");
+		expect(modelGroupLabel("claude-code", "codex")).toBe("Claude Code");
 		expect(modelGroupLabel("OpenRouter Custom", "codex")).toBe("OpenRouter Custom");
-		expect(providerQualifiedChoice({ value: "opencode/model", name: "Model" }, "opencode"))
-			.toMatchObject({ group: "opencode", groupName: "OpenCode" });
 	});
 
 	it("names a model as its catalog does, under its provider", () => {
@@ -154,23 +151,4 @@ describe("providerQualifiedChoice", () => {
 		expect(providerQualifiedChoice(plain, "codex")).toBe(plain);
 	});
 
-	it.each(["opencode", "opencode-v2"])("keeps %s provider identities even when model names match", (harness) => {
-		for (const [provider, groupName] of [
-			["opencode", "OpenCode"],
-			["opencode-go", "OpenCode Go"],
-			["opencode-zen", "OpenCode Zen"],
-			["zai-coding-plan", "Z.ai Coding Plan"],
-			["custom-provider", "Custom Provider"],
-		]) {
-			const choice = { value: `${provider}/deepseek-v4-flash`, name: "DeepSeek V4 Flash" };
-			expect(providerQualifiedChoice(choice, harness)).toEqual({ ...choice, group: provider, groupName });
-			expect(providerQualifiedChoice({ ...choice, name: `${provider}/${choice.name}` }, harness))
-				.toEqual({ ...choice, group: provider, groupName });
-		}
-	});
-
-	it.each(["opencode", "opencode-v2"])("preserves %s's own provider grouping", (harness) => {
-		const choice = { value: "opencode-go/deepseek-v4-flash", name: "DeepSeek V4 Flash", group: "go", groupName: "OpenCode Go" };
-		expect(providerQualifiedChoice(choice, harness)).toBe(choice);
-	});
 });

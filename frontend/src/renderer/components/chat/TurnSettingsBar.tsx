@@ -1643,11 +1643,7 @@ function choiceIsEnabled(choice: ChatConfigOption["choices"][number] | undefined
 	return Boolean(choice && /(?:^|[\s_-])(on|enabled|true)(?:[\s_-]|$)/i.test(`${choice.name} ${choice.value}`));
 }
 
-/**
- * Whether a provider catalog replaces AO's own approval control. A `mode` option
- * that offers only execution modes (OpenCode's build/plan) is not one: taking it
- * for an approval catalog leaves the session with no permission control at all.
- */
+/** Whether a provider catalog replaces AO's own approval control. */
 export function hasProviderPermissionMode(options: ChatConfigOption[]): boolean {
 	return Boolean(partitionConfigOptions(options).mode);
 }
@@ -1797,9 +1793,8 @@ function addAgentModeChoice(
 	executionChoices: ChatConfigOption["choices"],
 	permissionChoices: ChatConfigOption["choices"],
 ): ChatConfigOption["choices"] {
-	// OpenCode names its ordinary agent mode "build", so its catalog already has
-	// one and must not gain a synthetic duplicate. With no execution mode to leave
-	// for, an Agent choice alone would be a picker with nothing to pick.
+	// With no execution mode to leave for, an Agent choice alone would be a picker
+	// with nothing to pick.
 	if (executionChoices.length === 0 || executionChoices.some((choice) => executionChoiceMatches(choice, "agent|build"))) {
 		return executionChoices;
 	}

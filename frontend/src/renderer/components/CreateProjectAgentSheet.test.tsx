@@ -147,10 +147,9 @@ describe("CreateProjectAgentSheet", () => {
 		render(<RequiredAgentField
 			id="agent" label="Agent" placeholder="Choose agent" value="codex" variant={variant} onChange={onChange}
 			agents={[
-				agentReadiness("claude-code", "Claude Code", { freshness: "stale" }),
+				agentReadiness("claude-code", "Claude Code", { freshness: "stale", authentication: "unknown" }),
 				agentReadiness("codex", "Codex", { authentication: "unauthorized" }),
 				agentReadiness("gemini", "Gemini", { authentication: "configured" }),
-				agentReadiness("opencode", "OpenCode", { authentication: "unknown" }),
 			]}
 		/>);
 		const trigger = screen.getByLabelText("Agent");
@@ -160,9 +159,9 @@ describe("CreateProjectAgentSheet", () => {
 		await userEvent.click(trigger);
 		const role = variant === "stacked" ? "option" : "menuitem";
 		expect(screen.getByRole(role, { name: /Claude Code/ })).toBeInTheDocument();
+		expect(screen.getByRole(role, { name: /Claude Code/ })).not.toHaveAttribute("aria-disabled", "true");
 		expect(screen.getByRole(role, { name: /Gemini/ })).toBeInTheDocument();
 		expect(screen.queryByText("Unverified")).not.toBeInTheDocument();
-		expect(screen.getByRole(role, { name: "OpenCode" })).not.toHaveAttribute("aria-disabled", "true");
 		expect(screen.queryByText("Auth unknown")).not.toBeInTheDocument();
 		expect(screen.queryByRole(role, { name: /Codex/ })).not.toBeInTheDocument();
 		await userEvent.keyboard("{End}{Enter}");

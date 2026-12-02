@@ -21,11 +21,6 @@ describe("AgentOutline", () => {
 		expect(container.querySelector("linearGradient, defs, image")).toBeNull();
 	});
 
-	it("uses a light-background mark for agents that ship a pair", async () => {
-		const { container } = render(<AgentOutline agent="opencode-v2" />);
-		await waitFor(() => expect(container.querySelector("svg:not(.lucide) path")).not.toBeNull());
-	});
-
 	it("falls back to a generic outline icon for an agent without a mark", async () => {
 		const { container } = render(<AgentOutline agent="no-such-agent" />);
 		await waitFor(() => expect(container.querySelector("svg.lucide")).not.toBeNull());

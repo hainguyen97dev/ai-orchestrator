@@ -11,7 +11,7 @@ const session: WorkspaceSession = {
 
 beforeEach(() => useUiStore.setState({ developerMode: false }));
 
-it.each(["claude-code", "codex", "gemini", "opencode", "opencode-v2"] as const)(
+it.each(["claude-code", "codex", "gemini"] as const)(
 	"allows admitted local Chat sessions for %s without a provider allowlist",
 	(provider) => {
 		const { result } = renderHook(() => useSideChatsAvailable({ ...session, provider }));

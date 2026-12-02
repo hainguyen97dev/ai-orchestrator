@@ -7,7 +7,7 @@ import { HarnessSavedKeys } from "./HarnessSavedKeys";
 vi.mock("../../../hooks/useProviderKeys", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../hooks/useProviderKeys")>()), removeProviderKey: vi.fn() }));
 
 const codexKey: ProviderKey = { name: "AMP_API_KEY", label: "Codex API key", configured: true, hint: "abcd", device: true, deviceAvailable: true, checkable: false, agents: ["codex"] };
-const openAIKey: ProviderKey = { name: "OPENAI_API_KEY", label: "OpenAI API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["claude-code", "opencode"] };
+const openAIKey: ProviderKey = { name: "OPENAI_API_KEY", label: "OpenAI API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["claude-code"] };
 const unsavedKey: ProviderKey = { ...codexKey, name: "FACTORY_API_KEY", label: "Factory API key", configured: false, hint: undefined, device: false, agents: ["codex"] };
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -25,7 +25,7 @@ describe("HarnessSavedKeys", () => {
 	// Gemini's key method saves GEMINI_API_KEY, whose readers don't include Gemini.
 	it("lists the GEMINI_API_KEY that Gemini's key method saved", async () => {
 		const user = userEvent.setup();
-		const geminiKey: ProviderKey = { name: "GEMINI_API_KEY", label: "Gemini API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["gemini", "opencode"] };
+		const geminiKey: ProviderKey = { name: "GEMINI_API_KEY", label: "Gemini API key", configured: true, hint: "wxyz", device: false, deviceAvailable: true, checkable: true, agents: ["codex"] };
 		vi.mocked(removeProviderKey).mockResolvedValue({ ...geminiKey, configured: false, hint: undefined });
 		render(<HarnessSavedKeys agentId="gemini" providerKeys={[geminiKey, openAIKey]} />);
 		expect(screen.getByText("Gemini API key")).toBeVisible();

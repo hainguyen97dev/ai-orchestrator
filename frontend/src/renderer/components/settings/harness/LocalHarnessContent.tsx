@@ -57,7 +57,7 @@ import { closeAuthTerminal, type AuthTerminalWorkflow } from "./HarnessAuthTermi
 import { diagnosticsText, healthText, machineText } from "./harness-diagnostics";
 import { HarnessHealthTab } from "./HarnessHealthTab";
 import { FOCUS_HIGHLIGHT_MS, HARNESS_TAB_CLASS, HARNESS_TABS_CLASS, HarnessStatusDot, useWideLayout, type HarnessDetailTab } from "./harness-ui";
-import { HarnessModelsPanel, MULTI_PROVIDER_HARNESSES } from "./HarnessModelsPanel";
+import { HarnessModelsPanel } from "./HarnessModelsPanel";
 import { HarnessSessionsDialog } from "./HarnessSessionsDialog";
 import { IMPORTABLE_AGENTS } from "../../../lib/session-import-agents";
 import { SessionImportPanel } from "./SessionImportPanel";
@@ -189,7 +189,7 @@ export function LocalHarnessContent({ focusAgentId, search, onDetailChange, star
 		|| Boolean(selectedAgentId && agents.data && !agents.error && !installed.has(selectedAgentId)));
 	const invalidateProviderKeys = useInvalidateProviderKeys();
 	const refreshModelsOnOpen = (agentId: AgentId) => {
-		if (!installed.has(agentId) || (needsAuthentication(agentId) && !MULTI_PROVIDER_HARNESSES.has(agentId))) return;
+		if (!installed.has(agentId) || needsAuthentication(agentId)) return;
 		const options = agentModelsQueryOptions(agentId, "", true);
 		// Read the persisted cache first, then refresh without replacing the
 		// visible list with a loading state. Concurrent opens share one request.

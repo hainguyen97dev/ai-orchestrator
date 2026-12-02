@@ -143,7 +143,7 @@ export const mockWorkspaces: WorkspaceSummary[] = [
 				workspaceId: "ao-demo",
 				workspaceName: "ao-demo",
 				title: "Wait for CI on project settings copy",
-				provider: "opencode",
+				provider: "codex",
 				branch: "demo/project-settings-copy",
 				status: "review_pending",
 				kanbanColumn: "needs_review",

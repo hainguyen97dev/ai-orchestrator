@@ -44,7 +44,6 @@ const FILE_LOGOS: Record<string, string> = {
   claude: "claude-code.svg",
   codex: "codex.svg",
   cursor: "cursor.svg",
-  opencode: "opencode.svg",
 };
 
 export function Logo({ name, size = 20, className }: { name: string; size?: number; className?: string }) {

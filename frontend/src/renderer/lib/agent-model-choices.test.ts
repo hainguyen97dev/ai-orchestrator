@@ -249,19 +249,14 @@ describe("offeredCatalogModels", () => {
 		expect(offeredCatalogModels(pi, ["openai-codex/gpt-5.5"]).map((m) => m.id)).toEqual(["openai-codex/gpt-6-sol"]);
 	});
 
-	it("offers only what OpenCode lists it can run, not every model it knows of", () => {
-		const opencode = {
-			models: [
-				{ id: "opencode/big-pickle", provider: "opencode" },
-				{ id: "opencode/claude-opus", provider: "opencode" },
-				{ id: "openrouter/anthropic/claude-haiku", provider: "openrouter" },
-			],
-			runnableModels: ["opencode/big-pickle"],
+	it("offers only runnable models while keeping an already-selected model visible", () => {
+		const catalog = {
+			models: [{ id: "sample/ready" }, { id: "sample/selected" }, { id: "sample/other" }],
+			runnableModels: ["sample/ready"],
 		};
-		expect(offeredCatalogModels(opencode, undefined).map((m) => m.id)).toEqual(["opencode/big-pickle"]);
-		// A model already picked stays, so the picker still names it.
-		expect(offeredCatalogModels(opencode, undefined, ["opencode/claude-opus"]).map((m) => m.id))
-			.toEqual(["opencode/big-pickle", "opencode/claude-opus"]);
+		expect(offeredCatalogModels(catalog, undefined).map((m) => m.id)).toEqual(["sample/ready"]);
+		expect(offeredCatalogModels(catalog, undefined, ["sample/selected"]).map((m) => m.id))
+			.toEqual(["sample/ready", "sample/selected"]);
 	});
 
 	it("offers the whole catalog when no configured provider has a model", () => {

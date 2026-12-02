@@ -96,6 +96,10 @@ type TerminalPaneProps = {
 	createMux?: () => TerminalMux;
 };
 
+export function usesLegacyPageWheel(provider?: string): boolean {
+	return provider === "opencode" || provider === "opencode-v2";
+}
+
 type TerminalCacheDescriptor = {
 	cacheKey: string;
 	generation?: string;
@@ -985,17 +989,6 @@ function reviewerPreviewLines(session: WorkspaceSession | undefined): string[] {
 	];
 }
 
-// Agents whose full-screen TUI keeps its own transcript and scrolls it only by
-// keyboard, ignoring SGR wheel reports. The terminal routes the wheel to
-// PageUp/PageDown for these (see XtermTerminal's paneScrollsByKeyboard).
-// opencode's TUI keeps its own transcript and scrolls it only by keyboard.
-const KEYBOARD_SCROLL_PROVIDERS = new Set(["opencode", "opencode-v2"]);
-
-// Whether the given provider's TUI is one of the keyboard-scroll agents above.
-export function providerScrollsByKeyboard(provider?: string): boolean {
-	return provider ? KEYBOARD_SCROLL_PROVIDERS.has(provider) : false;
-}
-
 function bannerText(
 	state: TerminalSessionState,
 	t: TFunction,
@@ -1101,12 +1094,9 @@ function AttachedTerminal({
 		};
 	}, [replayPaintPending, replaySettled, terminal]);
 	const handleId = shellTerminalHandleId ?? attachSession?.terminalHandleId;
-	const provider =
-		terminalTarget?.kind === "reviewer"
-			? terminalTarget.harness
-			: terminalTarget?.kind === "shell"
-				? undefined
-				: session?.provider;
+	const sessionProvider = terminalTarget?.kind === "reviewer"
+		? terminalTarget.harness
+		: terminalTarget?.kind === "shell" ? undefined : session?.provider;
 	const isSessionActive = session ? sessionIsActive(session) : false;
 	// A standalone shell is never restorable: there is no session row to restore.
 	const canRestoreSession =
@@ -1237,6 +1227,7 @@ function AttachedTerminal({
 				<XtermTerminal
 					ariaLabel={terminalTarget?.kind === "shell" ? t("terminal.shellAria") : t("terminal.sessionAria")}
 					fontSize={fontSize}
+					usePageKeyWheel={usesLegacyPageWheel(sessionProvider)}
 					focusRequested={focusRequested}
 					suppressLoginDim={suppressLoginDim}
 					isFullscreen={isFullscreen}
@@ -1252,7 +1243,6 @@ function AttachedTerminal({
 					// Only session panes, where new shell tabs open. Settings login and
 					// onboarding terminals have other sizes and must not set the hint.
 					onGridChange={session ? rememberPaneTerminalGrid : undefined}
-					paneScrollsByKeyboard={providerScrollsByKeyboard(provider)}
 					theme={theme}
 				/>
 				</Suspense>

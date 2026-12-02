@@ -765,8 +765,8 @@ describe("SessionChatSurface link routing", () => {
 		expect(useUiStore.getState().provisioningProjectIds.has(session.workspaceId)).toBe(false);
 	});
 
-	it("keeps OpenCode approvals writable when its provider supplies Build/Plan mode", () => {
-		conversationState.snapshot = { capabilities: ["config_options"], harness: "opencode" };
+	it("keeps approvals writable when the provider supplies config options", () => {
+		conversationState.snapshot = { capabilities: ["config_options"], harness: "codex" };
 		configState.options = [{
 			id: "mode",
 			name: "Mode",
@@ -777,13 +777,13 @@ describe("SessionChatSurface link routing", () => {
 		}];
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 
-		render(<Wrapper client={queryClient}><SessionChatSurface session={{ ...session, provider: "opencode" }} /></Wrapper>);
+		render(<Wrapper client={queryClient}><SessionChatSurface session={{ ...session, provider: "codex" }} /></Wrapper>);
 
 		expect(screen.getByTestId("turn-settings-available")).toHaveTextContent("true");
 	});
 
 	it("leaves switched-off models out of a provider's model option, keeping its current value", async () => {
-		conversationState.snapshot = { capabilities: ["config_options"], harness: "opencode" };
+		conversationState.snapshot = { capabilities: ["config_options"], harness: "codex" };
 		configState.loaded = true;
 		configState.options = [
 			{
@@ -796,11 +796,11 @@ describe("SessionChatSurface link routing", () => {
 			},
 		];
 		getMock.mockImplementation(async (path: string) => path === "/api/v1/settings"
-			? { data: { defaultSessionMode: "chat", chatHarnesses: [], harnessDefaults: { opencode: { disabledModels: ["model-b", "model-c"] } } }, error: undefined, response: { status: 200 } }
+			? { data: { defaultSessionMode: "chat", chatHarnesses: [], harnessDefaults: { codex: { disabledModels: ["model-b", "model-c"] } } }, error: undefined, response: { status: 200 } }
 			: { data: {}, error: undefined, response: { status: 200 } });
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 
-		render(<Wrapper client={queryClient}><SessionChatSurface session={{ ...session, provider: "opencode" }} /></Wrapper>);
+		render(<Wrapper client={queryClient}><SessionChatSurface session={{ ...session, provider: "codex" }} /></Wrapper>);
 
 		await waitFor(() => expect(screen.getByTestId("config-option-model")).toHaveTextContent("model-a,model-c"));
 		expect(screen.getByTestId("config-option-mode")).toHaveTextContent("build,plan");

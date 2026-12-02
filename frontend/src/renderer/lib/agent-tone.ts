@@ -1,10 +1,8 @@
 import type { AgentId } from "./agent-options";
 
-const AGENT_HUES: Record<AgentId, number | null> = {
+const AGENT_HUES: Partial<Record<AgentId, number | null>> = {
 	"claude-code": 40,
 	codex: 299,
-	opencode: null,
-	"opencode-v2": null,
 	gemini: 245,
 };
 

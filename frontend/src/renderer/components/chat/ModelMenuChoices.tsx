@@ -63,7 +63,7 @@ export function ModelMenuChoices<T extends { id: string; label: string }>({
 	const showSearch = searchable ?? models.length >= 10;
 	const query = showSearch ? search.trim() : "";
 	const normalizedQuery = query.toLocaleLowerCase();
-	// A query or large catalog can contain hundreds of rows (e.g. OpenCode has 500+ models);
+	// A query or large catalog can contain hundreds of rows;
 	// rendering them all at once freezes the menu on open. Window initial render and append on scroll.
 	const lowered = useMemo(() => models.map((model) => model.label.toLocaleLowerCase()), [models]);
 	const allMatches = useMemo(() => {

@@ -1,6 +1,6 @@
 // Agents a Chat session can switch to: the ones with a structured Chat driver.
 export const CHAT_SWITCH_TARGETS = [
-	"claude-code", "codex", "opencode", "opencode-v2",
+	"claude-code", "codex",
 ] as const;
 // Agents a Terminal session can switch to: Chat agents with a terminal driver.
 // Gemini CLI is no longer supported.
