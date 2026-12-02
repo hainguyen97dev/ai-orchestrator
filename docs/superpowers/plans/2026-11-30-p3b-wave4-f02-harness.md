@@ -134,7 +134,7 @@
   - `TestFirstTaskStartupRetryAfterDaemonSIGKILL` phải resolve approval sau restart: Claude Code cần bước đó trước khi tiếp tục task đầu; shim OpenCode cũ không có approval gate này.
   - Nếu `claudeacp` có bước kiểm khiến không shim được (ví dụ bắt buộc có Claude thật), dừng và báo kèm lý do. Khi đó giữ `opencode` làm harness test và ghi vào 17.
 - [x] **Step 3.** Chạy test shim smoke/approval và so sánh số case với `main`; xác nhận hai Claude live restart test vẫn còn. Sau đó grep backend e2e để không còn harness đã xoá. Xoá `opencode`, `opencodev2`, `opencodeacp`, `opencodev2acp`, `opencodeidentity`, cùng các nhánh opencode ở backend (`service/chat/service.go` có 2 chỗ) và frontend.
-- [ ] **Step 4.** Chạy kiểm như CI, commit, review medium, merge và đợi CI. Cập nhật 17 §4: bỏ ghi chú "giữ opencode cho smoke".
+- [x] **Step 4.** Chạy kiểm như CI, commit, review medium, merge và đợi CI. Cập nhật 17 §4: bỏ ghi chú "giữ opencode cho smoke".
 
 ## Đợt 4d: Dời vào `internal/integrations/*` (nhánh `feat/p3b-w4d`)
 
@@ -199,4 +199,4 @@ Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit
 - Frontend: typecheck và typecheck:e2e pass; Product UI **183** test pass; docs kiểm đủ **16 locale × 46 key**, 0 missing; docs test **18/18**, build **154** trang. Full Vitest cuối: **676** file pass, **1** file fail chỉ ở `HarnessUpdateNotice` “shows build dates”; tổng **12.638 pass, 3 skip, 1 fail**. Sáu file test được phục hồi/chuyển fixture chạy focused pass **747/747**; hai file terminal chạy lại sau khi giữ runtime compatibility pass **255/255**. GitNexus `detect-changes`: **87 file / 67 symbol / 17 flow, CRITICAL**; luồng harness installer và terminal bị tác động khớp với dọn UI/runtime của F-02.
 - Main sau backend merge: commit kiểm tra cuối trước rebase `a851e6d`, `ci-ok` success và **21/21** check success. Frontend đã rebase lên commit đó (`9ba7c28`); sau khi test bắt lỗi và sửa stale props trong terminal wheel handler, `XtermTerminal` pass **185/185**, typecheck pass, review medium báo không còn lỗi cần xử lý. Full Vitest **676/677** file pass trước sửa hẹp này; lỗi duy nhất vẫn là ngày `May 7`/`May 6` đã cho phép.
 - GitNexus sau rebase báo **80 file / 6 symbol / 0 flow, low**, đồng thời cảnh báo index main checkout cũ hơn nhánh 10 commit; coi kết quả đó là stale, không phải bằng chứng không có phụ thuộc. Diff được review tay; lượt detect trước đó ghi **87 file / 67 symbol / 17 flow, CRITICAL**, tập trung vào installer và terminal. Backend commit body đã ghi impact và phụ thuộc.
-- Còn lại: push nhánh FE, merge frontend và chờ CI; cập nhật kết quả cuối sau khi CI xanh. Chưa bắt đầu 4d.
+- Frontend merge commit `7fb2f37053`: `ci-ok` success, **21/21** checks success. GitNexus `analyze --index-only` hoàn tất sau merge; detect lại từ base `a851e6d` ghi **80 file / 108 symbol / 17 flow, CRITICAL**. Review medium cuối không còn lỗi cần xử lý. F-02 4c hoàn tất; chưa bắt đầu 4d.
