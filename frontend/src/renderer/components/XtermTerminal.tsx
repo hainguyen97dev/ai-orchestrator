@@ -1815,7 +1815,7 @@ export function XtermTerminal(props: XtermTerminalProps) {
 			if (lines === 0) return false;
 			// Legacy OpenCode TUIs ignore SGR wheel reports and scroll their own
 			// transcript with PageUp/PageDown, including when mouse tracking is on.
-			if (props.usePageKeyWheel) {
+			if (callbacksRef.current.usePageKeyWheel) {
 				emitUserInput(pageKeyReport(lines), "wheel");
 				return false;
 			}

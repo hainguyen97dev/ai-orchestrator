@@ -2853,6 +2853,18 @@ describe("XtermTerminal", () => {
 		expect(onInput).not.toHaveBeenCalledWith("\x1b[<64;1;1M".repeat(3), "wheel");
 	});
 
+	it("uses the latest page-key wheel setting when a retained terminal changes session", () => {
+		const onInput = vi.fn();
+		const { rerender } = render(<XtermTerminal theme="dark" onReady={(terminal) => terminal.onUserInput(onInput)} />);
+		state.lastTerminal!.modes.mouseTrackingMode = "any";
+		state.lastTerminal!.buffer.active.type = "alternate";
+
+		rerender(<XtermTerminal theme="dark" usePageKeyWheel onReady={(terminal) => terminal.onUserInput(onInput)} />);
+
+		expect(state.lastTerminal!.wheelHandler!({ clientX: 0, clientY: 0, deltaY: -50 } as WheelEvent)).toBe(false);
+		expect(onInput).toHaveBeenCalledWith("\x1b[5~", "wheel");
+	});
+
 	it("sends SGR reports on Windows when the pane tracks the mouse (conpty delivers them to the app)", () => {
 		setNavigatorPlatform("Win32");
 		const onInput = vi.fn();
