@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Chỉ giữ 3 harness: Claude Code, Codex, Gemini (K5). Xoá 41 harness còn lại, rồi dời phần giữ lại vào `internal/integrations/{claude,codex,gemini}`.
+**Goal:** Chỉ giữ 3 harness: Claude Code, Codex, Gemini (K5). Xoá 41 harness còn lại, rồi dời phần giữ lại vào `backend/integrations/{claude,codex,gemini}`.
 
 **Architecture:** Chia 4 đợt, mỗi đợt một nhánh, một lần merge, CI xanh rồi mới sang đợt sau:
 
@@ -11,7 +11,7 @@
 | **4a** | Backend: xoá adapter, chat driver, provider trong `modelcatalog`, mục trong registry và các nhánh riêng của harness bị xoá. **Giữ `opencode` và `opencodev2` tạm thời**, vì e2e dùng shim `opencode` để kiểm đường chat ACP chung. |
 | **4b** | Frontend: xoá nhánh riêng, icon, key i18n và test của harness bị xoá. |
 | **4c** | Chuyển các test e2e dùng shim `opencode` sang shim Claude ACP (`claude-agent-acp`), rồi xoá `opencode`/`opencodev2`. |
-| **4d** | Dời adapter và chat driver còn lại vào `internal/integrations/*` bằng `scripts/move-go-package.mjs` (chỉ dời, import-only). |
+| **4d** | Dời adapter và chat driver còn lại vào `backend/integrations/*` bằng `scripts/move-go-package.mjs` (chỉ dời, import-only). |
 
 **Tech Stack:** Go, TypeScript/React, Vitest, GitNexus CLI.
 
@@ -136,22 +136,24 @@
 - [x] **Step 3.** Chạy test shim smoke/approval và so sánh số case với `main`; xác nhận hai Claude live restart test vẫn còn. Sau đó grep backend e2e để không còn harness đã xoá. Xoá `opencode`, `opencodev2`, `opencodeacp`, `opencodev2acp`, `opencodeidentity`, cùng các nhánh opencode ở backend (`service/chat/service.go` có 2 chỗ) và frontend.
 - [x] **Step 4.** Chạy kiểm như CI, commit, review medium, merge và đợi CI. Cập nhật 17 §4: bỏ ghi chú "giữ opencode cho smoke".
 
-## Đợt 4d: Dời vào `internal/integrations/*` (nhánh `feat/p3b-w4d`)
+## Đợt 4d: Dời vào `backend/integrations/*` (nhánh `feat/p3b-w4d`)
 
 Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit phải qua `scripts/check-import-only-diff.mjs`, chạy GitNexus `impact` trước khi dời.
 
-| Từ (dưới `backend/internal/`) | Đến |
+| Từ (dưới `backend/`) | Đến (dưới `backend/`) |
 |---|---|
-| `adapters/agent/claudecode` | `integrations/claude/claudecode` |
-| `adapters/chatdriver/claudeacp` | `integrations/claude/claudeacp` |
-| `adapters/agent/codex` | `integrations/codex/codex` |
-| `adapters/chatdriver/codexappserver` | `integrations/codex/codexappserver` |
-| `adapters/agent/gemini` | `integrations/gemini/gemini` |
-| `adapters/chatdriver/geminiacp` (chỉ có `live_test`) | xoá nếu không còn ý nghĩa, hoặc `integrations/gemini/geminiacp` |
+| `internal/adapters/agent/gemini` | `integrations/gemini/gemini` |
+| `internal/adapters/chatdriver/geminiacp` (giữ nguyên live test) | `integrations/gemini/geminiacp` |
+| `internal/adapters/agent/claudecode` | `integrations/claude/claudecode` |
+| `internal/adapters/chatdriver/claudeacp` | `integrations/claude/claudeacp` |
+| `internal/adapters/agent/codex` | `integrations/codex/codex` |
+| `internal/adapters/chatdriver/codexappserver` | `integrations/codex/codexappserver` |
 
+- Dời lần lượt Gemini, Claude, Codex, mỗi harness một commit. Dừng báo để người duyệt xem sau mỗi commit dời.
 - Hạ tầng dùng chung (`agentbase`, `activitystate`, `hookutil`, `chatdriver/acp`, `persistenthost`…) giữ nguyên ở Substrate; ghi vào 17.
-- `internal/integration` (số ít) đang có sẵn, nhưng chỉ chứa integration test (`package integration`), nên không trùng nghĩa. Giữ nguyên, tạo mới `internal/integrations`.
+- Giữ `backend/internal/integration` (số ít) cho integration test (`package integration`).
 - Đóng đợt như Task 4 của đợt 3: chạy full test, smoke, `npm run api` (`schema.ts` không được đổi), cập nhật 17 §5 và `docs/fork/README.md`.
+- Tách cập nhật tài liệu và `path-areas.json` khỏi các commit dời.
 
 ## Kiểm cuối mỗi đợt (chạy tuần tự)
 
