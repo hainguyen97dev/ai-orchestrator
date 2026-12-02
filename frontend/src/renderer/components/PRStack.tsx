@@ -18,7 +18,7 @@ import { prStateIcon } from "./PRPills";
 import { ProductExternalLink } from "./ProductExternalLink";
 import { Button } from "./ui/button";
 
-const DELEGATE_AGENTS = ["claude-code", "codex", "opencode", "opencode-v2", "gemini"] as const;
+const DELEGATE_AGENTS = ["claude-code", "codex", "gemini"] as const;
 
 // A session on a harness the daemon no longer supports delegates with the default agent.
 export function delegateAgent(provider: string): (typeof DELEGATE_AGENTS)[number] | undefined {

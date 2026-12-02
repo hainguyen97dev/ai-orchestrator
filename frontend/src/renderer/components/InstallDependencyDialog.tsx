@@ -26,11 +26,7 @@ import {
 } from "./ui/dialog";
 
 type InstallJob = components["schemas"]["InstallJob"];
-// `notice` is emitted by the daemon's OpenCode 2 install plan. Keep this
-// narrow compatibility extension while older generated clients are in use;
-// it becomes part of InstallJob when the accompanying API schema regenerates.
-type InstallJobWithNotice = InstallJob & { notice?: string };
-type InstallTarget = "tmux" | "gh" | "claude" | "codex" | "opencode" | "opencode-v2";
+type InstallTarget = "tmux" | "gh" | "claude" | "codex";
 type AgentInstallTarget = Exclude<InstallTarget, "tmux" | "gh">;
 
 // Labels are the CLIs' own product names — not translated, same treatment as
@@ -39,15 +35,11 @@ type AgentInstallTarget = Exclude<InstallTarget, "tmux" | "gh">;
 const AGENT_INSTALL_OPTIONS: Array<{ target: AgentInstallTarget; label: string }> = [
 	{ target: "claude", label: "Claude Code" },
 	{ target: "codex", label: "Codex" },
-	{ target: "opencode", label: "opencode" },
-	{ target: "opencode-v2", label: "OpenCode 2" },
 ];
 
 const AGENT_INSTALL_DESCRIPTION_KEYS: Record<AgentInstallTarget, MessageKey> = {
 	claude: "startup.agentDescClaude",
 	codex: "startup.agentDescCodex",
-	opencode: "startup.agentDescOpencode",
-	"opencode-v2": "startup.agentDescOpencode",
 };
 
 const POLL_INTERVAL_MS = 1_000;
@@ -75,8 +67,8 @@ export type InstallTelemetry = { action: Extract<OnboardingAction, "dependency_i
  *  which command is running. `telemetry` is read as each install starts. */
 export function useInstallRunner(onSucceeded: () => void, telemetry?: () => InstallTelemetry | undefined) {
 	const [target, setTarget] = useState<InstallTarget | null>(null);
-	const [job, setJob] = useState<InstallJobWithNotice | undefined>(undefined);
-	const [previews, setPreviews] = useState<Partial<Record<InstallTarget, InstallJobWithNotice>>>({});
+	const [job, setJob] = useState<InstallJob | undefined>(undefined);
+	const [previews, setPreviews] = useState<Partial<Record<InstallTarget, InstallJob>>>({});
 	const [inspectedTargets, setInspectedTargets] = useState<Partial<Record<InstallTarget, boolean>>>({});
 	const [isStarting, setIsStarting] = useState(false);
 	const [startError, setStartError] = useState<string | undefined>(undefined);
@@ -125,7 +117,7 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 				});
 				if (generation !== generationRef.current) return;
 				if (error || !data) return; // transient — try again next tick
-				setJob(data as InstallJobWithNotice);
+				setJob(data);
 				if (isActiveInstallJob(data)) return;
 				stopPolling();
 				settleTelemetry(polledTarget, data.status);
@@ -145,7 +137,7 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 				params: { path: { target: nextTarget } },
 			});
 			if (error || !data) return;
-			setPreviews((current) => ({ ...current, [nextTarget]: data as InstallJobWithNotice }));
+			setPreviews((current) => ({ ...current, [nextTarget]: data }));
 		} catch {
 			// The requirements gate remains usable if plan inspection fails. The
 			// POST action will still surface its own concrete error when selected.
@@ -176,7 +168,7 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 				settleTelemetry(nextTarget, undefined, { errorCode: apiErrorCode(error) });
 				throw apiErrorException(error, "Could not start the install.");
 			}
-			setJob(data as InstallJobWithNotice);
+			setJob(data);
 			if (isActiveInstallJob(data)) poll(nextTarget);
 			else {
 				settleTelemetry(nextTarget, data.status);
@@ -252,12 +244,11 @@ export function InstallDependencyDialog({
 	};
 
 	const title = harnessBlocking && !gitBlocking && !tmuxBlocking ? t("startup.blockedTitleAgent") : t("startup.blockedTitleDependency");
-	const installRow = (target: InstallTarget, label: string, purpose: string, notice?: string) => (
+	const installRow = (target: InstallTarget, label: string, purpose: string) => (
 		<InstallRow
 			key={target}
 			label={label}
 			purpose={purpose}
-			notice={notice}
 			job={install.jobFor(target)}
 			planChecked={install.inspectionFinished(target)}
 			succeeded={install.succeeded(target)}
@@ -316,7 +307,6 @@ export function InstallDependencyDialog({
 										option.target,
 										option.label,
 										t(AGENT_INSTALL_DESCRIPTION_KEYS[option.target]),
-										option.target === "opencode-v2" ? install.jobFor("opencode-v2")?.notice : undefined,
 									),
 								)}
 							</div>
@@ -381,7 +371,6 @@ function RequirementRow({
 function InstallRow({
 	label,
 	purpose,
-	notice,
 	job,
 	planChecked,
 	succeeded,
@@ -393,8 +382,7 @@ function InstallRow({
 }: {
 	label: string;
 	purpose: string;
-	notice?: string;
-	job: InstallJobWithNotice | undefined;
+	job: InstallJob | undefined;
 	planChecked: boolean;
 	succeeded: boolean;
 	/** The install request is out; the daemon hasn't answered yet. */
@@ -431,7 +419,6 @@ function InstallRow({
 
 	const detail = succeeded ? null : (
 		<>
-			{notice && !running ? <p className="text-caption text-warning" role="status">{notice}</p> : null}
 			{running && runningDetail ? (
 				<p className="break-all text-caption text-settings-muted" role="status">{runningDetail}</p>
 			) : null}
@@ -455,7 +442,7 @@ function InstallRow({
 			) : null}
 		</>
 	);
-	const hasDetail = !succeeded && Boolean((notice && !running) || running || unsupported || error || failed);
+	const hasDetail = !succeeded && Boolean(running || unsupported || error || failed);
 
 	return (
 		<RequirementRow label={label} purpose={purpose} detail={hasDetail ? detail : undefined}>

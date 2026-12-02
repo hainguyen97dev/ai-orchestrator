@@ -4,17 +4,17 @@ import type { components } from "../../api/schema";
 // reviewer-only tool must not become a valid worker, and the daemon rejects
 // anything outside this set.
 //
-// The set itself comes from the daemon rather than being maintained here. The
-// review trigger's request schema is generated from domain.AllReviewerHarnesses,
-// so this union IS the server's list; the array below is checked both directions
-// to prevent hiding newly-added reviewers.
-export type ReviewerHarnessId = NonNullable<components["schemas"]["TriggerReviewRequest"]["harness"]>;
+// The review trigger schema is generated from domain.AllReviewerHarnesses.
+// Keep its supported UI set in sync while retaining forward checks for newly
+// added reviewer harnesses; retired OpenCode values stay excluded for legacy compatibility.
+export type ReviewerHarnessId = Exclude<
+	NonNullable<components["schemas"]["TriggerReviewRequest"]["harness"]>,
+	"opencode" | "opencode-v2"
+>;
 
 const REVIEWER_HARNESS_IDS = [
 	"claude-code",
 	"codex",
-	"opencode",
-	"opencode-v2",
 ] as const satisfies readonly ReviewerHarnessId[];
 
 type UnlistedReviewerHarness = Exclude<ReviewerHarnessId, (typeof REVIEWER_HARNESS_IDS)[number]>;
@@ -26,7 +26,6 @@ export const KNOWN_REVIEWER_HARNESS_IDS: ReadonlySet<string> = new Set(REVIEWER_
 export const WORKER_DEFAULT_REVIEWERS: Readonly<Partial<Record<string, ReviewerHarnessId>>> = {
 	"claude-code": "claude-code",
 	codex: "codex",
-	opencode: "opencode",
 };
 
 export function toReviewerHarnessId(value?: string): ReviewerHarnessId | undefined {

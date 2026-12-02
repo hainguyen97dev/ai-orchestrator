@@ -200,7 +200,7 @@ function commonGetsResponder(
 ) {
   return async (path: string) => {
     if (path === "/api/v1/agents/readiness") {
-      const agents = ["claude-code", "codex", "opencode"].map((id) => agentReadiness(id, id, { canStopTurn: id !== "opencode" }));
+      const agents = ["claude-code", "codex", "gemini"].map((id) => agentReadiness(id, id, { canStopTurn: id !== "gemini" }));
       return { data: { agents } };
     }
     if (path === "/api/v1/agents/{agent}/models") {
@@ -2150,13 +2150,14 @@ describe("SessionInspector PR section", () => {
   it.each([
     { activity: { state: "idle", lastActivityAt: "2026-06-15T10:00:00Z" } },
     { mode: "chat" },
+    // A saved session from a removed harness still renders through the generic fallback.
     { provider: "opencode" },
     { isTerminated: true },
   ] satisfies Partial<WorkspaceSession>[])("hides Stop turn for an ineligible session %j", (overrides) => {
     renderWithQuery(<SessionInspector session={session([pr(7, "open")], {
       mode: "tui", activity: { state: "active", lastActivityAt: "2026-06-15T10:00:00Z" }, ...overrides,
     })} />, undefined, (client) => client.setQueryData(["agent-readiness"], {
-      agents: ["claude-code", "opencode"].map((id) => agentReadiness(id, id, { canStopTurn: id === "claude-code" })),
+      agents: ["claude-code", "gemini"].map((id) => agentReadiness(id, id, { canStopTurn: id === "claude-code" })),
     }));
     expect(screen.queryByRole("button", { name: "Stop turn" })).not.toBeInTheDocument();
   });
@@ -3638,7 +3639,7 @@ describe("SessionInspector summary reviews", () => {
   it("labels the default reviewer with its display name, not the raw id", async () => {
     getMock.mockImplementation(async (path: string) => {
       if (path === "/api/v1/agents/readiness") {
-        const agents = ["claude-code", "codex", "opencode"].map((id) => agentReadiness(id));
+        const agents = ["claude-code", "codex", "gemini"].map((id) => agentReadiness(id));
         return { data: { agents } };
       }
       if (path === "/api/v1/sessions/{sessionId}/workspace/manifest") {
@@ -3716,7 +3717,7 @@ describe("SessionInspector summary reviews", () => {
   it("configures session auto-review and keeps manual controls available", async () => {
     getMock.mockImplementation(async (path: string) => {
       if (path === "/api/v1/agents/readiness") {
-        const agents = ["claude-code", "codex", "opencode"].map((id) => agentReadiness(id));
+        const agents = ["claude-code", "codex", "gemini"].map((id) => agentReadiness(id));
         return { data: { agents } };
       }
       if (path === "/api/v1/sessions/{sessionId}/reviews") {
@@ -3854,7 +3855,7 @@ describe("SessionInspector summary reviews", () => {
     };
     getMock.mockImplementation(async (path: string) => {
       if (path === "/api/v1/agents/readiness") {
-        const agents = ["claude-code", "codex", "opencode"].map((id) => agentReadiness(id));
+        const agents = ["claude-code", "codex", "gemini"].map((id) => agentReadiness(id));
         return { data: { agents } };
       }
       if (path === "/api/v1/sessions/{sessionId}/reviews") {
@@ -4534,14 +4535,14 @@ describe("SessionInspector summary reviews", () => {
 
     await openReviewerMenu("Agent");
     await userEvent.click(
-      await screen.findByRole("menuitemradio", { name: /^opencode$/i }),
+      await screen.findByRole("menuitemradio", { name: /^claude-code$/i }),
     );
     await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         "/api/v1/sessions/{sessionId}/reviews/switch",
         {
           params: { path: { sessionId: "sess-1" } },
-          body: { harness: "opencode" },
+          body: { harness: "claude-code" },
         },
       ),
     );
@@ -4553,7 +4554,7 @@ describe("SessionInspector summary reviews", () => {
       "/api/v1/sessions/{sessionId}/reviews/trigger",
       {
         params: { path: { sessionId: "sess-1" } },
-        body: { harness: "opencode" },
+        body: { harness: "claude-code" },
       },
     );
   });
@@ -5147,9 +5148,9 @@ describe("SessionInspector summary reviews", () => {
         return {
           data: {
             agentId: agent,
-            selectionMode: agent === "opencode" ? "text" : "catalog",
+            selectionMode: agent === "claude-code" ? "text" : "catalog",
             models: [],
-            allowCustom: agent === "opencode",
+            allowCustom: agent === "claude-code",
             source: "manual",
             fetchedAt: "2026-08-30T00:00:00Z",
             stale: false,
@@ -5169,19 +5170,19 @@ describe("SessionInspector summary reviews", () => {
     await openReviewsSection();
 
     await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^opencode$/i }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^claude-code$/i }));
 
     await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         "/api/v1/sessions/{sessionId}/reviews/switch",
         {
           params: { path: { sessionId: "sess-1" } },
-          body: { harness: "opencode" },
+          body: { harness: "claude-code" },
         },
       ),
     );
-    expect(screen.queryByRole("menuitem", { name: /^custom opencode model$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: /custom opencode/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^custom claude-code model$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /custom claude-code/i })).not.toBeInTheDocument();
     expect(postCallsFor("/api/v1/sessions/{sessionId}/reviews/switch")).toHaveLength(1);
   });
 
@@ -5189,7 +5190,7 @@ describe("SessionInspector summary reviews", () => {
     getMock.mockImplementation(async (path: string, options?: { params?: { path?: { agent?: string } } }) => {
       if (path === "/api/v1/agents/{agent}/models") {
         const agent = options?.params?.path?.agent ?? "";
-        if (agent === "opencode") {
+        if (agent === "claude-code") {
           return {
             data: {
               agentId: agent,
@@ -5231,13 +5232,13 @@ describe("SessionInspector summary reviews", () => {
     await openReviewsSection();
 
     await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^opencode$/i }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^claude-code$/i }));
     await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         "/api/v1/sessions/{sessionId}/reviews/switch",
         {
           params: { path: { sessionId: "sess-1" } },
-          body: { harness: "opencode" },
+          body: { harness: "claude-code" },
         },
       ),
     );
@@ -5254,9 +5255,9 @@ describe("SessionInspector summary reviews", () => {
         return {
           data: {
             agentId: agent,
-            selectionMode: agent === "opencode" ? "text" : "catalog",
+            selectionMode: agent === "claude-code" ? "text" : "catalog",
             models: [],
-            allowCustom: agent === "opencode",
+            allowCustom: agent === "claude-code",
             source: "manual",
             fetchedAt: "2026-08-30T00:00:00Z",
             stale: false,
@@ -5276,18 +5277,18 @@ describe("SessionInspector summary reviews", () => {
     await openReviewsSection();
 
     await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^opencode$/i }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^claude-code$/i }));
     await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         "/api/v1/sessions/{sessionId}/reviews/switch",
         {
           params: { path: { sessionId: "sess-1" } },
-          body: { harness: "opencode" },
+          body: { harness: "claude-code" },
         },
       ),
     );
-    expect(screen.queryByRole("menuitem", { name: /^custom opencode model$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: /custom opencode/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^custom claude-code model$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /custom claude-code/i })).not.toBeInTheDocument();
   });
 
   it("keeps the current default reviewer open for model selection", async () => {
@@ -5337,6 +5338,55 @@ describe("SessionInspector summary reviews", () => {
       ),
     );
     expect(postCallsFor("/api/v1/sessions/{sessionId}/reviews/switch")).toHaveLength(1);
+  });
+
+  it("keeps an explicit reviewer visible and lets it return to the resolved default", async () => {
+    mockCommonGets([], "reviewer-pane", [
+      reviewState(3, "needs_review", "sha-1"),
+    ]);
+    postMock.mockResolvedValue({
+      data: { reviewerHandleId: "", reviews: [] },
+      response: { status: 201 },
+    });
+
+    renderWithQuery(
+      <SessionInspector
+        session={sessionWithProvider([pr(3, "open")], "codex")}
+      />,
+    );
+    await openReviewsSection();
+
+    await openReviewerMenu("Agent");
+    expect(screen.getAllByRole("menuitemradio", { name: /codex/i })).toHaveLength(1);
+    expect(
+      screen.getByRole("menuitemradio", { name: /^claude-code$/i }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /^claude-code$/i }));
+
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        "/api/v1/sessions/{sessionId}/reviews/switch",
+        {
+          params: { path: { sessionId: "sess-1" } },
+          body: { harness: "claude-code" },
+        },
+      ),
+    );
+
+    // The save shuts the menu; reopen it for the next pick.
+    await openReviewerMenu("Agent");
+    expect(screen.getAllByRole("menuitemradio", { name: /codex/i })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /codex/i }));
+
+    await waitFor(() =>
+      expect(postMock).toHaveBeenLastCalledWith(
+        "/api/v1/sessions/{sessionId}/reviews/switch",
+        {
+          params: { path: { sessionId: "sess-1" } },
+          body: { harness: undefined },
+        },
+      ),
+    );
   });
 
   it("clears hidden session reviewer config when returning an explicit default-matching reviewer to project default", async () => {
@@ -5397,63 +5447,14 @@ describe("SessionInspector summary reviews", () => {
     postMock.mockResolvedValue({ data: { reviewerHandleId: "", reviews: [] }, response: { status: 200 } });
 
     renderWithQuery(
-      <SessionInspector session={session([pr(3, "open")], { reviewerHarness: "opencode", reviewerConfig: { effort: "high" } })} />,
+      <SessionInspector session={session([pr(3, "open")], { reviewerHarness: "claude-code", reviewerConfig: { effort: "high" } })} />,
     );
     await openReviewsSection();
 
     await openReviewerMenu("Agent");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^opencode$/i }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: /^claude-code$/i }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(postCallsFor("/api/v1/sessions/{sessionId}/reviews/switch")).toHaveLength(0);
-  });
-
-  it("keeps an explicit reviewer visible and lets it return to the resolved default", async () => {
-    mockCommonGets([], "reviewer-pane", [
-      reviewState(3, "needs_review", "sha-1"),
-    ]);
-    postMock.mockResolvedValue({
-      data: { reviewerHandleId: "", reviews: [] },
-      response: { status: 201 },
-    });
-
-    renderWithQuery(
-      <SessionInspector
-        session={sessionWithProvider([pr(3, "open")], "codex")}
-      />,
-    );
-    await openReviewsSection();
-
-    await openReviewerMenu("Agent");
-    expect(screen.getAllByRole("menuitemradio", { name: /codex/i })).toHaveLength(1);
-    expect(
-      screen.getByRole("menuitemradio", { name: /^opencode$/i }),
-    ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("menuitemradio", { name: /^opencode$/i }));
-
-    await waitFor(() =>
-      expect(postMock).toHaveBeenCalledWith(
-        "/api/v1/sessions/{sessionId}/reviews/switch",
-        {
-          params: { path: { sessionId: "sess-1" } },
-          body: { harness: "opencode" },
-        },
-      ),
-    );
-
-    // The save shuts the menu; reopen it for the next pick.
-    await openReviewerMenu("Agent");
-    expect(screen.getAllByRole("menuitemradio", { name: /codex/i })).toHaveLength(1);
-    await userEvent.click(screen.getByRole("menuitemradio", { name: /codex/i }));
-
-    await waitFor(() =>
-      expect(postMock).toHaveBeenLastCalledWith(
-        "/api/v1/sessions/{sessionId}/reviews/switch",
-        {
-          params: { path: { sessionId: "sess-1" } },
-          body: { harness: undefined },
-        },
-      ),
-    );
   });
 
   it("names the PR actually under review, not whichever PR comes first", async () => {

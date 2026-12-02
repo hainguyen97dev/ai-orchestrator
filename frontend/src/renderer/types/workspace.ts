@@ -17,7 +17,7 @@ import type { ReviewerHarnessId } from "../lib/reviewer-harnesses";
 export { toKanbanColumn, toSessionActivity, toSessionStatus };
 export type { KanbanColumn, SessionActivity, SessionActivityState, SessionStatus };
 
-export type AgentProvider = AgentId | "fake";
+export type AgentProvider = AgentId | "fake" | "opencode" | "opencode-v2";
 
 /** A file changed in a worker workspace (drives the review rail). */
 export type ChangedFile = {
@@ -546,6 +546,7 @@ export function orchestratorHealth(workspace: WorkspaceSummary, restarting = fal
 
 export function toAgentProvider(provider?: string): AgentProvider {
 	if (provider === "fake") return provider;
+	if (provider === "opencode" || provider === "opencode-v2") return provider;
 	return AGENT_OPTIONS.find((candidate) => candidate === provider) ?? "codex";
 }
 
