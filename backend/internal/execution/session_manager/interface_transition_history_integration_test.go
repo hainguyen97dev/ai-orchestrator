@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	claudeagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
+	claudeagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/execution/lifecycle"
 	chatsvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/service/chat"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
