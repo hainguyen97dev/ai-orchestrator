@@ -136,7 +136,7 @@
 - [x] **Step 3.** Chạy test shim smoke/approval và so sánh số case với `main`; xác nhận hai Claude live restart test vẫn còn. Sau đó grep backend e2e để không còn harness đã xoá. Xoá `opencode`, `opencodev2`, `opencodeacp`, `opencodev2acp`, `opencodeidentity`, cùng các nhánh opencode ở backend (`service/chat/service.go` có 2 chỗ) và frontend.
 - [x] **Step 4.** Chạy kiểm như CI, commit, review medium, merge và đợi CI. Cập nhật 17 §4: bỏ ghi chú "giữ opencode cho smoke".
 
-## Đợt 4d: Dời vào `backend/integrations/*` (nhánh `feat/p3b-w4d`)
+## Đợt 4d: Dời vào `backend/integrations/*` (nhánh `feat/p3b-w4d`) — hoàn tất
 
 Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit phải qua `scripts/check-import-only-diff.mjs`, chạy GitNexus `impact` trước khi dời.
 
@@ -148,12 +148,20 @@ Làm theo cách của plan đợt 3: `scripts/move-go-package.mjs`, mỗi commit
 | `internal/adapters/chatdriver/claudeacp` | `integrations/claude/claudeacp` |
 | `internal/adapters/agent/codex` | `integrations/codex/codex` |
 | `internal/adapters/chatdriver/codexappserver` | `integrations/codex/codexappserver` |
+| `internal/adapters/chatdriver/codexproto` | `integrations/codex/codexproto` |
+| Codex protocol fixture | `integrations/codex/codexproto` |
 
-- Dời lần lượt Gemini, Claude, Codex, mỗi harness một commit. Dừng báo để người duyệt xem sau mỗi commit dời.
+- [x] Dời lần lượt Gemini, Claude, Codex; mỗi harness một commit import-only. Commit: `4be95e9304`, `d6c1434c3a`, `0af3e5d178` (Codex proto generator fix riêng: `f9adbc137b`).
 - Hạ tầng dùng chung (`agentbase`, `activitystate`, `hookutil`, `chatdriver/acp`, `persistenthost`…) giữ nguyên ở Substrate; ghi vào 17.
 - Giữ `backend/internal/integration` (số ít) cho integration test (`package integration`).
-- Đóng đợt như Task 4 của đợt 3: chạy full test, smoke, `npm run api` (`schema.ts` không được đổi), cập nhật 17 §5 và `docs/fork/README.md`.
-- Tách cập nhật tài liệu và `path-areas.json` khỏi các commit dời.
+- [x] Đóng đợt: kiểm full suite theo danh sách dưới, smoke, `npm run api` (`openapi.yaml` và `schema.ts` không đổi), cập nhật 17 §5, `docs/fork/README.md`, `docs/gemini-cli.md` và `path-areas.json`.
+- [x] Tách cập nhật plan, tài liệu và `path-areas.json` khỏi các commit dời. Các commit tài liệu/path riêng: `75ab1cf295`, `339f2189ff`, `64bc633d67`, `ee1c65c886`.
+- GitNexus `detect-changes --scope compare --base-ref main`: **176 file / 14 symbol / 0 flow, low**. Các thay đổi biểu thị package move/generator và tài liệu; không phát hiện flow bị ảnh hưởng.
+- Credential timeout: `TestProviderModelsSlowCLIReportDoesNotStarveTheProviderRequest` pass trên `main` và nhánh; toàn bộ package Claude/Codex pass trên cả hai.
+- Tmux duplicate session: dọn session stale `TestRuntimeIntegrationDeliversEn-22d2f074`; toàn bộ package tmux pass trên `main` và nhánh. Không còn test nào chỉ đỏ trên nhánh.
+- Regression OpenCode cũ: `TestListAndGetSessionsWithRemovedHarnesses` pass; dùng SQLite fixture 4c, list thấy đủ session và get trả đúng harness gồm `opencode`/`opencode-v2`. Không gọi spawn.
+- `npm run api` pass với `openapi-typescript 7.4.4`; `git diff --exit-code -- backend/internal/httpd/apispec/openapi.yaml frontend/src/api/schema.ts` pass, diff rỗng.
+- Kiểm cuối: Go build/vet, frontend typecheck, Product UI, docs i18n/test/build, smoke, Electron boundary, feature-map/DDD consistency đều pass. Ngoại lệ đã biết: full frontend Vitest có lỗi ngày build `May 7`/`May 6` và một lỗi queue ở `artifact-snapshots` (chạy riêng pass 14/14); golangci-lint còn hai `unconvert` ở `procmem`; scripts test vướng `mapfile` trên macOS Bash 3.2; `check_areas.py` còn 8 dead glob có sẵn. Không có lỗi 4d còn lại.
 
 ## Kiểm cuối mỗi đợt (chạy tuần tự)
 
