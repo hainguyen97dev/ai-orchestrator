@@ -31,6 +31,7 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 - L1 F-02 đợt 4c (2026-12-01): chỉ còn Claude Code, Codex và Gemini cho spawn/chọn harness. Chuyển e2e shim smoke và approval sang Claude ACP; giữ hai live Claude restart test, bỏ hai test OpenCode trùng lặp cùng hai Cursor live test đã lỗi thời từ 4a. Đã xoá adapter, chat driver, reviewer, installer, provider và nhánh frontend riêng của OpenCode/OpenCode-v2. Session cũ vẫn đọc, liệt kê, mở và hiện bằng nhãn/icon fallback; giữ wheel PageUp/PageDown và bảo vệ tiến trình OpenCode khỏi sleep cho session/process cũ còn chạy. Spawn harness cũ bị từ chối. Không đổi DB hay route API; OpenAPI chỉ bớt giá trị enum.
 - L1 F-17 (2026-11-30): đã gỡ telemetry gửi PostHog/Sentry; giữ telemetry local qua `LocalSQLiteSink` và `AO_TELEMETRY_EVENTS`.
 - P3b đợt 4d: đã dời adapter và chat driver còn lại vào `backend/integrations/{claude,codex,gemini}`, gồm cả live test `geminiacp`; merge vào `main` tại `d5fd690347`. Hạ tầng dùng chung vẫn ở AO Substrate.
+- P3b hoàn tất (2026-12-02). Việc còn treo cho phase tiếp theo: F-03 cần chốt và thiết kế ACL trước khi tách các dependents khỏi provider; `internal/service/report` cần chốt owner/scope vì feature map ghi nhận khả năng trùng QualityGate/Artifact.
 
 ## Quyết định đã chốt
 
