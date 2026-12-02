@@ -80,7 +80,7 @@
     "uiRoutes": [],
     "tables": ["session_import_messages"] },
   { "id": "F-17", "name": "Telemetry, Sentry, PostHog", "bc": "audit (local)", "ui": "—", "action": "Xoá remote, giữ local (K5)",
-    "packages": ["internal/adapters/telemetry/...", "internal/telemetrymeta", "internal/deliverytelemetry", "internal/observe/sentryobs"],
+    "packages": ["internal/adapters/telemetry/...", "internal/telemetrymeta", "internal/deliverytelemetry", "platform/observability"],
     "httpPrefixes": ["/api/v1/telemetry"],
     "uiRoutes": [],
     "tables": ["telemetry_event", "telemetry_lifetime_sessions", "session_telemetry"] },

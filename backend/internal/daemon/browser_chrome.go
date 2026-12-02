@@ -9,10 +9,10 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/config"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/controllers"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/observe/sentryobs"
 	browsersvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/browser"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/browserchrome"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/browserruntime"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 // chromeMode wires the Chrome extension runtime: its broker, the per-session

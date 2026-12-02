@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/observe/sentryobs"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 )
 
 func searchContentPaths(t *testing.T, svc *Service, query string) ([]string, []WorkspaceContentHit) {

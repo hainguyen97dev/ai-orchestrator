@@ -45,7 +45,6 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/lifecyclelog"
 	notificationsvc "github.com/hainguyen97dev/ai-orchestrator/backend/internal/notification"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/notification/notify"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/observe/sentryobs"
 	usagepipeline "github.com/hainguyen97dev/ai-orchestrator/backend/internal/observe/usage"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/provider/agentaccount"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/provider/agentaccounts"
@@ -87,6 +86,7 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/skill/skillassets"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/terminal"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/observability"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/platform/persistence/sqlite"
 )
 
