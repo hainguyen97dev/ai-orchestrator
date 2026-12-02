@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { aoBridge } from "../../lib/bridge";
 import type { ConversationActivity } from "../../types/conversation";
 import { ElicitationDock } from "./ElicitationDock";
-import codexInput from "../../../../../backend/internal/adapters/chatdriver/codexappserver/testdata/user_input.json";
+import codexInput from "../../../../../backend/integrations/codex/codexappserver/testdata/user_input.json";
 
 function activity(detail: ConversationActivity["detail"]): ConversationActivity {
 	return {

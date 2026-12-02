@@ -20,7 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
-	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
+	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/modelcatalog"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/agentlaunch"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/artifact/attachmentstore"

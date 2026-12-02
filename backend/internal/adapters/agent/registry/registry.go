@@ -7,9 +7,9 @@ import (
 	"fmt"
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/gemini/gemini"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )

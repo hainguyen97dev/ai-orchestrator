@@ -21,10 +21,10 @@ import (
 	"github.com/google/uuid"
 
 	claudecodeagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/claude/claudecode"
+	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codex"
+	"github.com/hainguyen97dev/ai-orchestrator/backend/integrations/codex/codexappserver"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/binaryutil"
-	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/modelcatalog"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/persistenthost"
 	chatdriverregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/runtime/runtimeselect"
