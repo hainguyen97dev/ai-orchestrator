@@ -85,7 +85,6 @@ type harnessProbeSpec struct {
 var harnessProbeSpecs = map[string]harnessProbeSpec{
 	"claude-code": {BinaryName: "claude", VersionArg: "--version"},
 	"codex":       {BinaryName: "codex", VersionArg: "--version"},
-	"opencode":    {BinaryName: "opencode", VersionArg: "--version"},
 }
 
 func newDoctorCommand(ctx *commandContext) *cobra.Command {

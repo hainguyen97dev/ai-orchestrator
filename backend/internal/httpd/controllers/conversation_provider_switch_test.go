@@ -227,7 +227,7 @@ func (permissionModesChatService) PermissionModes(_ context.Context, harness dom
 	switch harness {
 	case domain.HarnessGemini:
 		return []ports.PermissionMode{ports.PermissionModeBypassPermissions}, nil
-	case domain.HarnessOpenCode:
+	case domain.HarnessCodex:
 		return []ports.PermissionMode{ports.PermissionModeDefault}, nil
 	}
 	return nil, ports.ErrChatUnsupported
@@ -302,8 +302,8 @@ func TestUnavailableChatAgentsRouteListsMissingAdapters(t *testing.T) {
 
 func TestChatPermissionModesRouteListsEachAgentsModes(t *testing.T) {
 	status, body := providerSwitchRouteRequest(t, &permissionModesChatService{}, http.MethodGet,
-		"/agents/chat/permission-modes?agents=gemini,opencode,unknown", "")
-	want := `{"agents":[{"agent":"gemini","modes":["bypass-permissions"]},{"agent":"opencode","modes":["default"]}]}`
+		"/agents/chat/permission-modes?agents=gemini,unknown", "")
+	want := `{"agents":[{"agent":"gemini","modes":["bypass-permissions"]}]}`
 	if status != http.StatusOK || string(bytes.TrimSpace(body)) != want {
 		t.Fatalf("permission modes = %d %s\nwant 200 %s", status, body, want)
 	}

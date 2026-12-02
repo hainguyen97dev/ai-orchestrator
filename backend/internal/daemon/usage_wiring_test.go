@@ -28,7 +28,6 @@ func TestUsagePipelineWatchRootsIncludesCodexWrites(t *testing.T) {
 		ClaudeProjects: t.TempDir(),
 		CodexSessions:  codexSessions,
 		CodexArchived:  t.TempDir(),
-		OpenCodeData:   t.TempDir(),
 	}
 	watcher, err := usagepipeline.NewTranscriptWatcher(
 		context.Background(), usagePipelineWatchRoots(roots),

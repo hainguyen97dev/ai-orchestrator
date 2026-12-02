@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
 	agentregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/registry"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/provider/providerkeys"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
@@ -19,12 +18,9 @@ import (
 )
 
 const (
-	defaultDisplayReadinessTTL  = 5 * time.Minute
-	defaultLaunchReadinessTTL   = 30 * time.Second
-	defaultInstallCheckTimeout  = 2 * time.Second
-	opencodeInstallCheckTimeout = 12 * time.Second
-
-	opencodeV2MigrationTimeout = 30 * time.Minute
+	defaultDisplayReadinessTTL = 5 * time.Minute
+	defaultLaunchReadinessTTL  = 30 * time.Second
+	defaultInstallCheckTimeout = 2 * time.Second
 	defaultAuthCheckTimeout    = 10 * time.Second
 	defaultReadinessWorkers    = 4
 )
@@ -577,12 +573,6 @@ func (c *readinessCoordinator) runCheck(id string, purpose domain.AgentReadiness
 func (c *readinessCoordinator) checkInstallation(item agentregistry.HarnessAgent, presenceOnly bool) (domain.AgentInstallationObservation, bool) {
 	attempted := c.now()
 	timeout := c.installTimeout
-	if timeout == defaultInstallCheckTimeout {
-		switch item.Harness {
-		case domain.HarnessOpenCode, domain.HarnessOpenCodeV2:
-			timeout = opencodeInstallCheckTimeout
-		}
-	}
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 	var path string
@@ -602,14 +592,6 @@ func (c *readinessCoordinator) checkInstallation(item agentregistry.HarnessAgent
 	}
 	if errors.Is(err, ports.ErrAgentBinaryNotFound) {
 		return successfulInstallation(attempted, domain.AgentInstallationNotInstalled, domain.AgentReadinessReasonNotInstalled, item.Manifest.Name+" is not installed."), false
-	}
-	var incompatibleVersion *opencode.IncompatibleVersionError
-	if errors.As(err, &incompatibleVersion) {
-		message := item.Manifest.Name + " is not installed."
-		if replaced := incompatibleVersion.ReplacedOpenCode1Message(); replaced != "" {
-			message = replaced
-		}
-		return successfulInstallation(attempted, domain.AgentInstallationNotInstalled, domain.AgentReadinessReasonNotInstalled, message), false
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return failedInstallation(attempted, domain.AgentReadinessReasonInstallCheckTimeout, "Installation check timed out."), true
@@ -650,12 +632,6 @@ func (c *readinessCoordinator) checkAuthentication(item agentregistry.HarnessAge
 		return successfulAuthentication(attempted, domain.AgentAuthenticationUnknown, domain.AgentReadinessReasonAuthCheckUnsupported, "Authentication checks are not supported for this harness."), false
 	}
 	timeout := c.authTimeout
-	if timeout == defaultAuthCheckTimeout {
-		if item.Harness == domain.HarnessOpenCodeV2 {
-			// First-use migration needs its own budget; the adapter bounds its auth CLI separately.
-			timeout = opencodeV2MigrationTimeout
-		}
-	}
 	ctx, cancel := context.WithTimeout(evidenceCtx, timeout)
 	defer cancel()
 	var status ports.AgentAuthStatus

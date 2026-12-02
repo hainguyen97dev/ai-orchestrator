@@ -46,7 +46,7 @@ func TestPermissionConfigOptions(t *testing.T) {
 		if input[0].Choices[0].PermissionMode != "" {
 			t.Fatal("mutated provider catalog")
 		}
-		if other := permissionConfigOptions(domain.HarnessOpenCode, input); other[0].Choices[0].PermissionMode != "" {
+		if other := permissionConfigOptions(domain.HarnessCodex, input); other[0].Choices[0].PermissionMode != "" {
 			t.Fatal("mapped unknown provider")
 		}
 		input[0].ID = "model"
@@ -56,51 +56,6 @@ func TestPermissionConfigOptions(t *testing.T) {
 	}
 }
 
-func TestPermissionConfigOptionsLabelsOpenCodeTiers(t *testing.T) {
-	// AO injects these as OpenCode agents; build and plan are OpenCode's own
-	// execution modes and must stay out of the approvals vocabulary.
-	for _, harness := range []domain.AgentHarness{domain.HarnessOpenCode, domain.HarnessOpenCodeV2} {
-		for _, tc := range []struct {
-			value string
-			mode  domain.PermissionMode
-			label string
-		}{
-			{"ao-default", domain.PermissionModeDefault, "Use agent permissions"},
-			{"ao-accept-edits", domain.PermissionModeAcceptEdits, "Accept edits"},
-			{"ao-auto", domain.PermissionModeAuto, "Auto-approve"},
-			{"ao-bypass", domain.PermissionModeBypassPermissions, "Bypass permissions"},
-			{"build", "", "build"},
-			{"plan", "", "plan"},
-		} {
-			t.Run(string(harness)+"/"+tc.value, func(t *testing.T) {
-				input := []ports.ChatConfigOption{{
-					ID:      "mode",
-					Current: ports.ChatConfigOptionValue{Select: tc.value},
-					Choices: []ports.ChatConfigOptionChoice{{Value: tc.value, Name: tc.value}},
-				}}
-				got := permissionConfigOptions(harness, input)
-				if got[0].Choices[0].PermissionMode != tc.mode || got[0].Choices[0].Name != tc.label {
-					t.Fatalf("%s -> (%q, %q), want (%q, %q)",
-						tc.value, got[0].Choices[0].PermissionMode, got[0].Choices[0].Name, tc.mode, tc.label)
-				}
-				settings, _ := settingsFromConfigOptions(
-					domain.ConversationSettings{ApprovalMode: domain.PermissionModeDefault}, got)
-				want := tc.mode
-				if want == "" {
-					want = domain.PermissionModeDefault
-				}
-				if settings.ApprovalMode != want {
-					t.Fatalf("%s settings = %q, want %q", tc.value, settings.ApprovalMode, want)
-				}
-				if input[0].Choices[0].Name != tc.value {
-					t.Fatal("mutated provider catalog")
-				}
-			})
-		}
-	}
-}
-
-// Copilot's catalog exactly as copilot --acp 1.0.93 advertises it.
 func copilotCatalog() []ports.ChatConfigOption {
 	const uri = "https://agentclientprotocol.com/protocol/session-modes#"
 	return []ports.ChatConfigOption{

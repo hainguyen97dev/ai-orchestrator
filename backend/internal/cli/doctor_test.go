@@ -429,7 +429,6 @@ func TestDoctorTextOutputIsGrouped(t *testing.T) {
 		// Agent harnesses section — spot-check original three plus new additions.
 		"Agent harnesses:\nWARN claude-code:",
 		"WARN codex:",
-		"WARN opencode:",
 		"WARN gemini:",
 		"GitHub:\nWARN github-token:",
 		"GitLab:\nWARN gitlab-token:",
@@ -466,29 +465,29 @@ func TestDoctorAllHarnessesPresent(t *testing.T) {
 }
 
 // TestDoctorNewVersionedHarnessPassesWithVersion verifies that a Tier-B
-// harness with a --version flag (e.g. opencode) resolves and reports correctly.
+// harness with a --version flag (e.g. claude-code) resolves and reports correctly.
 func TestDoctorNewVersionedHarnessPassesWithVersion(t *testing.T) {
 	setConfigEnv(t)
 	c := doctorContext(t,
 		map[string]string{
-			"git":      "/bin/git",
-			"opencode": "/usr/local/bin/opencode",
+			"git":    "/bin/git",
+			"claude": "/usr/local/bin/claude",
 		},
 		func(_ context.Context, name string, args ...string) ([]byte, error) {
 			if name == "/bin/git" {
 				return []byte("git version 2.43.0\n"), nil
 			}
-			if name == "/usr/local/bin/opencode" && len(args) == 1 && args[0] == "--version" {
-				return []byte("opencode 0.3.12\n"), nil
+			if name == "/usr/local/bin/claude" && len(args) == 1 && args[0] == "--version" {
+				return []byte("2.1.12\n"), nil
 			}
 			t.Fatalf("unexpected command: %s %v", name, args)
 			return nil, nil
 		},
 	)
 
-	check := findDoctorCheck(t, c.runDoctor(context.Background()), "opencode")
-	if check.Level != doctorPass || !strings.Contains(check.Message, "opencode 0.3.12") {
-		t.Fatalf("opencode check = %+v, want PASS with version string", check)
+	check := findDoctorCheck(t, c.runDoctor(context.Background()), "claude-code")
+	if check.Level != doctorPass || !strings.Contains(check.Message, "2.1.12") {
+		t.Fatalf("claude check = %+v, want PASS with version string", check)
 	}
 
 }
@@ -794,7 +793,7 @@ func TestDoctorTrustsDaemonForInstalledHarness(t *testing.T) {
 		case "/readyz":
 			_, _ = fmt.Fprintf(w, `{"status":"ready","service":"agent-orchestrator-daemon","pid":%d}`, os.Getpid())
 		case "/api/v1/agents/readiness/ensure":
-			_, _ = io.WriteString(w, readinessAgentsJSON("gemini", "installed", "unauthorized"))
+			_, _ = io.WriteString(w, readinessAgentsJSON("claude-code", "installed", "unauthorized"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -808,8 +807,8 @@ func TestDoctorTrustsDaemonForInstalledHarness(t *testing.T) {
 	c.deps.ProcessAlive = func(int) bool { return true }
 	checks := c.runDoctor(context.Background())
 
-	if check := findDoctorCheck(t, checks, "gemini"); check.Level != doctorPass || !strings.Contains(check.Message, "installed according to the running daemon") {
-		t.Fatalf("gemini check = %+v, want PASS from the daemon's inventory", check)
+	if check := findDoctorCheck(t, checks, "claude-code"); check.Level != doctorPass || !strings.Contains(check.Message, "installed according to the running daemon") {
+		t.Fatalf("claude check = %+v, want PASS from the daemon's inventory", check)
 	}
 	if check := findDoctorCheck(t, checks, "codex"); check.Level != doctorWarn || !strings.Contains(check.Message, "not found in PATH") {
 		t.Fatalf("codex check = %+v, want WARN missing binary", check)
@@ -843,7 +842,7 @@ func TestDoctorSaysWhenDaemonAgentListIsUnavailable(t *testing.T) {
 	if check := findDoctorCheck(t, checks, "agent-inventory"); check.Level != doctorWarn || !strings.Contains(check.Message, "this shell's PATH only") {
 		t.Fatalf("agent-inventory check = %+v, want WARN naming the fallback", check)
 	}
-	if check := findDoctorCheck(t, checks, "gemini"); check.Level != doctorWarn {
-		t.Fatalf("gemini check = %+v, want the PATH fallback", check)
+	if check := findDoctorCheck(t, checks, "claude-code"); check.Level != doctorWarn {
+		t.Fatalf("claude check = %+v, want the PATH fallback", check)
 	}
 }

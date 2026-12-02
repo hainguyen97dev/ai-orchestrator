@@ -55,15 +55,15 @@ func TestManagedCleanupRetainsDetachedNativeProcessRelease(t *testing.T) {
 func TestBrewCleanupRetainsDetachedProviderHub(t *testing.T) {
 	s, ran := updateWhileRunningService(t, nil)
 	s.SetHarnessUpdateObserver(&updateObserverStub{})
-	s.deferredCleanups = map[Target]string{TargetOpencode: "anomalyco/tap/opencode"}
+	s.deferredCleanups = map[Target]string{TargetCodex: "openai/codex"}
 	alive := true
 	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, out, _ io.Writer) error {
 		text := "1 /usr/local/bin/ao\n"
 		if argv[0] == "ps" && alive {
-			text = "/opt/homebrew/Cellar/anomalyco/tap/opencode/1.2.0/bin/opencode --provider-hub\n"
+			text = "/opt/homebrew/Cellar/openai/codex/1.2.0/bin/codex --provider-hub\n"
 		}
 		if len(argv) > 1 && argv[1] == "--cellar" {
-			text = "/opt/homebrew/Cellar/anomalyco/tap/opencode\n"
+			text = "/opt/homebrew/Cellar/openai/codex\n"
 		}
 		if len(argv) > 0 && argv[0] == "ps" && !strings.HasPrefix(text, "1 ") {
 			text = "123 " + text
@@ -217,12 +217,12 @@ func TestBrewCleanupRetainsMutableScriptLauncher(t *testing.T) {
 	s.SetHarnessUpdateObserver(&updateObserverStub{})
 	s.deferredCleanups = map[Target]string{}
 	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/opt/homebrew/bin/opencode"}, nil
+		return VerifyResult{ResolvedPath: "/opt/homebrew/bin/codex"}, nil
 	})
 	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, out, _ io.Writer) error {
-		text := "node /opt/homebrew/bin/opencode\n"
+		text := "node /opt/homebrew/bin/codex\n"
 		if len(argv) > 1 && argv[1] == "--cellar" {
-			text = "/opt/homebrew/Cellar/anomalyco/tap/opencode\n"
+			text = "/opt/homebrew/Cellar/openai/codex\n"
 		}
 		if len(argv) > 0 && argv[0] == "ps" && !strings.HasPrefix(text, "1 ") {
 			text = "123 " + text

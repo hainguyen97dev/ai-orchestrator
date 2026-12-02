@@ -18,7 +18,7 @@ func TestRemovedHarnessProjectConfigDoesNotBreakProjectReads(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	manager := project.NewWithDeps(project.Deps{Store: store})
 
-	for _, id := range []string{"definitely-not-a-harness", "cursor"} {
+	for _, id := range []string{"definitely-not-a-harness", "cursor", "opencode", "opencode-v2"} {
 		t.Run(id, func(t *testing.T) {
 			path := t.TempDir()
 			record := domain.ProjectRecord{

@@ -15,33 +15,15 @@ import (
 )
 
 func TestModelCommandUsesProjectWorkingDirectory(t *testing.T) {
-	cmd := modelCommand(context.Background(), "agent", []string{"models"}, "/work/project", map[string]string{"OPENCODE_CONFIG": "/project/opencode.json"})
+	cmd := modelCommand(context.Background(), "agent", []string{"models"}, "/work/project", map[string]string{"AO_TEST_CONFIG": "/project/config.json"})
 	if cmd.Dir != "/work/project" {
 		t.Fatalf("Dir = %q, want /work/project", cmd.Dir)
 	}
 	if cmd.WaitDelay != commandTerminationWait {
 		t.Fatalf("WaitDelay = %s, want %s", cmd.WaitDelay, commandTerminationWait)
 	}
-	if !environmentContains(cmd.Env, "OPENCODE_CONFIG=/project/opencode.json") {
+	if !environmentContains(cmd.Env, "AO_TEST_CONFIG=/project/config.json") {
 		t.Fatalf("Env does not contain project override: %#v", cmd.Env)
-	}
-}
-
-// OpenCode 2.0.14 exits 0 with no output the first time `models` runs in a
-// folder, so every new project started with a failed, empty catalog.
-func TestOpenCodeV2RetriesEmptyFirstRunInNewFolder(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "opencode2")
-	script := "#!/bin/sh\nif [ ! -f seen ]; then : > seen; exit 0; fi\nprintf 'anthropic/claude-opus-5-5\\n'\n"
-	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	env := map[string]string{"HOME": t.TempDir(), "XDG_CACHE_HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()}
-	catalog, err := discoverCommandCatalog(context.Background(), "opencode-v2", binary, t.TempDir(), env, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(catalog.Models) != 1 || catalog.Models[0].ID != "anthropic/claude-opus-5-5" {
-		t.Fatalf("models = %#v, want the second run's list", catalog.Models)
 	}
 }
 
@@ -83,13 +65,13 @@ func TestModelDiscoveryErrorExplainsTimeout(t *testing.T) {
 func TestModelDiscoveryErrorSurfacesCommandOutput(t *testing.T) {
 	// A live-exit failure must carry the CLI's own stderr so an "exit status 1"
 	// is diagnosable; ANSI is stripped and whitespace collapsed to one line.
-	err := modelDiscoveryError(context.Background(), "opencode", errors.New("exit status 1"),
-		[]byte("\x1b[31mError:\x1b[0m Configuration is invalid at\n  /x/opencode.json: bad file reference\n"))
+	err := modelDiscoveryError(context.Background(), "test-agent", errors.New("exit status 1"),
+		[]byte("\x1b[31mError:\x1b[0m Configuration is invalid at\n  /x/config.json: bad file reference\n"))
 	msg := err.Error()
-	if !strings.Contains(msg, "opencode model discovery: exit status 1") {
+	if !strings.Contains(msg, "test-agent model discovery: exit status 1") {
 		t.Fatalf("error = %q, want wrapped exit status", err)
 	}
-	if !strings.Contains(msg, "Configuration is invalid at /x/opencode.json: bad file reference") {
+	if !strings.Contains(msg, "Configuration is invalid at /x/config.json: bad file reference") {
 		t.Fatalf("error = %q, want single-line command output", err)
 	}
 	if strings.Contains(msg, "\x1b[") {
@@ -97,31 +79,8 @@ func TestModelDiscoveryErrorSurfacesCommandOutput(t *testing.T) {
 	}
 }
 
-func TestOpenCodeCredentialPresenceUnlocksProvider(t *testing.T) {
-	base := map[string]string{"EXISTING": "1"}
-	got := withOpenCodeCredentialPresence(base, "anthropic_api_key")
-	if got["ANTHROPIC_API_KEY"] != modelDiscoveryPresenceValue {
-		t.Fatalf("ANTHROPIC_API_KEY = %q, want presence placeholder", got["ANTHROPIC_API_KEY"])
-	}
-	if got["EXISTING"] != "1" {
-		t.Fatalf("existing env not preserved: %v", got)
-	}
-	// The caller's map must not be mutated (it may be reused/cached).
-	if _, leaked := base["ANTHROPIC_API_KEY"]; leaked {
-		t.Fatalf("input env was mutated: %v", base)
-	}
-}
-
-func TestOpenCodeCredentialPresenceUnknownTypeIsNoop(t *testing.T) {
-	base := map[string]string{"EXISTING": "1"}
-	got := withOpenCodeCredentialPresence(base, "not_a_provider")
-	if len(got) != 1 || got["EXISTING"] != "1" {
-		t.Fatalf("unknown credential type must be a no-op, got %v", got)
-	}
-}
-
 func TestModelDiscoveryErrorTailBounded(t *testing.T) {
-	err := modelDiscoveryError(context.Background(), "opencode", errors.New("exit status 1"),
+	err := modelDiscoveryError(context.Background(), "test-agent", errors.New("exit status 1"),
 		[]byte(strings.Repeat("x", discoveryErrorDetailMax*3)))
 	// The detail is the wrapped error plus a bounded, ellipsis-prefixed tail.
 	if detail := discoveryErrorDetail([]byte(strings.Repeat("x", discoveryErrorDetailMax*3))); len([]rune(detail)) != discoveryErrorDetailMax+1 {
@@ -145,31 +104,6 @@ func TestDiscoveryWithoutASignInCheckNeverProbes(t *testing.T) {
 		}
 		if _, err := (Discoverer{}).Discover(context.Background(), ports.AgentModelDiscoveryRequest{AgentID: agentID, Binary: "ao-test-missing-binary"}); errors.Is(err, ports.ErrAgentModelDiscoverySignInRequired) {
 			t.Fatalf("%s discovery was skipped for sign-in", agentID)
-		}
-	}
-}
-
-func TestOpenCodeDiscoveryUsesStableModelsCommandForEachMajor(t *testing.T) {
-	// Must be the bare `models` subcommand. `--pure` is a global flag some
-	// opencode builds reject ("Unrecognized flag: --pure"), which would empty the
-	// picker; the stable contract for both verified majors is `opencode models`
-	// with no rejectable flag.
-	for _, agentID := range []string{"opencode", "opencode-v2"} {
-		spec, ok := commandSpecs[agentID]
-		if !ok {
-			t.Errorf("%s has no discovery command", agentID)
-			continue
-		}
-		if len(spec.args) != 1 || spec.args[0] != "models" {
-			t.Errorf("%s discovery args = %q, want [models]", agentID, spec.args)
-		}
-		models, err := spec.parser([]byte("anthropic/claude-sonnet-4-6\nopenai/gpt-5.4\n"))
-		if err != nil || len(models) != 2 || models[0].ID != "anthropic/claude-sonnet-4-6" || models[1].ID != "openai/gpt-5.4" {
-			t.Errorf("%s parsed models = %#v, %v", agentID, models, err)
-		}
-		base := Base(agentID)
-		if !base.AllowCustom || base.CustomModelEntry != ports.CustomModelEntryDirect {
-			t.Errorf("%s custom model policy = (%v, %q), want direct", agentID, base.AllowCustom, base.CustomModelEntry)
 		}
 	}
 }
@@ -274,7 +208,6 @@ func TestCustomModelEntryPolicy(t *testing.T) {
 	}{
 		{agent: "claude-code", wantEntryMode: "direct", wantSelection: ports.ModelSelectionCatalog},
 		{agent: "codex", wantEntryMode: "direct", wantSelection: ports.ModelSelectionCatalog},
-		{agent: "opencode", wantEntryMode: "direct", wantSelection: ports.ModelSelectionCatalog},
 	}
 
 	for _, tc := range tests {
@@ -447,6 +380,25 @@ func TestParseJSONModelsUsesModelMapKeysAsSelectableIDs(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "kimi-code/kimi-for-coding" || got[0].Label != "K2.7 Coding" || got[0].Provider != "managed:kimi-code" {
 		t.Fatalf("models = %#v, want provider-qualified Kimi config alias", got)
+	}
+}
+
+func TestJSONModelsInheritProviderWithoutOverwritingExplicitProvider(t *testing.T) {
+	models, err := parseJSONModels([]byte(`{"providers":[{"id":"outer","models":[{"id":"native-model"},{"id":"custom-model","provider":"custom"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("models = %#v", models)
+	}
+	for _, model := range models {
+		want := "outer"
+		if model.ID == "custom-model" {
+			want = "custom"
+		}
+		if model.Provider != want {
+			t.Errorf("model = %#v, want provider %s", model, want)
+		}
 	}
 }
 

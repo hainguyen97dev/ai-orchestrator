@@ -34,12 +34,10 @@ func TestOfficialManagedRecipesInstallInsideTheRelease(t *testing.T) {
 		env  map[string]string
 		args []string
 	}{
-		TargetOpencode: {env: map[string]string{"VERSION": "1.19.3"}, args: []string{"--no-modify-path"}},
 		TargetCodex: {env: map[string]string{
 			"CODEX_HOME": dir + "/codex-home", "CODEX_INSTALL_DIR": dir + "/bin",
 			"CODEX_RELEASE": "1.19.3", "CODEX_NON_INTERACTIVE": "1",
 		}},
-		TargetOpencodeV2: {env: map[string]string{"VERSION": "1.19.3"}, args: []string{"--no-modify-path"}},
 	} {
 		t.Run(string(target), func(t *testing.T) {
 			recipe, ok := officialManagedRecipes[target]
@@ -71,77 +69,6 @@ func TestOfficialManagedRecipesInstallInsideTheRelease(t *testing.T) {
 			}
 		})
 	}
-}
-
-// An OpenCode installed with its official installer updates while a session
-// runs it: the installer runs into a release of AO's own, and the user's copy
-// and the running session's files are left alone.
-func TestOfficialInstallerUpdatesBesideARunningSession(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("managed launchers are symlinks on Unix")
-	}
-	root := t.TempDir()
-	s := newTestService("darwin", "bash")
-	s.managedRoot = root
-	s.releases = &releaseStoreStub{}
-	s.sessions = sessionListerStub{sessions: []domain.SessionRecord{{ID: "oc-1", Harness: domain.HarnessOpenCode}}}
-	userCopy := "/Users/me/.opencode/bin/opencode"
-	launcher := filepath.Join(root, "bin", "opencode")
-	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		if target, err := filepath.EvalSymlinks(launcher); err == nil {
-			return VerifyResult{ResolvedPath: launcher, Output: strings.TrimSpace(readFile(target))}, nil
-		}
-		return VerifyResult{ResolvedPath: userCopy, Output: "1.19.2"}, nil
-	})
-	var mu sync.Mutex
-	var scripts []ports.InstallScriptCommand
-	s.installScripts = installScriptRunnerFunc(func(_ context.Context, command ports.InstallScriptCommand, _, _ io.Writer) (ports.InstallScriptResult, error) {
-		mu.Lock()
-		scripts = append(scripts, command)
-		mu.Unlock()
-		// Like opencode.ai/install: $HOME/.opencode/bin/opencode at $VERSION.
-		bin := filepath.Join(envValue(command.Env, "HOME"), ".opencode", "bin")
-		if err := os.MkdirAll(bin, 0o755); err != nil {
-			return ports.InstallScriptResult{}, err
-		}
-		return ports.InstallScriptResult{}, os.WriteFile(filepath.Join(bin, "opencode"), []byte(envValue(command.Env, "VERSION")+"\n"), 0o755)
-	})
-	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, stdout, _ io.Writer) error {
-		if len(argv) == 2 && argv[1] == "--version" {
-			_, err := io.WriteString(stdout, strings.TrimSpace(readFile(argv[0]))+"\n")
-			return err
-		}
-		return nil
-	})
-	s.mu.Lock()
-	s.updateAdvisories = map[Target]UpdateAdvisory{TargetOpencode: {
-		AgentID: string(TargetOpencode), Status: UpdateStatusBehindLatest, LatestVersion: "1.19.3",
-		MaintenanceMethod: "official-installer", CheckedAt: time.Now(),
-	}}
-	s.mu.Unlock()
-
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, ""); err != nil {
-		t.Fatalf("update with a session running = %v, want it to install beside the session", err)
-	}
-	s.workers.Wait()
-	job, _ := s.Status(context.Background(), TargetOpencode)
-	if job.Status != StatusSucceeded {
-		t.Fatalf("job = %+v", job)
-	}
-	if len(scripts) != 1 {
-		t.Fatalf("installer ran %d times", len(scripts))
-	}
-	release := filepath.Join(root, string(TargetOpencode), "versions", "v1")
-	if home := envValue(scripts[0].Env, "HOME"); !strings.HasPrefix(home, release+string(filepath.Separator)) {
-		t.Fatalf("installer HOME = %q, want inside %s", home, release)
-	}
-	if !scripts[0].Isolated {
-		t.Fatal("the installer inherits the daemon's environment, want only the recipe's")
-	}
-	if got := envValue(scripts[0].Env, "VERSION"); got != "1.19.3" {
-		t.Fatalf("installer VERSION = %q, want the advisory's release", got)
-	}
-	assertResolvesInto(t, launcher, release)
 }
 
 // assertResolvesInto fails unless launcher resolves to a file inside release.
@@ -248,6 +175,8 @@ func TestCodexCaskUpdatesWithItsInstallerBesideARunningSession(t *testing.T) {
 	assertResolvesInto(t, launcher, release)
 }
 
+// Reinstall repairs the Codex copy sessions run: AO's release, installed by
+// Codex's own installer at the recorded release, never brew's cask.
 // managedOfficialFixture is a Linux service that updates target with its
 // official installer into AO's releases. The fake installer writes the CLI
 // where the recipe says, reporting the release it was pinned to; sessions run
@@ -287,8 +216,8 @@ func newManagedOfficialFixture(t *testing.T, target Target, userCopy, userVersio
 		f.mu.Lock()
 		f.scripts = append(f.scripts, command)
 		f.mu.Unlock()
-		// The release directory is the private HOME's parent.
-		binary := filepath.Join(filepath.Dir(envValue(command.Env, "HOME")), recipe.binRel)
+		// Codex's installer writes to CODEX_INSTALL_DIR, not the private HOME.
+		binary := filepath.Join(envValue(command.Env, "CODEX_INSTALL_DIR"), filepath.Base(recipe.binRel))
 		if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 			return ports.InstallScriptResult{}, err
 		}
@@ -311,86 +240,71 @@ func (f *managedOfficialFixture) setLatest(latest string) {
 	f.latest = latest
 }
 
-// After AO updates opencode into a release of its own, sessions run AO's
-// launcher, which is not where opencode's installer puts opencode. The next advisory
-// must still name the official installer, or AO stays on that release.
+func TestOfficialInstallerUpdatesBesideARunningSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("managed launchers are symlinks on Unix")
+	}
+	f := newManagedOfficialFixture(t, TargetCodex, "/Users/me/.codex/bin/codex", "0.163.0", "0.164.0",
+		func(env []string) string { return envValue(env, "CODEX_RELEASE") })
+	f.s.sessions = sessionListerStub{sessions: []domain.SessionRecord{{ID: "cx-1", Harness: domain.HarnessCodex}}}
+	ctx := context.Background()
+	advisory, err := f.s.UpdateAdvisory(ctx, TargetCodex, true)
+	if err != nil || advisory.Status != UpdateStatusBehindLatest || advisory.MaintenanceMethod != "official-installer" {
+		t.Fatalf("advisory = %+v, %v; want official-installer behind latest", advisory, err)
+	}
+	if _, err := f.s.StartAgentOperation(ctx, TargetCodex, "", AgentOperationUpdate, ""); err != nil {
+		t.Fatalf("update with a session running = %v, want it to install beside the session", err)
+	}
+	f.s.workers.Wait()
+	if job, _ := f.s.Status(ctx, TargetCodex); job.Status != StatusSucceeded {
+		t.Fatalf("job = %+v, want success", job)
+	}
+	if len(f.scripts) != 1 || !f.scripts[0].Isolated || envValue(f.scripts[0].Env, "CODEX_RELEASE") != "0.164.0" {
+		t.Fatalf("installer runs = %+v, want one isolated installer pinned to 0.164.0", f.scripts)
+	}
+	release := filepath.Join(f.root, string(TargetCodex), "versions", "v1")
+	if got := envValue(f.scripts[0].Env, "CODEX_INSTALL_DIR"); got != filepath.Join(release, "bin") {
+		t.Fatalf("CODEX_INSTALL_DIR = %q, want inside %s", got, release)
+	}
+	assertResolvesInto(t, f.launcher, release)
+}
+
+// Codex's official managed release remains the selected update channel after
+// AO has moved sessions onto its own launcher.
 func TestManagedOfficialReleaseStaysUpdatable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("managed launchers are symlinks on Unix")
 	}
-	f := newManagedOfficialFixture(t, TargetOpencode, "/Users/me/.opencode/bin/opencode", "1.19.2", "1.19.3",
-		func(env []string) string { return envValue(env, "VERSION") })
+	f := newManagedOfficialFixture(t, TargetCodex, "/Users/me/.codex/bin/codex", "0.163.0", "0.164.0",
+		func(env []string) string { return envValue(env, "CODEX_RELEASE") })
 	ctx := context.Background()
-	for i, latest := range []string{"1.19.3", "1.19.4"} {
+	for i, latest := range []string{"0.164.0", "0.165.0"} {
 		f.setLatest(latest)
-		advisory, err := f.s.UpdateAdvisory(ctx, TargetOpencode, true)
+		advisory, err := f.s.UpdateAdvisory(ctx, TargetCodex, true)
 		if err != nil || advisory.Status != UpdateStatusBehindLatest || advisory.MaintenanceMethod != "official-installer" || advisory.LatestVersion != latest {
 			t.Fatalf("update %d: advisory = %+v, %v; want official-installer behind %s", i+1, advisory, err, latest)
 		}
-		if _, err := f.s.StartAgentOperation(ctx, TargetOpencode, "", AgentOperationUpdate, ""); err != nil {
+		if _, err := f.s.StartAgentOperation(ctx, TargetCodex, "", AgentOperationUpdate, ""); err != nil {
 			t.Fatalf("update %d: %v", i+1, err)
 		}
 		f.s.workers.Wait()
-		if job, _ := f.s.Status(ctx, TargetOpencode); job.Status != StatusSucceeded {
+		if job, _ := f.s.Status(ctx, TargetCodex); job.Status != StatusSucceeded {
 			t.Fatalf("update %d: job = %+v", i+1, job)
 		}
 	}
 	var pins []string
 	for _, script := range f.scripts {
-		pins = append(pins, envValue(script.Env, "VERSION"))
+		pins = append(pins, envValue(script.Env, "CODEX_RELEASE"))
 	}
-	if !slices.Equal(pins, []string{"1.19.3", "1.19.4"}) {
+	if !slices.Equal(pins, []string{"0.164.0", "0.165.0"}) {
 		t.Fatalf("installer pins = %q, want one per update", pins)
 	}
-	assertResolvesInto(t, f.launcher, filepath.Join(f.root, string(TargetOpencode), "versions", "v2"))
-	if advisory, err := f.s.UpdateAdvisory(ctx, TargetOpencode, true); err != nil || advisory.Status != UpdateStatusCurrent || advisory.MaintenanceMethod != "official-installer" {
+	assertResolvesInto(t, f.launcher, filepath.Join(f.root, string(TargetCodex), "versions", "v2"))
+	if advisory, err := f.s.UpdateAdvisory(ctx, TargetCodex, true); err != nil || advisory.Status != UpdateStatusCurrent || advisory.MaintenanceMethod != "official-installer" {
 		t.Fatalf("advisory after the second update = %+v, %v", advisory, err)
 	}
 }
 
-// Harnesses with a managed recipe but no update command of their own are
-// offered their official installer, which installs into AO's releases
-// wherever the user's copy is, and are compared with the release that
-// installer would install.
-func TestOfficialInstallsOfferTheirManagedRecipe(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("managed launchers are symlinks on Unix")
-	}
-	for _, tt := range []struct {
-		target   Target
-		userCopy string
-	}{
-		{TargetOpencodeV2, "/Users/me/.opencode/bin/opencode-v2"},
-	} {
-		t.Run(string(tt.target), func(t *testing.T) {
-			f := newManagedOfficialFixture(t, tt.target, tt.userCopy, "0.4.0", "0.5.0", func([]string) string { return "0.5.0" })
-			var looked []Target
-			f.s.officialVersion = func(_ context.Context, target Target) (string, error) {
-				looked = append(looked, target)
-				return "0.5.0", nil
-			}
-			advisory, err := f.s.UpdateAdvisory(context.Background(), tt.target, false)
-			if err != nil || advisory.Status != UpdateStatusBehindLatest || advisory.MaintenanceMethod != "official-installer" ||
-				advisory.Source != officialReleaseSource || !slices.Equal(looked, []Target{tt.target}) {
-				t.Fatalf("advisory = %+v, %v, looked up %v", advisory, err, looked)
-			}
-			// Without AO's releases only a harness's own update command can
-			// update the user's copy.
-			want := ""
-			if _, ok := vendorUpdateCommands[tt.target]; ok {
-				want = "official-installer"
-			}
-			f.s.managedRoot = ""
-			advisory, err = f.s.UpdateAdvisory(context.Background(), tt.target, true)
-			if err != nil || advisory.MaintenanceMethod != want {
-				t.Fatalf("advisory without managed installs = %+v, %v; want method %q", advisory, err, want)
-			}
-		})
-	}
-}
-
-// Reinstall repairs the Codex copy sessions run: AO's release, installed by
-// Codex's own installer at the recorded release, never brew's cask.
 func TestCodexCaskReinstallRepairsTheManagedRelease(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("managed launchers are symlinks on Unix")

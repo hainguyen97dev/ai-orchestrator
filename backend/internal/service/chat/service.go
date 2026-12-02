@@ -1000,12 +1000,6 @@ func (s *Service) startLocked(ctx context.Context, cfg StartConfig) (*Controller
 		// No native history exists to import; continue as a fresh start.
 		cfg.ProviderConversationID = ""
 	}
-	if !liveReconnect && isOpenCodeHarness(cfg.Harness) && conversation.Settings.OpenCodeMode != "" {
-		if err := restoreOpenCodeMode(ctx, conv, conversation.Settings.OpenCodeMode); err != nil {
-			_ = cleanupUnpublishedConversation(conv, cfg.ProviderConversationID == "")
-			return nil, err
-		}
-	}
 	var liveRows ConversationRows
 	if liveReconnect {
 		if s.reader == nil {
@@ -2870,13 +2864,6 @@ func (s *Service) SetConfigOption(
 			settings.ReasoningEffort = ""
 		}
 	}
-	if isOpenCodeHarness(record.Harness) && configID == "mode" {
-		for _, option := range options {
-			if option.ID == "mode" {
-				settings.OpenCodeMode = option.Current.Select
-			}
-		}
-	}
 	if settings != previous {
 		if err := controller.SetSettings(ctx, settings); err != nil {
 			return nil, err
@@ -2887,29 +2874,6 @@ func (s *Service) SetConfigOption(
 		s.persistPickedModel(id, previous, settings)
 	}
 	return options, nil
-}
-
-func isOpenCodeHarness(harness domain.AgentHarness) bool {
-	return harness == domain.HarnessOpenCode || harness == domain.HarnessOpenCodeV2
-}
-
-// Restore the provider-owned choice before publishing a controller. A rejected
-// Plan restore must not silently leave a usable controller in Build mode.
-func restoreOpenCodeMode(ctx context.Context, conv ports.ChatConversation, mode string) error {
-	configurer, ok := conv.(ports.ChatConfigOptionController)
-	if !ok {
-		return fmt.Errorf("restore OpenCode mode %q: %w", mode, ErrConfigOptionsUnsupported)
-	}
-	options, err := configurer.SetConfigOption(ctx, "mode", ports.ChatConfigOptionValue{Select: mode})
-	if err != nil {
-		return fmt.Errorf("restore OpenCode mode %q: %w", mode, err)
-	}
-	for _, option := range options {
-		if option.ID == "mode" && option.Current.Select == mode {
-			return nil
-		}
-	}
-	return fmt.Errorf("restore OpenCode mode %q: provider did not confirm selected mode", mode)
 }
 
 func settingsFromConfigOptions(
@@ -3052,7 +3016,6 @@ func (s *Service) setTurnSettings(ctx context.Context, controller *Controller, o
 	if owner.Kind == domain.ConversationOwnerReview && settings.ApprovalMode != previous.ApprovalMode {
 		return domain.ConversationSettings{}, ErrReviewerPermissionsFixed
 	}
-	settings.OpenCodeMode = previous.OpenCodeMode
 	if err := controller.SetSettings(ctx, settings); err != nil {
 		return domain.ConversationSettings{}, err
 	}
@@ -3198,8 +3161,7 @@ func permissionConfigOptions(harness domain.AgentHarness, options []ports.ChatCo
 			if out[i].ID != "mode" {
 				continue
 			}
-			switch harness {
-			case domain.HarnessClaudeCode:
+			if harness == domain.HarnessClaudeCode {
 				switch choice.Value {
 				case "manual", "default":
 					choice.PermissionMode = domain.PermissionModeDefault
@@ -3209,15 +3171,6 @@ func permissionConfigOptions(harness domain.AgentHarness, options []ports.ChatCo
 					choice.PermissionMode = domain.PermissionModeAuto
 				case "bypassPermissions":
 					choice.PermissionMode = domain.PermissionModeBypassPermissions
-				}
-			case domain.HarnessOpenCode, domain.HarnessOpenCodeV2:
-				// AO's own permission tiers, injected as OpenCode agents. OpenCode
-				// reports an agent's key as its display name, so they are relabelled
-				// here into the vocabulary the rest of AO uses. Its native build and
-				// plan agents are execution modes and stay unannotated.
-				if mode, label, ok := openCodeApprovalTier(choice.Value); ok {
-					choice.PermissionMode = mode
-					choice.Name = label
 				}
 			}
 		}
@@ -3308,21 +3261,6 @@ const copilotAllowAllOption = "allow_all"
 func isCopilotAutopilot(value string) bool {
 	value = strings.TrimSpace(value)
 	return value == "autopilot" || strings.HasSuffix(value, "#autopilot")
-}
-
-func openCodeApprovalTier(value string) (domain.PermissionMode, string, bool) {
-	switch value {
-	case "ao-default":
-		return domain.PermissionModeDefault, "Use agent permissions", true
-	case "ao-accept-edits":
-		return domain.PermissionModeAcceptEdits, "Accept edits", true
-	case "ao-auto":
-		return domain.PermissionModeAuto, "Auto-approve", true
-	case "ao-bypass":
-		return domain.PermissionModeBypassPermissions, "Bypass permissions", true
-	default:
-		return "", "", false
-	}
 }
 
 func truncateUTF8Head(text string, limit int) string {

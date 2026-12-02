@@ -19,9 +19,7 @@ const defaultSQLiteChunkRows = 1000
 
 type sqliteUsageReader func(ctx context.Context, db *sql.DB, nativeSessionID string, after int64, limit int) ([]jsonlRecord, error)
 
-var sqliteUsageReaders = map[domain.UsageSourceKind]sqliteUsageReader{
-	domain.UsageSourceOpenCodeDB: readOpenCodeSteps,
-}
+var sqliteUsageReaders = map[domain.UsageSourceKind]sqliteUsageReader{}
 
 func sqliteUsageSource(kind domain.UsageSourceKind) bool {
 	_, ok := sqliteUsageReaders[kind]

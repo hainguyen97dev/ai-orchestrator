@@ -27,43 +27,15 @@ func readinessAgentsJSON(agent, installation, authentication string) string {
 		`,"effectiveReadiness":"unknown","usageCount":0}]}`
 }
 
-func TestSpawnHelpListsPrimeAgentHarness(t *testing.T) {
-	out, errOut, err := executeCLI(t, Deps{}, "spawn", "--help")
-	if err != nil {
-		t.Fatalf("spawn --help: %v\nstderr: %s", err, errOut)
-	}
-	if !strings.Contains(out, "prime-agent") {
-		t.Fatalf("spawn help does not list prime-agent:\n%s", out)
-	}
-}
-
-func TestSpawnHelpListsFXHarness(t *testing.T) {
+func TestSpawnHelpListsRetainedHarnesses(t *testing.T) {
 	out, _, err := executeCLI(t, Deps{}, "spawn", "--help")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, ", fx,") {
-		t.Fatalf("spawn help does not list fx:\n%s", out)
-	}
-}
-
-func TestSpawnHelpListsOpenCodeV2Harness(t *testing.T) {
-	out, _, err := executeCLI(t, Deps{}, "spawn", "--help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "opencode, opencode-v2") {
-		t.Fatalf("spawn help does not list OpenCode 1 and 2 distinctly:\n%s", out)
-	}
-}
-
-func TestSpawnHelpListsOpenInterpreterHarness(t *testing.T) {
-	out, _, err := executeCLI(t, Deps{}, "spawn", "--help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "stakpak, open-interpreter") {
-		t.Fatalf("spawn help does not list open-interpreter:\n%s", out)
+	for _, harness := range []string{"claude-code", "codex", "gemini"} {
+		if !strings.Contains(out, harness) {
+			t.Fatalf("spawn help does not list %s:\n%s", harness, out)
+		}
 	}
 }
 

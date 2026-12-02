@@ -140,11 +140,6 @@ func TestLiveClaimKeepsTheOldReleaseThroughAPrune(t *testing.T) {
 // until a successful replacement commits a different runtime launch.
 func TestFailedTerminalRefreshRetainsRelease(t *testing.T) {
 	for _, harness := range domain.AllHarnesses {
-		switch harness {
-		case domain.HarnessCodex, domain.HarnessGemini, domain.HarnessClaudeCode, domain.HarnessOpenCode:
-			continue
-		}
-
 		t.Run(string(harness), func(t *testing.T) {
 			ctx := context.Background()
 			s := newTestStore(t)

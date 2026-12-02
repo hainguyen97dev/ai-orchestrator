@@ -110,7 +110,7 @@ func cleanupStartedHostFailure(pid int, cause error, kill func() error) (int, er
 // `env NAME=VALUE ...` prefix into the environment assignments ("NAME=VALUE"
 // strings) and the real command argv that follows.
 //
-// Some agent adapters (e.g. opencode) prepend `env KEY=value` to their launch
+// Some agent adapters prepend `env KEY=value` to their launch
 // command to inject process env vars the CLI has no flag for. That is portable
 // on macOS/Linux, where the tmux runtime runs the argv through a shell and the
 // `env` coreutil applies the assignments. Windows has no `env` binary and the

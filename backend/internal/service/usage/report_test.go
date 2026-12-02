@@ -181,10 +181,10 @@ func TestReportCountsReportedTotalWithoutSplit(t *testing.T) {
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	event := func(model string, cost int64) domain.UsageReportEvent {
 		return domain.UsageReportEvent{
-			CreatedAt: now.Add(-time.Hour), ProviderID: domain.UsageProviderOpenAI, BillingProviderID: "opencode", ModelID: model,
+			CreatedAt: now.Add(-time.Hour), ProviderID: domain.UsageProviderOpenAI, BillingProviderID: "openai", ModelID: model,
 			Tokens:  domain.UsageTokenMetrics{CachedInputTokens: int64p(0), UncachedInputTokens: int64p(1000), OutputTokens: int64p(10)},
-			Harness: domain.HarnessOpenCode, SessionID: "oc-1", ProjectID: "app",
-			Costs: domain.UsageEventCosts{EstimatedCostNanos: int64p(cost), PricingVersion: "opencode:reported"},
+			Harness: domain.HarnessCodex, SessionID: "oc-1", ProjectID: "app",
+			Costs: domain.UsageEventCosts{EstimatedCostNanos: int64p(cost), PricingVersion: "reported"},
 		}
 	}
 	store := &reportStoreStub{events: []domain.UsageReportEvent{event("paid-model", 7_591_330), event("big-pickle", 0)}}

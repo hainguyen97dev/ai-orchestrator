@@ -1375,11 +1375,11 @@ func TestCancelTargetsRunningReviewerHarness(t *testing.T) {
 	store := &fakeStore{
 		review: &domain.Review{ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane"},
 		reviews: map[domain.ReviewerHarness]domain.Review{
-			domain.ReviewerCodex:    {ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane"},
-			domain.ReviewerOpenCode: {ID: "rev-open", SessionID: "mer-1", Harness: domain.ReviewerOpenCode, ReviewerHandleID: "opencode-pane"},
+			domain.ReviewerCodex:      {ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane"},
+			domain.ReviewerClaudeCode: {ID: "rev-claude", SessionID: "mer-1", Harness: domain.ReviewerClaudeCode, ReviewerHandleID: "claude-pane"},
 		},
 		runs: []domain.ReviewRun{
-			{ID: "run-open", ReviewID: "rev-open", SessionID: "mer-1", Harness: domain.ReviewerOpenCode, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunRunning},
+			{ID: "run-claude", ReviewID: "rev-claude", SessionID: "mer-1", Harness: domain.ReviewerClaudeCode, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunRunning},
 			{ID: "run-codex", ReviewID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, PRURL: "https://github.com/o/r/pull/2", TargetSHA: "sha2", Status: domain.ReviewRunCompleted, Verdict: domain.VerdictApproved},
 		},
 	}
@@ -1392,14 +1392,14 @@ func TestCancelTargetsRunningReviewerHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	if launcher.cancelledHandle != "opencode-pane" || launcher.cancelledHarness != domain.ReviewerOpenCode {
-		t.Fatalf("cancelled handle=%q harness=%q, want opencode pane", launcher.cancelledHandle, launcher.cancelledHarness)
+	if launcher.cancelledHandle != "claude-pane" || launcher.cancelledHarness != domain.ReviewerClaudeCode {
+		t.Fatalf("cancelled handle=%q harness=%q, want claude pane", launcher.cancelledHandle, launcher.cancelledHarness)
 	}
-	if len(res.CancelledRuns) != 1 || res.CancelledRuns[0].ID != "run-open" {
+	if len(res.CancelledRuns) != 1 || res.CancelledRuns[0].ID != "run-claude" {
 		t.Fatalf("cancelled runs = %+v", res.CancelledRuns)
 	}
 	if store.runs[0].Status != domain.ReviewRunCancelled {
-		t.Fatalf("opencode run not cancelled: %+v", store.runs[0])
+		t.Fatalf("claude run not cancelled: %+v", store.runs[0])
 	}
 	if store.runs[1].Status != domain.ReviewRunCompleted {
 		t.Fatalf("codex run was changed: %+v", store.runs[1])
@@ -1479,39 +1479,39 @@ func TestCancelKeepsRunsRunningWhenReviewerCancelFailsAndHandleIsAlive(t *testin
 
 func TestRestoreReviewerUsesSelectedHarnessSessionAndKillsOtherActivePane(t *testing.T) {
 	store := &fakeStore{
-		review: &domain.Review{ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane", AgentSessionID: "codex-native"},
+		review: &domain.Review{ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerClaudeCode, AgentSessionID: "claude-native"},
 		reviews: map[domain.ReviewerHarness]domain.Review{
-			domain.ReviewerCodex:    {ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane", AgentSessionID: "codex-native"},
-			domain.ReviewerOpenCode: {ID: "rev-open", SessionID: "mer-1", ProjectID: "mer", Harness: domain.ReviewerOpenCode, AgentSessionID: "opencode-native"},
+			domain.ReviewerClaudeCode: {ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerClaudeCode, AgentSessionID: "claude-native"},
+			domain.ReviewerCodex:      {ID: "rev-codex", SessionID: "mer-1", ProjectID: "mer", Harness: domain.ReviewerCodex, ReviewerHandleID: "codex-pane", AgentSessionID: "codex-native"},
 		},
 		runs: []domain.ReviewRun{
-			{ID: "codex-run", ReviewID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunCompleted, Verdict: domain.VerdictApproved},
-			{ID: "opencode-run", ReviewID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerOpenCode, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunCompleted, Verdict: domain.VerdictApproved},
+			{ID: "claude-run", ReviewID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerClaudeCode, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunCompleted, Verdict: domain.VerdictApproved},
+			{ID: "codex-run", ReviewID: "rev-codex", SessionID: "mer-1", Harness: domain.ReviewerCodex, PRURL: "https://github.com/o/r/pull/1", TargetSHA: "sha1", Status: domain.ReviewRunCompleted, Verdict: domain.VerdictApproved},
 		},
 	}
 	worker := liveWorker()
-	worker.ReviewerHarness = domain.ReviewerOpenCode
-	launcher := &fakeLauncher{alive: true, handle: "opencode-pane", agentSessionID: "opencode-native"}
+	worker.ReviewerHarness = domain.ReviewerClaudeCode
+	launcher := &fakeLauncher{alive: true, handle: "claude-pane", agentSessionID: "claude-native"}
 	eng := newEngineForTest(store, fakeSessions{rec: worker, ok: true}, prAt("sha1"), fakeProjects{}, launcher)
 
 	res, err := eng.RestoreReviewer(context.Background(), "mer-1")
 	if err != nil {
 		t.Fatalf("RestoreReviewer: %v", err)
 	}
-	if !res.Restored || res.ReviewerHandleID != "opencode-pane" || !launcher.restored {
-		t.Fatalf("expected opencode reviewer restore: res=%+v launcher=%+v", res, launcher)
+	if !res.Restored || res.ReviewerHandleID != "claude-pane" || !launcher.restored {
+		t.Fatalf("expected claude reviewer restore: res=%+v launcher=%+v", res, launcher)
 	}
 	if !launcher.destroyed || launcher.destroyedHandle != "codex-pane" {
 		t.Fatalf("expected active codex pane to be destroyed: %+v", launcher)
 	}
-	if launcher.gotSpec.Harness != domain.ReviewerOpenCode || launcher.gotSpec.AgentSessionID != "opencode-native" {
+	if launcher.gotSpec.Harness != domain.ReviewerClaudeCode || launcher.gotSpec.AgentSessionID != "claude-native" {
 		t.Fatalf("restore spec = %+v", launcher.gotSpec)
 	}
-	if len(launcher.gotSpec.PreviousRuns) != 1 || launcher.gotSpec.PreviousRuns[0].ID != "opencode-run" {
-		t.Fatalf("previous runs = %+v, want only opencode history", launcher.gotSpec.PreviousRuns)
+	if len(launcher.gotSpec.PreviousRuns) != 1 || launcher.gotSpec.PreviousRuns[0].ID != "claude-run" {
+		t.Fatalf("previous runs = %+v, want only claude history", launcher.gotSpec.PreviousRuns)
 	}
-	if store.review.Harness != domain.ReviewerOpenCode || store.review.ReviewerHandleID != "opencode-pane" || store.review.AgentSessionID != "opencode-native" {
-		t.Fatalf("active review row = %+v, want restored opencode", store.review)
+	if store.review.Harness != domain.ReviewerClaudeCode || store.review.ReviewerHandleID != "claude-pane" || store.review.AgentSessionID != "claude-native" {
+		t.Fatalf("active review row = %+v, want restored claude", store.review)
 	}
 }
 
@@ -1572,14 +1572,14 @@ func TestSwitchReviewerKeepsDefaultReviewerInheritanceWhenSavingConfig(t *testin
 	worker.ReviewerHarness = store.reviewerConfigUpdates[0].harness
 	worker.ReviewerConfig = store.reviewerConfigUpdates[0].config
 	eng.projects = fakeProjects{cfg: domain.ProjectConfig{Reviewers: []domain.ReviewerConfig{{
-		Harness: domain.ReviewerOpenCode,
+		Harness: domain.ReviewerCodex,
 	}}}}
 	selected, selectedConfig, err := eng.reviewerSelection(context.Background(), worker)
 	if err != nil {
 		t.Fatalf("reviewerSelection after project change: %v", err)
 	}
-	if selected != domain.ReviewerOpenCode || selectedConfig.Model != "claude-3.7" {
-		t.Fatalf("selection after project reviewer change = (%q, %+v), want inherited opencode config", selected, selectedConfig)
+	if selected != domain.ReviewerCodex || selectedConfig.Model != "claude-3.7" {
+		t.Fatalf("selection after project reviewer change = (%q, %+v), want inherited claude config", selected, selectedConfig)
 	}
 }
 
@@ -2873,7 +2873,7 @@ func TestAutoTriggerRevalidatesDraftBeforeRunCreation(t *testing.T) {
 		{name: "retryable failure", status: domain.ReviewRunFailed},
 		{name: "approved with changed config", status: domain.ReviewRunCompleted, verdict: domain.VerdictApproved, config: domain.AgentConfig{Model: "other-model"}},
 		{name: "changes requested with changed config", status: domain.ReviewRunCompleted, verdict: domain.VerdictChangesRequested, config: domain.AgentConfig{Model: "other-model"}},
-		{name: "different reviewer", status: domain.ReviewRunCompleted, verdict: domain.VerdictApproved, harness: domain.ReviewerOpenCode},
+		{name: "different reviewer", status: domain.ReviewRunCompleted, verdict: domain.VerdictApproved, harness: domain.ReviewerCodex},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			store := &fakeStore{}
@@ -3193,14 +3193,14 @@ func TestTriggerUsesSessionReviewerHarnessBeforeProjectDefault(t *testing.T) {
 	projects := fakeProjects{cfg: domain.ProjectConfig{Reviewers: []domain.ReviewerConfig{{Harness: domain.ReviewerCodex}}}}
 	launcher := &fakeLauncher{handle: "review-mer-1"}
 	worker := liveWorker()
-	worker.ReviewerHarness = domain.ReviewerOpenCode
+	worker.ReviewerHarness = domain.ReviewerCodex
 	eng := newEngineForTest(store, fakeSessions{rec: worker, ok: true}, prAt("sha1"), projects, launcher)
 
 	res, err := trigger(context.Background(), eng, "mer-1", "", domain.AgentConfig{})
 	if err != nil {
 		t.Fatalf("Trigger: %v", err)
 	}
-	if res.Run.Harness != domain.ReviewerOpenCode || launcher.gotSpec.Harness != domain.ReviewerOpenCode {
+	if res.Run.Harness != domain.ReviewerCodex || launcher.gotSpec.Harness != domain.ReviewerCodex {
 		t.Fatalf("session harness not used: run=%+v spec=%+v", res.Run, launcher.gotSpec)
 	}
 }
@@ -3283,12 +3283,12 @@ func TestListDoesNotTreatReviewerProbeFailureAsExit(t *testing.T) {
 
 func TestListReturnsActiveOneShotOverrideHandle(t *testing.T) {
 	store := &fakeStore{
-		review: &domain.Review{ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerOpenCode, ReviewerHandleID: "opencode-pane"},
+		review: &domain.Review{ID: "rev-1", SessionID: "mer-1", Harness: domain.ReviewerCodex, ReviewerHandleID: "claude-pane"},
 		runs: []domain.ReviewRun{{
 			ID:        "run-1",
 			ReviewID:  "rev-1",
 			SessionID: "mer-1",
-			Harness:   domain.ReviewerOpenCode,
+			Harness:   domain.ReviewerCodex,
 			PRURL:     "https://github.com/o/r/pull/1",
 			TargetSHA: "sha1",
 			Status:    domain.ReviewRunRunning,
@@ -3302,8 +3302,8 @@ func TestListReturnsActiveOneShotOverrideHandle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if got.ReviewerHandleID != "opencode-pane" || got.ReviewerHarness != domain.ReviewerOpenCode {
-		t.Fatalf("list = %+v, want active opencode override handle", got)
+	if got.ReviewerHandleID != "claude-pane" || got.ReviewerHarness != domain.ReviewerCodex {
+		t.Fatalf("list = %+v, want active claude override handle", got)
 	}
 }
 

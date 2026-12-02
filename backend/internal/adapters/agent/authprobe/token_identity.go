@@ -66,7 +66,7 @@ func CodexAuthFileIdentity(ctx context.Context, path string) (email, name string
 	return TokenIdentity(auth.Tokens.IDToken)
 }
 
-// providerEntries decodes a credential file keyed by provider (OpenCode, Pi
+// providerEntries decodes a credential file keyed by provider (Pi
 // and Kilo's auth.json). MCP server entries ("mcp:…") are not providers.
 func providerEntries(data []byte) map[string]json.RawMessage {
 	var entries map[string]json.RawMessage

@@ -887,7 +887,6 @@ func (c *conversation) processUpdate(params acpsdk.SessionNotification) error {
 					emit(event)
 				}
 			}
-			c.trackCompactionStatus(turnID, update.SessionInfoUpdate.Meta)
 		}
 	case update.ConfigOptionUpdate != nil:
 		// The update is a complete replacement, not a delta. Model changes can
@@ -1058,17 +1057,6 @@ func (c *conversation) toolEvent(turnID string, tool *toolState, completed bool)
 		copyDetail(detailMap, terminal, "signal", "signal")
 	}
 	if activityKind == domain.ActivityKindCommand {
-		// OpenCode includes the shell result in rawOutput.metadata.exit, even
-		// when ACP marks the tool call completed. Preserve it separately from
-		// output text; an explicit terminal_exit remains authoritative.
-		if _, exists := detailMap["exitCode"]; !exists {
-			if raw, ok := tool.rawOutput.(map[string]any); ok {
-				if exit, ok := number(nestedMap(raw, "metadata")["exit"]); ok &&
-					!math.IsNaN(exit) && !math.IsInf(exit, 0) && math.Trunc(exit) == exit {
-					detailMap["exitCode"] = exit
-				}
-			}
-		}
 		if rawCommand := rawCommandFromInput(tool.rawInput); rawCommand != "" {
 			// The neutral command-detail contract (`detail.command`) is what the
 			// chat timeline renders as the row's subject. rawInput is a
@@ -1250,11 +1238,10 @@ func withoutImageData(value any) any {
 }
 
 // toolOutputText translates ACP's provider-defined rawOutput into AO's neutral
-// command-detail contract, where output is always text. ACP deliberately permits
-// any JSON value here; OpenCode, for example, wraps the text as
-// {"output":"...","metadata":{...}}. Persisting that object unchanged makes the
-// typed frontend contract untrue and crashes text-only renderers such as ANSI
-// cleanup.
+// command-detail contract, where output is always text. ACP deliberately
+// permits any JSON value here. Persisting structured output unchanged makes
+// the typed frontend contract untrue and crashes text-only renderers such as
+// ANSI cleanup.
 func toolOutputText(raw any) string {
 	switch value := raw.(type) {
 	case nil:
@@ -1375,34 +1362,6 @@ func (c *conversation) sessionFailureEvent(
 	c.providerFailure = &event
 	c.mu.Unlock()
 	return event, true
-}
-
-// trackCompactionStatus records the outcome OpenCode reports for a /compact turn.
-// OpenCode ends a failed compaction with a normal end_turn, so this update is the
-// only sign that the history was left as it was.
-func (c *conversation) trackCompactionStatus(turnID string, meta map[string]any) {
-	compaction := nestedMap(meta, "opencode/compaction")
-	if compaction == nil {
-		return
-	}
-	failure := ""
-	switch status, _ := compaction["status"].(string); status {
-	case "started", "completed":
-	case "failed":
-		failure, _ = nestedMap(compaction, "error")["message"].(string)
-		if failure = strings.TrimSpace(failure); failure == "" {
-			failure = "Compaction failed"
-		}
-	default:
-		// OpenCode only sends the three statuses above. Leave the recorded
-		// outcome alone rather than guess what a new one means.
-		return
-	}
-	c.mu.Lock()
-	if c.compactingTurnID == turnID {
-		c.compactionFailure = failure
-	}
-	c.mu.Unlock()
 }
 
 func sessionFailure(meta map[string]any) map[string]any {

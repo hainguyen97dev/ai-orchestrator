@@ -2,13 +2,10 @@ package agentauth
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -54,17 +51,7 @@ type catalogHarness struct {
 	command func(context.Context, string, ...string) *exec.Cmd
 }
 
-var providerCatalogs = map[string]providerCatalog{
-	"opencode": {path: openCodeCatalogPath, read: readModelsDevCatalog, save: func(ctx context.Context, _ catalogHarness, providerID, key string) error {
-		return saveOpenCodeProviderKey(ctx, providerID, key)
-	}},
-}
-
-var (
-	catalogProviderID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	// A variable that holds the key itself, not a region, account, or URL.
-	catalogKeyVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(_API_KEY|_APIKEY|_KEY|_TOKEN)$`)
-)
+var providerCatalogs = map[string]providerCatalog{}
 
 const maxCatalogBytes = 64 << 20
 
@@ -126,67 +113,6 @@ func catalogProviders(agentID string) ([]catalogEntry, bool) {
 	return entries, len(entries) > 0
 }
 
-// readModelsDevCatalog reads the models.dev catalog shape:
-// {"<id>": {"id", "name", "env": [...], "models": {"<model>": {...}}}}.
-func readModelsDevCatalog(data []byte) ([]catalogEntry, error) {
-	var raw map[string]struct {
-		ID     string                     `json:"id"`
-		Name   string                     `json:"name"`
-		Env    []string                   `json:"env"`
-		Models map[string]json.RawMessage `json:"models"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, err
-	}
-	out := make([]catalogEntry, 0, len(raw))
-	for id, provider := range raw {
-		if !catalogProviderID.MatchString(id) || len(provider.Env) == 0 {
-			continue
-		}
-		keyOnly := true
-		for _, name := range provider.Env {
-			if !catalogKeyVariable.MatchString(name) {
-				keyOnly = false
-				break
-			}
-		}
-		if !keyOnly {
-			continue
-		}
-		name := strings.TrimSpace(provider.Name)
-		if name == "" || len(name) > 128 || strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			name = id
-		}
-		models := make([]string, 0, len(provider.Models))
-		for model := range provider.Models {
-			if providerModelID.MatchString(model) {
-				models = append(models, model)
-			}
-		}
-		sort.Strings(models)
-		out = append(out, catalogEntry{CatalogProvider: CatalogProvider{ID: id, Name: name, Env: provider.Env[0], Models: len(models)}, models: models})
-	}
-	return out, nil
-}
-
-func openCodeCatalogPath() (string, error) {
-	cache := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
-	if !filepath.IsAbs(cache) {
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return "", errors.New("home directory is unavailable")
-		}
-		cache = filepath.Join(home, ".cache")
-	}
-	return filepath.Join(cache, "opencode", "models.json"), nil
-}
-
-// saveOpenCodeProviderKey stores an API key under providerID in OpenCode's
-// auth.json, the same record OpenCode writes after `opencode auth login`.
-func saveOpenCodeProviderKey(ctx context.Context, providerID, key string) error {
-	return saveOpenCodeAPIKey(ctx, providerID+"_key", key)
-}
-
 // CatalogProviders lists the key-only providers in agentID's own catalog.
 func (s *Service) CatalogProviders(_ context.Context, agentID string) ([]CatalogProvider, error) {
 	if _, ok := planByAgentID[agentID]; !ok {
@@ -246,5 +172,3 @@ func (s *Service) saveCatalogKey(ctx context.Context, plan Plan, providerID, key
 	}
 	return providerCatalogs[agentID].save(ctx, harness, providerID, key)
 }
-
-var providerModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$`)

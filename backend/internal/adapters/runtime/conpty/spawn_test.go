@@ -23,15 +23,15 @@ func TestStripEnvAssignments(t *testing.T) {
 	}{
 		{
 			name:            "no env prefix returns argv unchanged",
-			argv:            []string{"opencode", "--agent", "ao-x"},
+			argv:            []string{"codex", "--agent", "ao-x"},
 			wantAssignments: nil,
-			wantRest:        []string{"opencode", "--agent", "ao-x"},
+			wantRest:        []string{"codex", "--agent", "ao-x"},
 		},
 		{
 			name:            "env prefix is split from the real command",
-			argv:            []string{"env", "OPENCODE_CONFIG=C:/cfg.json", "opencode", "--agent", "ao-x"},
-			wantAssignments: []string{"OPENCODE_CONFIG=C:/cfg.json"},
-			wantRest:        []string{"opencode", "--agent", "ao-x"},
+			argv:            []string{"env", "CODEX_CONFIG=C:/cfg.json", "codex", "--agent", "ao-x"},
+			wantAssignments: []string{"CODEX_CONFIG=C:/cfg.json"},
+			wantRest:        []string{"codex", "--agent", "ao-x"},
 		},
 		{
 			name:            "env with no command left is untouched",

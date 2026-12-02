@@ -147,8 +147,6 @@ func (c ProjectConfig) ResolveReviewerHarness(worker AgentHarness) ReviewerHarne
 		return ReviewerClaudeCode
 	case HarnessCodex:
 		return ReviewerCodex
-	case HarnessOpenCode:
-		return ReviewerOpenCode
 	}
 	return FallbackReviewerHarness
 }

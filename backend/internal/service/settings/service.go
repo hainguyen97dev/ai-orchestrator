@@ -297,8 +297,8 @@ func (s *Service) ChatHarnesses(candidates []domain.AgentHarness) []domain.Agent
 	return out
 }
 
-// maxDisabledModels bounds the picker denylist; the largest catalog (OpenCode
-// via models.dev) lists under 9,000 models.
+// maxDisabledModels bounds the picker denylist; the largest catalog lists
+// under 9,000 models.
 const maxDisabledModels = 20000
 
 // normalizeDisabledModels trims and de-duplicates ids, keeping the given order.

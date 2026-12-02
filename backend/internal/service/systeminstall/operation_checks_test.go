@@ -13,7 +13,7 @@ func TestLayoutOfRecognisesPackageToolDirectories(t *testing.T) {
 	for path, want := range map[string]string{
 		"/Users/me/.local/bin/claude":                                         "",
 		"/Users/me/.local/share/claude/versions/2.1.291":                      "",
-		"/opt/homebrew/Cellar/opencode/1.18.34/bin/opencode":                  layoutHomebrew,
+		"/opt/homebrew/Cellar/codex/1.18.34/bin/codex":                        layoutHomebrew,
 		"/opt/homebrew/Caskroom/codex/0.160.1/codex":                          layoutHomebrew,
 		"/Users/me/.nvm/versions/node/v22.1.0/lib/node_modules/@openai/codex": layoutNPM,
 		"/Users/me/.bun/install/global/node_modules/omp/bin/omp":              layoutBun,
@@ -24,11 +24,11 @@ func TestLayoutOfRecognisesPackageToolDirectories(t *testing.T) {
 		"/Users/me/.volta/bin/codex":                                          layoutVersionManager,
 		`C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\copilot.exe`:     layoutWinget,
 		`C:\Users\me\AppData\Roaming\npm\codex.cmd`:                           layoutNPM,
-		"/usr/bin/opencode":                                                   layoutSystem,
-		"/nix/store/abc123-opencode-1.18.34/bin/opencode":                     layoutSystem,
-		"/snap/opencode/12/bin/opencode":                                      layoutSystem,
-		"/Users/me/Library/pnpm/global/5/node_modules/@openai/codex":          layoutPNPM,
-		"/Users/me/.config/yarn/global/node_modules/@openai/codex/bin/codex":  layoutYarn,
+		"/usr/bin/codex": layoutSystem,
+		"/nix/store/abc123-codex-1.18.34/bin/codex":                          layoutSystem,
+		"/snap/codex/12/bin/codex":                                           layoutSystem,
+		"/Users/me/Library/pnpm/global/5/node_modules/@openai/codex":         layoutPNPM,
+		"/Users/me/.config/yarn/global/node_modules/@openai/codex/bin/codex": layoutYarn,
 	} {
 		if got := layoutOf(path).layout; got != want {
 			t.Errorf("layoutOf(%q) = %q, want %q", path, got, want)
@@ -211,9 +211,9 @@ func TestConfirmInstalledOwnerRefusesBinaryItCannotLocate(t *testing.T) {
 func TestConfirmInstalledOwnerRefusesVendorUpdateOfSystemPackage(t *testing.T) {
 	s := newTestService("linux", "bash")
 	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/nix/store/abc123-opencode-1.18.34/bin/opencode", Output: "1.18.34"}, nil
+		return VerifyResult{ResolvedPath: "/nix/store/abc123-codex-1.18.34/bin/codex", Output: "1.18.34"}, nil
 	})
-	if _, err := s.confirmInstalledOwner(context.Background(), TargetOpencode, Plan{Method: "official-installer", Target: TargetOpencode}); !errors.Is(err, ErrInstallOwner) {
+	if _, err := s.confirmInstalledOwner(context.Background(), TargetCodex, Plan{Method: "official-installer", Target: TargetCodex}); !errors.Is(err, ErrInstallOwner) {
 		t.Fatalf("err = %v, want ErrInstallOwner for a Nix-managed binary", err)
 	}
 }

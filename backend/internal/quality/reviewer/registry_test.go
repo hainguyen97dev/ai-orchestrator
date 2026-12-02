@@ -54,7 +54,7 @@ func TestResolverInvalidatesOneReviewersBinary(t *testing.T) {
 func TestCachingReviewersForwardBinaryInvalidation(t *testing.T) {
 	for _, harness := range []domain.ReviewerHarness{
 		domain.ReviewerClaudeCode, domain.ReviewerCodex, domain.ReviewerCodex, domain.ReviewerCodex,
-		domain.ReviewerCodex, domain.ReviewerOpenCode, domain.ReviewerCodex, domain.ReviewerOpenCodeV2,
+		domain.ReviewerCodex, domain.ReviewerCodex, domain.ReviewerCodex,
 	} {
 		resolver, err := NewResolver()
 		if err != nil {

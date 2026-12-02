@@ -3,7 +3,6 @@ package systeminstall
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,8 +15,6 @@ import (
 var agentDocumentationURLs = map[Target]string{
 	TargetClaudeCode: "https://code.claude.com/docs/en/installation",
 	TargetCodex:      "https://github.com/openai/codex",
-	TargetOpencode:   "https://github.com/anomalyco/opencode",
-	TargetOpencodeV2: "https://opencode.ai/v2/docs",
 	TargetGemini:     "https://geminicli.com/docs/get-started/installation/",
 }
 
@@ -38,26 +35,6 @@ func (s requestPlanner) agentMethodPlans(target Target, operation AgentOperation
 		} else {
 			plans = []Plan{s.planNPM(target, "@openai/codex"), official}
 		}
-	case TargetOpencode:
-		switch s.goos {
-		case "windows":
-			plans = []Plan{s.planWinget(target, "SST.opencode")}
-		case "darwin":
-			plans = []Plan{s.planBrew(target, "anomalyco/tap/opencode"), s.planNPM(target, "opencode-ai@latest"), s.planShellInstaller(target, "https://opencode.ai/install", "bash")}
-		case "linux":
-			plans = []Plan{s.planNPM(target, "opencode-ai@latest"), s.planShellInstaller(target, "https://opencode.ai/install", "bash")}
-		default:
-			plans = []Plan{s.planNPM(target, "opencode-ai@latest")}
-		}
-	case TargetOpencodeV2:
-		switch s.goos {
-		case "darwin":
-			plans = []Plan{s.planBrew(target, "anomalyco/tap/opencode-v2"), s.planNPM(target, "@opencode/cli"), s.planShellInstaller(target, "https://opencode.ai/v2/install", "bash")}
-		case "linux":
-			plans = []Plan{s.planNPM(target, "@opencode/cli"), s.planShellInstaller(target, "https://opencode.ai/v2/install", "bash")}
-		default:
-			plans = []Plan{s.planNPM(target, "@opencode/cli")}
-		}
 	case TargetGemini:
 		plans = []Plan{s.planNPM(target, "@google/gemini-cli@latest")}
 	default:
@@ -71,9 +48,6 @@ func (s requestPlanner) agentMethodPlans(target Target, operation AgentOperation
 	for index := range plans {
 		plans[index].DocsURL = agentDocumentationURLs[target]
 		plans[index] = s.planForOperation(plans[index], operation)
-		if target == TargetOpencodeV2 {
-			plans[index] = s.isolateOpenCodeV2(plans[index])
-		}
 	}
 	return plans
 }
@@ -228,12 +202,11 @@ func (s requestPlanner) planForOperation(plan Plan, operation AgentOperation) Pl
 
 // vendorUpdateCommands are the harnesses' own self-update commands, used only
 // when the vendor installer, not a package manager, owns the running binary.
-// Each updates the stable channel without a terminal, and OpenCode is told the
+// Each updates the stable channel without a terminal, and the installer is told the
 // install method AO already proved.
 var vendorUpdateCommands = map[Target][]string{
 	TargetClaudeCode: {"claude", "update"},
 	TargetCodex:      {"codex", "update"},
-	TargetOpencode:   {"opencode", "upgrade", "--method", "curl"},
 }
 
 func packageWithoutLatest(pkg string) string {
@@ -308,106 +281,6 @@ func (s *Service) planPipx(target Target, pkg string) Plan {
 
 func manualPlan(target Target, reason, docsURL string) Plan {
 	return Plan{Target: target, Unsupported: true, Method: "manual", Reason: reason, DocsURL: docsURL}
-}
-
-// pinVendorUpdate asks OpenCode's installer for the exact release
-// the update advisory reported, so the version installed is the one the
-// update badge announced.
-func pinVendorUpdate(plan Plan, latest string) Plan {
-	if plan.Method != "official-installer" || latest == "" {
-		return plan
-	}
-	if plan.Target != TargetOpencode || len(plan.Command) < 2 {
-		return plan
-	}
-	plan.Command = append([]string{plan.Command[0], plan.Command[1], latest}, plan.Command[2:]...)
-	return plan
-}
-
-// openCodeV2HomebrewKeg is the opencode-v2 formula's keg name, and
-// openCodeV1HomebrewKeg the formula it declares conflicts_with.
-const (
-	openCodeV2HomebrewKeg = "opencode-v2"
-	openCodeV1HomebrewKeg = "opencode"
-)
-
-// isolateOpenCodeV2 keeps every OpenCode 2 method from replacing OpenCode 1's
-// `opencode` executable. Both majors ship an executable of that name, and each
-// vendor recipe writes it where OpenCode 1's own recipe does. npm already
-// installs into a private prefix (planNPM). The official installer always
-// writes $HOME/.opencode/bin, so it runs with a private HOME and leaves shell
-// profiles alone. Homebrew links opencode-v2 into <prefix>/bin, so the keg is
-// unlinked afterwards and resolved through its opt link; an OpenCode 1 formula
-// that is linked is unlinked first, because opencode-v2 refuses to install
-// beside it, and linked again whatever the outcome.
-func (s requestPlanner) isolateOpenCodeV2(plan Plan) Plan {
-	if plan.Unsupported {
-		return plan
-	}
-	switch plan.Method {
-	case "official-installer":
-		if plan.Script == nil {
-			return plan
-		}
-		home := strings.TrimSpace(s.privateInstallerHomes[TargetOpencodeV2])
-		if home == "" {
-			plan.Unsupported = true
-			plan.Script = nil
-			plan.Reason = "OpenCode 2's private installer home could not be resolved."
-			return plan
-		}
-		plan.Script = withInstallerEnv(plan.Script, "HOME="+home)
-		if !slices.Contains(plan.Script.Args, "--no-modify-path") {
-			plan.Script.Args = append(slices.Clone(plan.Script.Args), "--no-modify-path")
-		}
-	case "homebrew":
-		if len(plan.Command) == 0 {
-			return plan
-		}
-		// Even an absent marker can mean v1 is reinstalling. Reserve its
-		// harness before inspecting linked state in runAgentOperation.
-		plan.alsoChanges = []Target{TargetOpencode}
-		if s.capabilities != nil {
-			plan.homebrewV1Prefix = s.capabilities.Homebrew.Prefix
-		}
-		plan.Cleanup = [][]string{{"brew", "unlink", openCodeV2HomebrewKeg}}
-	}
-	return plan
-}
-
-// withLinkedOpenCodeV1 inspects linked state only after the run reserves v1.
-// A plan may have been built while a v1 reinstall temporarily removed its
-// marker, or long before a deferred update actually starts.
-func (plan Plan) withLinkedOpenCodeV1() Plan {
-	if plan.homebrewV1Prefix == "" {
-		return plan
-	}
-	_, err := os.Lstat(filepath.Join(plan.homebrewV1Prefix, "var", "homebrew", "linked", openCodeV1HomebrewKeg))
-	if err == nil {
-		plan.Prepare = append(slices.Clone(plan.Prepare), []string{"brew", "unlink", openCodeV1HomebrewKeg})
-		plan.Cleanup = append(slices.Clone(plan.Cleanup), []string{"brew", "link", openCodeV1HomebrewKeg})
-	}
-	return plan
-}
-
-// withInstallerEnv returns a copy of script whose environment sets entries,
-// replacing any earlier value of the same keys. Keys compare case-insensitively
-// because Windows environment names do.
-func withInstallerEnv(script *ports.InstallScriptCommand, entries ...string) *ports.InstallScriptCommand {
-	next := *script
-	next.Env = nil
-	for _, entry := range script.Env {
-		key, _, _ := strings.Cut(entry, "=")
-		replaced := slices.ContainsFunc(entries, func(set string) bool {
-			setKey, _, _ := strings.Cut(set, "=")
-			return strings.EqualFold(key, setKey)
-		})
-		if !replaced {
-			next.Env = append(next.Env, entry)
-		}
-	}
-	next.Env = append(next.Env, entries...)
-	return &next
 }
 
 // targetInstalledCopy points an update at the copy sessions run. A

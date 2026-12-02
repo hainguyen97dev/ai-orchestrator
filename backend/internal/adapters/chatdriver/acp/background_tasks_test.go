@@ -224,22 +224,6 @@ func TestBackgroundTasksCopilotAsyncShell(t *testing.T) {
 	}
 }
 
-func TestBackgroundTasksOpenCodeMachineOutputAndCompletion(t *testing.T) {
-	c := &conversation{}
-	tool := &toolState{id: "launch", kind: acpsdk.ToolKindThink, status: acpsdk.ToolCallStatusCompleted, rawInput: map[string]any{"agent": "general", "background": true, "description": "Run demo"}, rawOutput: `{"sessionID":"ses_native","status":"running","truncated":false}`}
-	c.observeBackgroundTool(tool)
-	tasks, _ := c.BackgroundTasks(context.Background())
-	if len(tasks) != 1 || tasks[0].ID != "launch" || tasks[0].State != "running" || tasks[0].Kind != "agent" {
-		t.Fatal(tasks)
-	}
-	tool.rawOutput = `{"sessionID":"ses_native","status":"completed"}`
-	c.observeBackgroundTool(tool)
-	tasks, _ = c.BackgroundTasks(context.Background())
-	if len(tasks) != 1 || tasks[0].State != "completed" || tasks[0].EndedAt == nil {
-		t.Fatal(tasks)
-	}
-}
-
 func TestBackgroundTasksWrappedMachineResult(t *testing.T) {
 	c := &conversation{}
 	c.observeBackgroundTool(&toolState{id: "launch", kind: acpsdk.ToolKindThink, status: acpsdk.ToolCallStatusCompleted, rawInput: map[string]any{"agent": "general", "background": true}, rawOutput: map[string]any{"output": `{"sessionID":"native-child","status":"running"}`}})

@@ -6415,7 +6415,7 @@ export interface components {
             requestedOutput?: "artifact";
             reviewerConfig?: components["schemas"]["AgentConfig"];
             /** @enum {string} */
-            reviewerHarness?: "claude-code" | "codex" | "opencode" | "opencode-v2";
+            reviewerHarness?: "claude-code" | "codex";
             /** @enum {string} */
             scmStatus?: "pr_open" | "draft" | "ci_failed" | "review_pending" | "changes_requested" | "commented" | "approved" | "mergeable" | "merged";
             staleBinary?: components["schemas"]["SessionStaleBinary"];
@@ -6883,7 +6883,7 @@ export interface components {
         DelegateTaskRequest: {
             accountId?: string;
             /** @enum {string} */
-            agent?: "claude-code" | "codex" | "opencode" | "opencode-v2" | "gemini" | "fake";
+            agent?: "claude-code" | "codex" | "gemini" | "fake";
             /** @enum {string} */
             approvalMode?: "default" | "accept-edits" | "auto" | "bypass-permissions";
             attachments?: components["schemas"]["AttachmentInput"][];
@@ -7180,7 +7180,7 @@ export interface components {
              * @description Fixed install target this job ran (or is running) for.
              * @enum {string}
              */
-            target: "tmux" | "gh" | "claude" | "claude-code" | "codex" | "opencode" | "opencode-v2" | "gemini" | "cua-driver";
+            target: "tmux" | "gh" | "claude" | "claude-code" | "codex" | "gemini" | "cua-driver";
             /** Format: date-time */
             updatedAt?: null | string;
             /** @description While waiting_for_idle, the sessions the update still waits for and why. */
@@ -8599,7 +8599,7 @@ export interface components {
         SetSessionReviewerRequest: {
             agentConfig?: components["schemas"]["AgentConfig"];
             /** @enum {string} */
-            harness?: "claude-code" | "codex" | "opencode" | "opencode-v2";
+            harness?: "claude-code" | "codex";
         };
         SetTurnAutoResumeRequest: {
             enabled: null | boolean;
@@ -8848,7 +8848,7 @@ export interface components {
             displayNameExplicit?: boolean;
             effort?: string;
             /** @enum {string} */
-            harness?: "claude-code" | "codex" | "opencode" | "opencode-v2" | "gemini";
+            harness?: "claude-code" | "codex" | "gemini";
             issueId?: string;
             /** @enum {string} */
             kind?: "worker" | "orchestrator";
@@ -9080,7 +9080,7 @@ export interface components {
             /** @description Turn on the worker session's review auto-inject once a pass has started, so the reviewer's PR review comments reach the worker. */
             enableAutoInject?: boolean;
             /** @enum {string} */
-            harness?: "claude-code" | "codex" | "opencode" | "opencode-v2";
+            harness?: "claude-code" | "codex";
             /** @enum {string} */
             interfaceMode?: "chat" | "tui";
             /** @description Restrict the pass to this pull request, attaching it to the session first if AO does not track it yet (never from another active session). Omit to review every eligible PR on the session. */
@@ -27799,8 +27799,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Install target identifier: tmux, gh, claude, codex, opencode, opencode-v2, or cua-driver. */
-                target: "tmux" | "gh" | "claude" | "codex" | "opencode" | "opencode-v2" | "cua-driver";
+                /** @description Install target identifier: tmux, gh, claude, codex, or cua-driver. */
+                target: "tmux" | "gh" | "claude" | "codex" | "cua-driver";
             };
             cookie?: never;
         };
@@ -27849,8 +27849,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Install target identifier: tmux, gh, claude, codex, opencode, opencode-v2, or cua-driver. */
-                target: "tmux" | "gh" | "claude" | "codex" | "opencode" | "opencode-v2" | "cua-driver";
+                /** @description Install target identifier: tmux, gh, claude, codex, or cua-driver. */
+                target: "tmux" | "gh" | "claude" | "codex" | "cua-driver";
             };
             cookie?: never;
         };

@@ -73,7 +73,7 @@ func writeRemovedKimiHistory(t *testing.T, root, project string) {
 // Resuming a session imported from a removed source must not fail or panic when
 // the archive is refreshed: there is no importer to re-read it.
 func TestRefreshArchiveIgnoresRemovedSource(t *testing.T) {
-	rec := domain.SessionRecord{ID: "s", Harness: domain.HarnessOpenCode}
+	rec := domain.SessionRecord{ID: "s", Harness: domain.AgentHarness("opencode")}
 	rec.Metadata.ImportSource = &domain.SessionImportSource{NativeID: "n", ConfigDir: t.TempDir()}
 	if err := New(&importStore{}, "", chatSupported).RefreshArchive(t.Context(), rec); err != nil {
 		t.Fatal(err)

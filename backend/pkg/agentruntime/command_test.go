@@ -70,36 +70,6 @@ func TestBuildLaunchCommands(t *testing.T) {
 				"--", "fix auth",
 			},
 		},
-		{
-			// opencode v2 carries the model, agent, and system prompt in the
-			// caller-written OPENCODE_CONFIG (v2 has no flags for them), so the argv
-			// is just the approval flag plus the task prompt. Auto and bypass both
-			// map to --auto.
-			name: "opencode auto",
-			cfg: LaunchConfig{
-				Harness:    HarnessOpenCode,
-				Binary:     "/usr/bin/opencode",
-				Permission: PermissionAuto,
-				Model:      "anthropic/claude-opus-4-8",
-				Prompt:     "fix auth",
-			},
-			want: []string{
-				"/usr/bin/opencode",
-				"--auto",
-				"--prompt", "fix auth",
-			},
-		},
-		{
-			// default carries no approval flag; the prompt still rides --prompt so a
-			// leading "-" is never read as a flag.
-			name: "opencode default no prompt flag",
-			cfg: LaunchConfig{
-				Harness:    HarnessOpenCode,
-				Binary:     "opencode",
-				Permission: PermissionDefault,
-			},
-			want: []string{"opencode"},
-		},
 	}
 
 	for _, test := range tests {
@@ -171,19 +141,6 @@ func TestBuildRestoreCommands(t *testing.T) {
 				"--ask-for-approval", "on-request",
 				"thread-1",
 			},
-		},
-		{
-			// opencode resumes by its plugin-captured native id via --session; bypass
-			// maps to --auto with the full-access rule riding the caller's config.
-			name: "opencode metadata identity",
-			cfg: RestoreConfig{
-				Harness:    HarnessOpenCode,
-				Binary:     "opencode",
-				Metadata:   map[string]string{MetadataKeyAgentSessionID: "ses_abc"},
-				Permission: PermissionBypassPermissions,
-				Prompt:     "keep going",
-			},
-			want: []string{"opencode", "--auto", "--session", "ses_abc", "--prompt", "keep going"},
 		},
 	}
 
@@ -257,7 +214,7 @@ func TestBuildRestoreCommandAppliesModel(t *testing.T) {
 }
 
 func TestRestoreIdentityRequiresCapturedIDOutsideClaude(t *testing.T) {
-	for _, harness := range []Harness{HarnessCodex, HarnessOpenCode} {
+	for _, harness := range []Harness{HarnessCodex} {
 		cmd, ok, err := BuildRestoreCommand(RestoreConfig{
 			Harness:   harness,
 			Binary:    "agent",

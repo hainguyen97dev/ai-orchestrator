@@ -215,7 +215,6 @@ func TestLogoutUsesAdapterExecutableAndNeverLoginLauncher(t *testing.T) {
 	}{
 		{"claude-code", []string{"auth", "logout"}},
 		{"codex", []string{"logout"}},
-		{"opencode", []string{"auth", "logout"}},
 	} {
 		t.Run(tc.agent, func(t *testing.T) {
 			opener := &recordingTerminalOpener{terminal: shellterm.ShellTerminal{HandleID: "logout-terminal"}}

@@ -2,7 +2,6 @@ package agentauth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/terminalui"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
@@ -64,8 +62,6 @@ func nativeLoginMethods(agentID string) []LoginMethod {
 		return []LoginMethod{{"browser", "Claude subscription", false}, {"console", "Anthropic Console", false}, {"sso", "Organization SSO", false}, {claudeSetupTokenMethod, "Setup token", true}}
 	case "codex":
 		return []LoginMethod{{"browser", "ChatGPT in browser", false}, {"device_code", "Device code", false}, {"api_key", "OpenAI API key", true}, {"access_token", "Access token", true}}
-	case "opencode", "opencode-v2":
-		return []LoginMethod{{"anthropic_key", "Anthropic API key", true}, {"openai_key", "OpenAI API key", true}, {"openrouter_key", "OpenRouter API key", true}, {"native", "Other native sign-in", false}}
 	case "gemini":
 		return []LoginMethod{{"gemini_api_key", "Google AI Studio API key", true}, {"native", "Other native sign-in", false}}
 	default:
@@ -291,33 +287,9 @@ func (s *Service) StartLoginWithOptions(ctx context.Context, agentID, method, se
 		overrides[key] = value
 	}
 	cmd.Env = providerkeys.EnvList(append(os.Environ(), "NO_COLOR=1", "TERM=dumb"), overrides)
-	if agentID == "opencode-v2" {
-		dataHome, err := opencodev2.DataHome(ctx)
-		if err != nil {
-			cancel()
-			return LoginSnapshot{}, apierr.Unavailable("AGENT_AUTH_DATA_HOME_UNAVAILABLE", "OpenCode 2's credential home is unavailable.")
-		}
-		cmd.Env = append(cmd.Env, "XDG_DATA_HOME="+dataHome)
-	}
+
 	if needsSecret {
-		if agentID == "opencode-v2" {
-			credential, _ := json.Marshal([]struct {
-				ID            string `json:"id"`
-				IntegrationID string `json:"integrationID"`
-				Label         string `json:"label"`
-				Active        bool   `json:"active"`
-				Value         struct {
-					Type string `json:"type"`
-					Key  string `json:"key"`
-				} `json:"value"`
-			}{{ID: uuid.NewString(), IntegrationID: strings.TrimSuffix(method, "_key"), Label: "AO", Active: true, Value: struct {
-				Type string `json:"type"`
-				Key  string `json:"key"`
-			}{Type: "key", Key: secret}}})
-			cmd.Stdin = strings.NewReader(string(credential) + "\n")
-		} else {
-			cmd.Stdin = strings.NewReader(secret + "\n")
-		}
+		cmd.Stdin = strings.NewReader(secret + "\n")
 		cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	} else {
 		if agentID == "claude-code" {
@@ -878,15 +850,6 @@ func loginArgs(agentID, method string) ([]string, bool, error) {
 			return []string{"login", "--with-access-token"}, true, nil
 		}
 	}
-	if agentID == "opencode" || agentID == "opencode-v2" {
-		switch method {
-		case "anthropic_key", "openai_key", "openrouter_key":
-			if agentID == "opencode-v2" {
-				return []string{"auth", "import", "--standalone"}, true, nil
-			}
-			return nil, true, nil
-		}
-	}
 	if agentID == "gemini" && method == "gemini_api_key" {
 		return nil, true, nil
 	}
@@ -896,10 +859,7 @@ func loginArgs(agentID, method string) ([]string, bool, error) {
 // directKeyWriter returns the reviewed credential-store writer for harnesses
 // whose documented key stores AO can write directly, without running the CLI.
 func directKeyWriter(agentID string) (func(context.Context, string, string) error, bool) {
-	switch agentID {
-	case "opencode":
-		return saveOpenCodeAPIKey, true
-	case "gemini":
+	if agentID == "gemini" {
 		return saveGeminiAPIKey, true
 	}
 	return nil, false

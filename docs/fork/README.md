@@ -9,7 +9,7 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 3. [Bộ đặc tả DDD v0.1](./ddd-spec/README.md) — vision, glossary, context map, event storming, aggregate, invariant, knowledge, context engineering, workflow, agent, provider, kiến trúc.
 4. [`CONTEXT.md`](../../CONTEXT.md) — glossary rút gọn.
 
-## Trạng thái (2026-11-28)
+## Trạng thái (2026-12-01)
 
 - P0 xong: chỉ còn `main`, không worktree phụ, không session/script chạy nền.
 - Plan viết trong `docs/superpowers/plans/`, **chỉ cho phase sắp chạy**, dựa trên code đã merge. Plan đã chạy xong: `2026-11-27-p1-feature-code-map.md`, `2026-11-27-p3a-frame-move.md`, `2026-11-28-p2-strategic-ddd.md`.
@@ -26,10 +26,11 @@ Fork này biến Agent Orchestrator (AO) thành **Domain-Driven AI Engineering P
 - L1 F-14 đợt C1 (2026-11-30): đã xoá tính năng cloud (thư viện, component và hook cloud, main process, `packages/cloud-client`, chia sẻ, Teams, bước đăng nhập AO, LDAP sign-in, URL control plane và share link ở backend). Các nhánh `session.cloud` còn sót sẽ dọn ở C2.
 - L1 F-14 đợt C2 (2026-11-30): đã dọn các nhánh `session.cloud`, các type và hằng số cloud, mã gắn cloud của artifact snapshot (snapshot cloud cũ trên đĩa được xoá lúc khởi động), mock cloud trong test, khoảng 1040 key i18n không còn dùng, `docs/cloud-project-settings.md` và workflow cloud đã tắt. F-14 đã cắt xong; telemetry `CloudUserID` đi cùng F-17.
 - L1 F-16 (2026-11-30): importer session chỉ còn 4 nguồn: Claude Code, Codex, Conductor (đọc `conductor.db` với `mode=ro`) và Gemini. Đã xoá importer của 21 nguồn còn lại ở `service/sessionimport` và `execution/session_manager`; harness giữ nguyên (F-02). Session đã import từ nguồn bị xoá vẫn liệt kê và mở được. Import project (`service/importer`, `devimport`, `legacyimport`, `/api/v1/import*`) giữ nguyên và `clusters.json` gán về F-06.
-- L1 F-02 đợt 4a (2026-11-30, backend): chỉ còn các harness Claude Code, Codex, Gemini, cộng `opencode` và `opencode-v2` (giữ tới đợt 4c vì e2e dùng shim ACP của opencode). Đã xoá 39 adapter, 15 chat driver, reviewer và các nhánh theo harness ở modelcatalog, agentauth, usage, shellagent, hooks, doctor. Session và project config cũ còn id bị xoá vẫn đọc được. Còn lại cho 4b: `systeminstall`, parser `observe/usage`, `SourceRoots`.
+- L1 F-02 đợt 4a (2026-11-30, backend): chỉ còn các harness Claude Code, Codex, Gemini, cộng tạm `opencode` và `opencode-v2` để e2e dùng shim ACP chung. Đã xoá 39 adapter, 15 chat driver, reviewer và các nhánh theo harness ở modelcatalog, agentauth, usage, shellagent, hooks, doctor. Session và project config cũ còn id bị xoá vẫn đọc được. Phần backend sót lại được dọn ở 4c.
 - L1 F-02 đợt 4b (2026-12-01, frontend): đã xoá các nhánh UI, icon, test, key i18n và trang docs riêng của 39 harness đã cắt; test hành vi chung chuyển sang harness còn lại, giữ assertion. Cursor trong editor handoff và test dữ liệu harness lạ được giữ vì không chạy hành vi harness bị xoá.
+- L1 F-02 đợt 4c (2026-12-01): chỉ còn Claude Code, Codex và Gemini cho spawn/chọn harness. Chuyển e2e shim smoke và approval sang Claude ACP; giữ hai live Claude restart test, bỏ hai test OpenCode trùng lặp cùng hai Cursor live test đã lỗi thời từ 4a. Đã xoá adapter, chat driver, reviewer, installer, provider và nhánh frontend riêng của OpenCode/OpenCode-v2. Session cũ vẫn đọc, liệt kê, mở và hiện bằng nhãn/icon fallback; giữ wheel PageUp/PageDown và bảo vệ tiến trình OpenCode khỏi sleep cho session/process cũ còn chạy. Spawn harness cũ bị từ chối. Không đổi DB hay route API; OpenAPI chỉ bớt giá trị enum.
 - L1 F-17 (2026-11-30): đã gỡ telemetry gửi PostHog/Sentry; giữ telemetry local qua `LocalSQLiteSink` và `AO_TELEMETRY_EVENTS`.
-- Phase kế tiếp: P3b đợt 4 (F-02).
+- Phase kế tiếp: P3b đợt 4d, dời phần còn lại vào `internal/integrations/*` (chưa bắt đầu).
 
 ## Quyết định đã chốt
 

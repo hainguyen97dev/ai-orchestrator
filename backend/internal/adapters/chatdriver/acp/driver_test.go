@@ -136,7 +136,7 @@ func TestPersistentACPDriverSurvivesRealProcessDetach(t *testing.T) {
 	// These are protocol contract tests, not claims of authenticated E2E for
 	// every vendor. Each runs the real detached host with a fake ACP process.
 	for _, harness := range []domain.AgentHarness{
-		domain.HarnessClaudeCode, domain.HarnessCodex, domain.HarnessOpenCode, domain.HarnessOpenCodeV2,
+		domain.HarnessClaudeCode, domain.HarnessCodex, domain.HarnessCodex, domain.HarnessGemini,
 		domain.HarnessGemini, domain.HarnessCodex, domain.HarnessCodex,
 		domain.HarnessCodex, domain.HarnessCodex,
 	} {
@@ -145,7 +145,7 @@ func TestPersistentACPDriverSurvivesRealProcessDetach(t *testing.T) {
 }
 
 func TestPersistentACPLargeReplaySurvivesRestarts(t *testing.T) {
-	testACPProcessDetach(t, domain.HarnessOpenCode, 6375)
+	testACPProcessDetach(t, domain.HarnessCodex, 6375)
 }
 
 func testACPProcessDetach(t *testing.T, harness domain.AgentHarness, replayFrames int) {
@@ -1551,7 +1551,7 @@ func TestACPInterruptWaitsForProviderPromptCompletion(t *testing.T) {
 	completePrompt := make(chan struct{})
 	responseSent := make(chan error, 1)
 	driver := New(Config{
-		Harness: domain.HarnessOpenCode,
+		Harness: domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{
 			ports.ChatCapabilityStreaming: true,
 			ports.ChatCapabilityInterrupt: true,
@@ -1632,7 +1632,7 @@ func TestACPRepeatedInterruptWhileCancellingIsIdempotent(t *testing.T) {
 	completePrompt := make(chan struct{})
 	responseSent := make(chan error, 1)
 	driver := New(Config{
-		Harness: domain.HarnessOpenCode,
+		Harness: domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{
 			ports.ChatCapabilityStreaming: true,
 			ports.ChatCapabilityInterrupt: true,
@@ -1886,7 +1886,7 @@ func TestACPDriverReappliesLaunchContextWhenResuming(t *testing.T) {
 	agent := &fakeAgent{}
 	var got LaunchConfig
 	driver := New(Config{
-		Harness:      domain.HarnessOpenCode,
+		Harness:      domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{ports.ChatCapabilityStreaming: true},
 		Probe:        func(context.Context) error { return nil },
 		Launch: func(_ context.Context, cfg LaunchConfig) (Launch, error) {
@@ -3912,15 +3912,10 @@ func TestToolEventPreservesCommandExitCode(t *testing.T) {
 		wantExit     *int
 		wantStatus   domain.ActivityStatus
 	}{
-		{"nonzero shell exit", `{"output":"command output\n","metadata":{"exit":7}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, intPtr(7), domain.ActivityStatusFailed},
-		{"successful shell exit", `{"output":"command output\n","metadata":{"exit":0}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, intPtr(0), domain.ActivityStatusCompleted},
+		{"nonzero shell exit", `{"output":"command output\n"}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, intPtr(7), intPtr(7), domain.ActivityStatusFailed},
+		{"successful shell exit", `{"output":"command output\n"}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, intPtr(0), intPtr(0), domain.ActivityStatusCompleted},
 		{"missing exit", `{"output":"command output\n","metadata":{}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, nil, domain.ActivityStatusCompleted},
-		{"null exit", `{"output":"command output\n","metadata":{"exit":null}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, nil, domain.ActivityStatusCompleted},
-		{"string exit", `{"output":"command output\n","metadata":{"exit":"7"}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, nil, domain.ActivityStatusCompleted},
-		{"fractional exit", `{"output":"command output\n","metadata":{"exit":1.5}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, nil, nil, domain.ActivityStatusCompleted},
-		{"non-command metadata", `{"output":"command output\n","metadata":{"exit":7}}`, acpsdk.ToolKindRead, acpsdk.ToolCallStatusCompleted, nil, nil, domain.ActivityStatusCompleted},
-		{"provider failure stays failed", `{"output":"command output\n","metadata":{"exit":0}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusFailed, nil, intPtr(0), domain.ActivityStatusFailed},
-		{"terminal exit takes precedence", `{"output":"command output\n","metadata":{"exit":7}}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, intPtr(0), intPtr(0), domain.ActivityStatusCompleted},
+		{"provider failure stays failed", `{"output":"command output\n"}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusFailed, intPtr(0), intPtr(0), domain.ActivityStatusFailed},
 		{"terminal nonzero exit", `{"output":"command output\n"}`, acpsdk.ToolKindExecute, acpsdk.ToolCallStatusCompleted, intPtr(7), intPtr(7), domain.ActivityStatusFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -3963,7 +3958,7 @@ func TestToolOutputTextNormalizesProviderDefinedRawOutput(t *testing.T) {
 	}{
 		{name: "plain text", raw: "ok\n", want: "ok\n"},
 		{
-			name: "OpenCode output envelope",
+			name: "provider output envelope",
 			raw: map[string]any{
 				"metadata": map[string]any{"exit": float64(0), "output": "metadata copy"},
 				"output":   "command output\n",
@@ -5044,7 +5039,7 @@ func TestACPDriverMapsAdvertisedSteeringOntoAO(t *testing.T) {
 func TestACPSteerMethodNotFoundIsDefiniteRefusal(t *testing.T) {
 	agent := &fakeAgent{steering: true, steerMethodNotFound: true}
 	driver := New(Config{
-		Harness:      domain.HarnessOpenCode,
+		Harness:      domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{ports.ChatCapabilityStreaming: true},
 		Probe:        func(context.Context) error { return nil },
 		Launch: func(context.Context, LaunchConfig) (Launch, error) {
@@ -5082,7 +5077,7 @@ func TestACPSteerTransportFailureIsNotARefusal(t *testing.T) {
 		steerExtensionErr: &acpsdk.RequestError{Code: -32603, Message: "Internal error"},
 	}
 	driver := New(Config{
-		Harness:      domain.HarnessOpenCode,
+		Harness:      domain.HarnessCodex,
 		Capabilities: ports.ChatCapabilities{ports.ChatCapabilityStreaming: true},
 		Probe:        func(context.Context) error { return nil },
 		Launch: func(context.Context, LaunchConfig) (Launch, error) {
@@ -5636,11 +5631,11 @@ func TestACPCompactionExecutesPromptAndEmitsCompactedEvent(t *testing.T) {
 	}
 }
 
-func compactionFailureTestDriver(t *testing.T) (*fakeAgent, ports.ChatConversation) {
+func compactionTestDriver(t *testing.T) (*fakeAgent, ports.ChatConversation) {
 	t.Helper()
 	agent := &fakeAgent{}
 	driver := New(Config{
-		Harness:      domain.HarnessOpenCodeV2,
+		Harness:      domain.HarnessGemini,
 		Capabilities: ports.ChatCapabilities{ports.ChatCapabilityStreaming: true, ports.ChatCapabilityCompaction: true},
 		Probe:        func(context.Context) error { return nil },
 		Launch:       func(context.Context, LaunchConfig) (Launch, error) { return Launch{Command: "fake"}, nil },
@@ -5653,21 +5648,6 @@ func compactionFailureTestDriver(t *testing.T) (*fakeAgent, ports.ChatConversati
 	t.Cleanup(func() { _ = opened.Close() })
 	_ = nextEvent(t, opened.Events()) // controller.ready
 	return agent, opened
-}
-
-func compactionStatusPrompt(agent *fakeAgent, statuses ...map[string]any) func(context.Context, acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
-	return func(ctx context.Context, params acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
-		for _, status := range statuses {
-			_ = agent.conn.SessionUpdate(ctx, acpsdk.SessionNotification{
-				SessionId: params.SessionId,
-				Update: acpsdk.SessionUpdate{SessionInfoUpdate: &acpsdk.SessionSessionInfoUpdate{
-					SessionUpdate: "session_info_update",
-					Meta:          map[string]any{"opencode/compaction": status},
-				}},
-			})
-		}
-		return acpsdk.PromptResponse{StopReason: acpsdk.StopReasonEndTurn}, nil
-	}
 }
 
 type compactionTurnResult struct {
@@ -5695,82 +5675,8 @@ func awaitCompactionTurn(t *testing.T, opened ports.ChatConversation) compaction
 	}
 }
 
-func TestACPCompactionReportedFailedFailsTheTurn(t *testing.T) {
-	started := map[string]any{"status": "started", "reason": "manual"}
-	for name, test := range map[string]struct {
-		failed map[string]any
-		// after are updates sent once the failure is reported.
-		after []map[string]any
-		want  string
-	}{
-		"provider message": {
-			failed: map[string]any{"status": "failed", "error": map[string]any{
-				"type": "compaction.failed", "message": "Compaction summary did not match the required template",
-			}},
-			want: "Compaction summary did not match the required template",
-		},
-		"no message": {failed: map[string]any{"status": "failed"}, want: "Compaction failed"},
-		"unknown status after the failure": {
-			failed: map[string]any{"status": "failed"},
-			after:  []map[string]any{{"status": "aborted"}, {"reason": "manual"}},
-			want:   "Compaction failed",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			agent, opened := compactionFailureTestDriver(t)
-			agent.mu.Lock()
-			agent.customPrompt = compactionStatusPrompt(agent, append([]map[string]any{started, test.failed}, test.after...)...)
-			agent.mu.Unlock()
-
-			if _, err := opened.(ports.ChatCompactor).Compact(context.Background()); err != nil {
-				t.Fatalf("Compact: %v", err)
-			}
-			result := awaitCompactionTurn(t, opened)
-			if result.compacted {
-				t.Fatal("ChatEventCompacted emitted for a compaction the provider reported as failed")
-			}
-			if result.turn.TurnState != domain.TurnStateFailed {
-				t.Fatalf("turn state = %v, want TurnStateFailed", result.turn.TurnState)
-			}
-			if result.turn.Err == nil || result.turn.Err.Error() != test.want {
-				t.Fatalf("turn error = %v, want %q", result.turn.Err, test.want)
-			}
-			if result.timelineError == nil || result.timelineError.Error() != test.want {
-				t.Fatalf("timeline error = %v, want %q", result.timelineError, test.want)
-			}
-		})
-	}
-}
-
-func TestACPCompactionFailureDoesNotCarryIntoTheNextCompaction(t *testing.T) {
-	agent, opened := compactionFailureTestDriver(t)
-	agent.mu.Lock()
-	agent.customPrompt = compactionStatusPrompt(agent, map[string]any{"status": "failed"})
-	agent.mu.Unlock()
-	if _, err := opened.(ports.ChatCompactor).Compact(context.Background()); err != nil {
-		t.Fatalf("first Compact: %v", err)
-	}
-	if result := awaitCompactionTurn(t, opened); result.turn.TurnState != domain.TurnStateFailed {
-		t.Fatalf("first turn state = %v, want TurnStateFailed", result.turn.TurnState)
-	}
-	if ev := nextEvent(t, opened.Events()); ev.Kind != ports.ChatEventControllerState {
-		t.Fatalf("event after failed turn = %v, want controller state", ev.Kind)
-	}
-
-	agent.mu.Lock()
-	agent.customPrompt = compactionStatusPrompt(agent, map[string]any{"status": "started"}, map[string]any{"status": "completed"})
-	agent.mu.Unlock()
-	if _, err := opened.(ports.ChatCompactor).Compact(context.Background()); err != nil {
-		t.Fatalf("second Compact: %v", err)
-	}
-	result := awaitCompactionTurn(t, opened)
-	if result.turn.TurnState != domain.TurnStateCompleted || !result.compacted || result.timelineError != nil {
-		t.Fatalf("second compaction = %+v, want completed and compacted with no error", result)
-	}
-}
-
 func TestACPCompactionPromptErrorReachesTheTimeline(t *testing.T) {
-	agent, opened := compactionFailureTestDriver(t)
+	agent, opened := compactionTestDriver(t)
 	agent.mu.Lock()
 	agent.customPrompt = func(context.Context, acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
 		return acpsdk.PromptResponse{}, errors.New("provider refused")
@@ -5782,24 +5688,6 @@ func TestACPCompactionPromptErrorReachesTheTimeline(t *testing.T) {
 	result := awaitCompactionTurn(t, opened)
 	if result.turn.TurnState != domain.TurnStateFailed || result.timelineError == nil {
 		t.Fatalf("compaction = %+v, want failed with a timeline error", result)
-	}
-}
-
-func TestACPAutomaticCompactionFailureLeavesANormalTurnCompleted(t *testing.T) {
-	agent, opened := compactionFailureTestDriver(t)
-	agent.mu.Lock()
-	agent.customPrompt = compactionStatusPrompt(agent, map[string]any{"status": "failed", "reason": "auto"})
-	agent.mu.Unlock()
-
-	ref, err := opened.SendTurn(context.Background(), ports.ChatUserMessage{Text: "continue"})
-	if err != nil {
-		t.Fatalf("SendTurn: %v", err)
-	}
-	if err := opened.(ports.ChatDeferredTurnStarter).StartDeferredTurn(ref.ProviderTurnID); err != nil {
-		t.Fatalf("StartDeferredTurn: %v", err)
-	}
-	if result := awaitCompactionTurn(t, opened); result.turn.TurnState != domain.TurnStateCompleted || result.compacted {
-		t.Fatalf("turn = %+v, want completed and not compacted", result)
 	}
 }
 
@@ -6516,7 +6404,7 @@ func TestACPDriverUnsupportedAdditionalDirectoriesStillFail(t *testing.T) {
 
 func TestProviderPrefixedModelAliasesStayHermesOnly(t *testing.T) {
 	choices := []ports.ChatConfigOptionChoice{{Value: "openrouter:model"}}
-	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessCodex, domain.HarnessGemini, domain.HarnessOpenCode} {
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessCodex, domain.HarnessGemini, domain.HarnessCodex} {
 		for _, requested := range []string{"model", "auto:model"} {
 			if got, ok := resolveModelChoice(harness, choices, requested); ok {
 				t.Fatalf("%s resolved %q to %q; Hermes aliases must not change other harnesses", harness, requested, got)

@@ -29,7 +29,6 @@ func TestAccountLoginMethods(t *testing.T) {
 		{"codex", "device_code", true},
 		{"codex", "api_key", true},
 		{"codex", "access_token", true},
-		{"opencode", "anthropic_key", false},
 		{"claude-code", "unknown", false},
 	} {
 		if got := AccountLoginMethod(tc.agent, tc.method); got != tc.want {

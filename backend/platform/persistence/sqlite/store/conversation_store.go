@@ -609,7 +609,7 @@ func (s *Store) CommitProviderSwitch(ctx context.Context, rec domain.SessionReco
 		}
 		if err := q.UpdateConversationTurnSettings(ctx, gen.UpdateConversationTurnSettingsParams{
 			Model: nullableString(settings.Model), ReasoningEffort: nullableString(settings.ReasoningEffort),
-			ApprovalMode: nullableString(string(settings.ApprovalMode)), OpencodeMode: settings.OpenCodeMode,
+			ApprovalMode: nullableString(string(settings.ApprovalMode)), OpencodeMode: "",
 			AutoCompactWindow: settings.AutoCompactWindow, UpdatedAt: rec.UpdatedAt, ID: branch.ConversationID,
 		}); err != nil {
 			return fmt.Errorf("save switched conversation settings: %w", err)
@@ -2137,7 +2137,7 @@ func (s *Store) SetConversationSettings(
 		Model:           nullableString(settings.Model),
 		ReasoningEffort: nullableString(settings.ReasoningEffort),
 		ApprovalMode:    nullableString(string(settings.ApprovalMode)),
-		OpencodeMode:    settings.OpenCodeMode,
+		OpencodeMode:    "",
 		UpdatedAt:       now,
 		ID:              conversationID,
 
@@ -4860,7 +4860,6 @@ func conversationToDomain(row gen.Conversation) domain.ConversationRecord {
 			Model:           row.Model.String,
 			ReasoningEffort: row.ReasoningEffort.String,
 			ApprovalMode:    domain.PermissionMode(row.ApprovalMode.String),
-			OpenCodeMode:    row.OpencodeMode,
 
 			AutoCompactWindow: row.AutoCompactWindow,
 		},

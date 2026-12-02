@@ -483,7 +483,7 @@ type AgentModelCatalog struct {
 	ConfiguredProviders []string `json:"configuredProviders,omitempty"`
 	// RunnableModels names the models the agent itself lists as ones it can run
 	// now, when the rest of Models come from a local catalog of every provider
-	// it knows (OpenCode's), there to browse. Empty means not known.
+	// it knows (the provider's), there to browse. Empty means not known.
 	RunnableModels   []string             `json:"runnableModels,omitempty"`
 	AgentID          string               `json:"agentId"`
 	SelectionMode    ModelSelectionMode   `json:"selectionMode" enum:"catalog,text,mode"`
@@ -570,7 +570,7 @@ type AgentModelDiscoveryRequest struct {
 	// CredentialType names a cloud credential kind (e.g. "anthropic_api_key")
 	// when discovery must reflect the models a *cloud* session's pushed
 	// credential can run rather than the local machine's own auth. Adapters that
-	// gate their catalog on provider presence (opencode) honor it; others ignore
+	// gate their catalog on provider presence honor it; others ignore
 	// it. Empty for ordinary local, project-scoped discovery.
 	CredentialType string
 }

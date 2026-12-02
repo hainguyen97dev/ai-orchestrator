@@ -42,10 +42,6 @@ type officialSource struct {
 	match *regexp.Regexp
 }
 
-// opencodeV1Release matches an OpenCode 1 release, the only kind
-// opencode.ai/install installs: it exits for any 2.x.
-var opencodeV1Release = regexp.MustCompile(`^1\.`)
-
 // stableRelease matches a plain release, without a prerelease or build suffix.
 
 func officialSourceFor(target Target, _, _ string) (officialSource, bool) {
@@ -54,13 +50,6 @@ func officialSourceFor(target Target, _, _ string) (officialSource, bool) {
 		return officialSource{kind: officialText, ref: "https://downloads.claude.ai/claude-code-releases/latest"}, true
 	case TargetCodex:
 		return officialSource{kind: officialJSON, ref: "https://releases.openai.com/codex/channels/latest", field: "tag_name"}, true
-	case TargetOpencode:
-		// GitHub's Latest release may be OpenCode 2, which opencode.ai/install
-		// refuses; it resolves the opencode-ai npm package, OpenCode 1 only.
-		return officialSource{kind: officialNPM, ref: "opencode-ai", match: opencodeV1Release}, true
-	case TargetOpencodeV2:
-		// opencode.ai/v2/install reads the same release document.
-		return officialSource{kind: officialJSON, ref: "https://opencode.ai/update/api/latest/cli/npm", field: "version"}, true
 	default:
 		return officialSource{}, false
 	}

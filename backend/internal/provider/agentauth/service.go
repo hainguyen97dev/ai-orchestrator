@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/httpd/apierr"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/provider/providerkeys"
@@ -364,13 +363,7 @@ func (s *Service) startReserved(ctx context.Context, plan Plan) (StartResult, er
 		// resolved data root instead of re-resolving a relative inherited value.
 		env["AO_DATA_DIR"] = s.dataDir
 	}
-	if plan.AgentID == "opencode-v2" {
-		dataHome, err := opencodev2.DataHome(ctx)
-		if err != nil {
-			return StartResult{}, apierr.Internal("AGENT_AUTH_DATA_HOME_UNAVAILABLE", err.Error())
-		}
-		env["XDG_DATA_HOME"] = dataHome
-	}
+
 	if len(env) > 0 {
 		input.Env = env
 	}

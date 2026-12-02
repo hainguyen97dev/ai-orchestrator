@@ -1220,10 +1220,6 @@ func validateUsageEvent(harness domain.AgentHarness, event domain.ModelUsageEven
 		expectedProvider = domain.UsageProviderOpenAI
 	}
 	validProvider := event.ProviderID == expectedProvider
-	if harness == domain.HarnessOpenCode {
-		validProvider = event.ProviderID == domain.UsageProviderOpenAI ||
-			event.ProviderID == domain.UsageProviderAnthropic
-	}
 	if !validProvider || event.ModelID == "" || event.SourceEventKey == "" {
 		return fmt.Errorf("invalid usage event identity for %s", harness)
 	}

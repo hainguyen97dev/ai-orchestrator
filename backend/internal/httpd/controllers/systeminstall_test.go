@@ -224,24 +224,6 @@ func TestPostSystemInstall(t *testing.T) {
 	}
 }
 
-func TestPostSystemInstallAcceptsOpenCodeV2WithReplacementNotice(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	installer := &fakeInstaller{startJob: systeminstall.Job{
-		Target: systeminstall.TargetOpencodeV2, Status: systeminstall.StatusInstalling,
-		Notice: "Installing OpenCode 2 at the default location replaces the default OpenCode 1 `opencode` executable.",
-	}}
-	srv := httptest.NewServer(httpd.NewRouterWithControl(config.Config{}, log, nil, httpd.APIDeps{Installer: installer}, httpd.ControlDeps{}))
-	defer srv.Close()
-
-	body, status, _ := doRequest(t, srv, http.MethodPost, "/api/v1/system/install/opencode-v2", "")
-	if status != http.StatusAccepted || installer.lastTarget != systeminstall.TargetOpencodeV2 {
-		t.Fatalf("POST /system/install/opencode-v2 = %d target=%q body=%s", status, installer.lastTarget, body)
-	}
-	if !strings.Contains(string(body), `"notice":"Installing OpenCode 2`) {
-		t.Fatalf("body missing replacement notice: %s", body)
-	}
-}
-
 func TestPostSystemInstallMapsActiveAgentConflict(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	installer := &fakeInstaller{startErr: systeminstall.ErrInstallActive}
@@ -301,7 +283,7 @@ func TestPostSystemInstall_NotImplemented(t *testing.T) {
 func TestGetSystemInstallStatus(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	installer := &fakeInstaller{statusJob: systeminstall.Job{
-		Target: systeminstall.TargetOpencode,
+		Target: systeminstall.TargetCodex,
 		Status: systeminstall.StatusSucceeded,
 	}}
 	srv := httptest.NewServer(httpd.NewRouterWithControl(config.Config{}, log, nil, httpd.APIDeps{
@@ -309,15 +291,15 @@ func TestGetSystemInstallStatus(t *testing.T) {
 	}, httpd.ControlDeps{}))
 	defer srv.Close()
 
-	body, status, _ := doRequest(t, srv, http.MethodGet, "/api/v1/system/install/opencode", "")
+	body, status, _ := doRequest(t, srv, http.MethodGet, "/api/v1/system/install/codex", "")
 	if status != http.StatusOK {
-		t.Fatalf("GET /system/install/opencode = %d, body=%s", status, body)
+		t.Fatalf("GET /system/install/codex = %d, body=%s", status, body)
 	}
 	if !strings.Contains(string(body), `"status":"succeeded"`) {
 		t.Fatalf("body missing status: %s", body)
 	}
-	if installer.lastTarget != systeminstall.TargetOpencode {
-		t.Fatalf("lastTarget = %q, want %q", installer.lastTarget, systeminstall.TargetOpencode)
+	if installer.lastTarget != systeminstall.TargetCodex {
+		t.Fatalf("lastTarget = %q, want %q", installer.lastTarget, systeminstall.TargetCodex)
 	}
 }
 

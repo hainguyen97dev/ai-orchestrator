@@ -2329,7 +2329,6 @@ func TestSourceKindForHarness(t *testing.T) {
 	}{
 		{harness: domain.HarnessClaudeCode, want: domain.UsageSourceClaudeMain, ok: true},
 		{harness: domain.HarnessCodex, want: domain.UsageSourceCodexRollout, ok: true},
-		{harness: domain.HarnessOpenCode, want: domain.UsageSourceOpenCodeDB, ok: true},
 	}
 	for _, tt := range tests {
 		got, ok := sourceKindForHarness(tt.harness)

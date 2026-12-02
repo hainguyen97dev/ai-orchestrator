@@ -7048,7 +7048,7 @@ func (m *Manager) prepareSystemPromptFile(id domain.SessionID, harness domain.Ag
 
 func systemPromptFileRequired(harness domain.AgentHarness) bool {
 	switch harness {
-	case domain.HarnessGemini, domain.HarnessOpenCode:
+	case domain.HarnessGemini:
 		return true
 	default:
 		return false
