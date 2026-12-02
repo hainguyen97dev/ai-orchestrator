@@ -137,12 +137,9 @@ func (s *Service) managedRecordMatchesPlan(record managedRecord, plan Plan) bool
 }
 
 // managedCLINames fixes the executable a managed install puts in bin/ for
-// targets whose resolved binary has another name. OpenCode v2 resolves its own
-// opencode-v2 launcher but installs bin/opencode, and the Copilot resolver
+// targets whose resolved binary has another name. The Copilot resolver
 // follows the npm loader to its platform binary (copilot-darwin-arm64).
-var managedCLINames = map[Target]string{
-	TargetOpencodeV2: "opencode",
-}
+var managedCLINames = map[Target]string{}
 
 // managedCLIName is the executable name sessions launch, taken from the
 // binary AO resolved before the update. managedCLINames overrides it.
@@ -524,9 +521,6 @@ func (s *Service) ensureManagedLauncher(target Target, record managedRecord) err
 		return fmt.Errorf("create launcher directory: %w", err)
 	}
 	launcherCLI := record.CLI
-	if target == TargetOpencodeV2 {
-		launcherCLI = "opencode-v2"
-	}
 	if s.goos == "windows" {
 		launcher := filepath.Join(binDir, launcherCLI+".cmd")
 		script := fmt.Sprintf("@\"%%~dp0..\\%s\\current\\%s\" %%*\r\n", target, record.BinRel)

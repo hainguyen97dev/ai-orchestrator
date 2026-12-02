@@ -78,7 +78,7 @@ func TestHooks_StopFinalMessageFeedsTurnHistoryForEveryAgent(t *testing.T) {
 		{"codex", payload, true, false},
 		{"claude-code", payload, true, true},
 		{"codex", `{"agent_id":"child","last_assistant_message":"all done"}`, false, false},
-		{"opencode", `{"session_id":"ses-1","model":"m","last_assistant_message":"all done"}`, true, false},
+		{"gemini", `{"session_id":"ses-1","model":"m","last_assistant_message":"all done"}`, true, false},
 	} {
 		t.Run(tt.agent, func(t *testing.T) {
 			t.Setenv("AO_SESSION_ID", "ao-7")
@@ -106,7 +106,7 @@ func TestHooks_StopFinalMessageFeedsTurnHistoryForEveryAgent(t *testing.T) {
 	}
 }
 
-func TestHookTurnHistoryFactsForwardsOpenCodeAndGrokText(t *testing.T) {
+func TestHookTurnHistoryFactsForwardsPromptAndResponseText(t *testing.T) {
 	for _, tt := range []struct {
 		name, event, payload, request, response string
 	}{
@@ -122,7 +122,7 @@ func TestHookTurnHistoryFactsForwardsOpenCodeAndGrokText(t *testing.T) {
 		{"mistyped payload", "stop", `{"agent_id":7,"last_assistant_message":"child done"}`, "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			facts := hookConversationFacts(domain.HarnessOpenCode, tt.event, []byte(tt.payload))
+			facts := hookConversationFacts(domain.HarnessCodex, tt.event, []byte(tt.payload))
 			request, response := facts.TurnUserRequest, facts.FinalAssistantMessage
 			if request != tt.request || response != tt.response {
 				t.Fatalf("got request %q response %q, want %q and %q", request, response, tt.request, tt.response)
@@ -131,8 +131,8 @@ func TestHookTurnHistoryFactsForwardsOpenCodeAndGrokText(t *testing.T) {
 	}
 }
 
-func TestHooks_OpenCodeAndGrokPromptsReachTurnHistoryOnly(t *testing.T) {
-	for _, agent := range []string{"opencode"} {
+func TestHooks_GeminiPromptReachesTurnHistoryOnly(t *testing.T) {
+	for _, agent := range []string{"gemini"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Setenv("AO_SESSION_ID", "ao-7")
 			cfg := setConfigEnv(t)

@@ -24,7 +24,6 @@ import (
 	claudecodeagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
 	codexagent "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/modelcatalog"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/persistenthost"
 	chatdriverregistry "github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/registry"
@@ -779,14 +778,6 @@ func Run(buildVersion string) (retErr error) {
 
 	hostCommands := systemexec.New(cfg.DataDir)
 	systemChecks := systemcheck.NewWithCommandRunner(agentSvc, hostCommands, hostCommands)
-	privateNPMPrefixes := map[systeminstall.Target]string{}
-	if prefix, err := opencode.V2NPMPrefix(); err == nil {
-		privateNPMPrefixes[systeminstall.TargetOpencodeV2] = prefix
-	}
-	privateInstallerHomes := map[systeminstall.Target]string{}
-	if home, err := opencode.V2InstallerHome(); err == nil {
-		privateInstallerHomes[systeminstall.TargetOpencodeV2] = home
-	}
 	systemInstall := systeminstall.NewWithDeps(hostCommands, hostCommands, systeminstall.Deps{
 		JobStore:                  store,
 		Verifier:                  systeminstall.NewVerifier(agents, hostCommands),
@@ -797,8 +788,6 @@ func Run(buildVersion string) (retErr error) {
 		UpdateWhenIdle:            cfg.UpdateWhenIdle,
 		ManagedRoot:               managedHarnessRoot(cfg),
 		Releases:                  store,
-		PrivateNPMPrefixes:        privateNPMPrefixes,
-		PrivateInstallerHomes:     privateInstallerHomes,
 	})
 	steps.done(stepSessionSetup)
 	if err := systemInstall.Recover(ctx); err != nil {
@@ -1656,7 +1645,6 @@ func usagePipelineWatchRoots(roots usagesvc.SourceRoots) []string {
 		roots.ClaudeProjects,
 		roots.CodexSessions,
 		roots.CodexArchived,
-		roots.OpenCodeData,
 	}
 }
 

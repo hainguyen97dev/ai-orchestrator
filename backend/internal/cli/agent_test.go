@@ -46,14 +46,12 @@ func TestAgentListRefreshAndStatuses(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/agents/refresh" {
 			_, _ = io.WriteString(w, `{"supported":[`+
-				`{"id":"aider","label":"Aider","authStatus":"unauthorized"},`+
+				`{"id":"claude-code","label":"Claude Code","authStatus":"unauthorized"},`+
 				`{"id":"codex","label":"Codex","authStatus":"authorized"},`+
-				`{"id":"goose","label":"Goose","authStatus":"unknown"},`+
-				`{"id":"opencode","label":"OpenCode","authStatus":"unknown"}],`+
+				`{"id":"gemini","label":"Gemini","authStatus":"unknown"}],`+
 				`"installed":[`+
-				`{"id":"aider","label":"Aider","authStatus":"unauthorized"},`+
-				`{"id":"codex","label":"Codex","authStatus":"authorized"},`+
-				`{"id":"goose","label":"Goose","authStatus":"unknown"}],`+
+				`{"id":"claude-code","label":"Claude Code","authStatus":"unauthorized"},`+
+				`{"id":"codex","label":"Codex","authStatus":"authorized"}],`+
 				`"authorized":[{"id":"codex","label":"Codex","authStatus":"authorized"}]}`)
 			return
 		}
@@ -66,7 +64,7 @@ func TestAgentListRefreshAndStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent ls --refresh failed: %v stderr=%s", err, errOut)
 	}
-	for _, want := range []string{"codex", "authorized", "aider", "needs auth", "goose", "auth unknown", "opencode", "needs install"} {
+	for _, want := range []string{"codex", "authorized", "claude-code", "needs auth", "gemini", "auth unknown", "needs install"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}

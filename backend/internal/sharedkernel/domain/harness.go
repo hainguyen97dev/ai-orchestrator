@@ -7,8 +7,6 @@ type AgentHarness string
 const (
 	HarnessClaudeCode AgentHarness = "claude-code"
 	HarnessCodex      AgentHarness = "codex"
-	HarnessOpenCode   AgentHarness = "opencode"
-	HarnessOpenCodeV2 AgentHarness = "opencode-v2"
 	HarnessGemini     AgentHarness = "gemini"
 	// HarnessFake is retained for existing test fixtures and historical session rows.
 	HarnessFake AgentHarness = "fake"
@@ -16,7 +14,7 @@ const (
 
 // AllHarnesses lists every supported harness. It is the canonical set used to
 // validate user-supplied harness names (e.g. per-project role overrides).
-var AllHarnesses = []AgentHarness{HarnessClaudeCode, HarnessCodex, HarnessOpenCode, HarnessOpenCodeV2, HarnessGemini}
+var AllHarnesses = []AgentHarness{HarnessClaudeCode, HarnessCodex, HarnessGemini}
 
 // ChatOnly reports whether h has no terminal interface, so every session on it
 // runs in Chat. No supported harness is chat-only.

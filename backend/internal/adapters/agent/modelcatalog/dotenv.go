@@ -2,6 +2,11 @@ package modelcatalog
 
 import "strings"
 
+// credentialPresence treats whitespace-only credentials as absent.
+func credentialPresence(value string) string {
+	return strings.TrimSpace(value)
+}
+
 // envFileHasKey checks the final parsed assignment, including empty overrides.
 func envFileHasKey(path, name string) bool {
 	raw, err := readModelConfig(path)

@@ -34,7 +34,8 @@ func smallToolCases() []smallToolCase {
 			id: "bash-2", title: "List", kind: acpsdk.ToolKindExecute, status: acpsdk.ToolCallStatusCompleted,
 			rawInput:  map[string]any{"command": "ls"},
 			content:   []acpsdk.ToolCallContent{acpsdk.ToolContent(acpsdk.TextBlock("$ ls\na.go <a&b> \u2029\n"))},
-			rawOutput: map[string]any{"output": "a.go\n", "metadata": map[string]any{"exit": float64(0)}},
+			rawOutput: map[string]any{"output": "a.go\n"},
+			meta:      map[string]any{"terminal_exit": map[string]any{"exit_code": float64(0)}},
 		}},
 		{"edit", &toolState{
 			id: "edit-1", title: "Edit main.go", kind: acpsdk.ToolKindEdit, status: acpsdk.ToolCallStatusCompleted,

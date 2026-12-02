@@ -66,7 +66,7 @@ func TestUpdateWhileRunningLevelMatrix(t *testing.T) {
 	}{
 		{"darwin", TargetClaudeCode, "official-installer", false, "", UpdateWhileRunningSafe},
 		{"darwin", TargetCodex, "official-installer", false, "", UpdateWhileRunningWarn},
-		{"linux", TargetOpencode, "official-installer", false, "", UpdateWhileRunningWarn},
+		{"linux", TargetCodex, "official-installer", false, "", UpdateWhileRunningWarn},
 		{"darwin", TargetCodex, "homebrew", true, "codex", UpdateWhileRunningWarn},
 		{"darwin", TargetClaudeCode, "homebrew", true, "claude-code", UpdateWhileRunningSafe},
 		// Only the audited cask is known to ship a single binary.
@@ -102,8 +102,8 @@ func TestUpdatePlansCarryTheirLevel(t *testing.T) {
 	}
 }
 
-// updateWhileRunningService returns a darwin service whose Kimi Homebrew
-// formula update succeeds, with live sessions given by sessions.
+// updateWhileRunningService returns a darwin service whose Codex Homebrew
+// update succeeds, with live sessions given by sessions.
 func updateWhileRunningService(t *testing.T, sessions []domain.SessionRecord) (*Service, *[]ports.InstallCommand) {
 	t.Helper()
 	s := newTestService("darwin", "bash", "brew", "npm")
@@ -139,8 +139,29 @@ func updateWhileRunningService(t *testing.T, sessions []domain.SessionRecord) (*
 	return s, &ran
 }
 
+func runKeptHomebrewFormulaUpdate(t *testing.T, s *Service, wantKeep bool) {
+	t.Helper()
+	plan := Plan{
+		Target: TargetClaudeCode, Method: "homebrew", Package: "claude-code",
+		Command: []string{"brew", "upgrade", "claude-code"}, UpdateWhileRunning: UpdateWhileRunningSafe,
+	}
+	keep, err := s.gateRunningSessions(context.Background(), TargetClaudeCode, AgentOperationUpdate, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keep != wantKeep {
+		t.Fatalf("gate kept previous release = %t, want %t", keep, wantKeep)
+	}
+	plan.keepPreviousRelease = keep
+	job := &Job{Target: TargetClaudeCode, Method: "homebrew", Status: StatusInstalling}
+	s.runAgentOperation(context.Background(), plan, AgentOperationUpdate, job, nil)
+	if job.Status != StatusSucceeded {
+		t.Fatalf("update job = %+v", job)
+	}
+}
+
 func TestUpdateWhileRunningDecisionTable(t *testing.T) {
-	live := []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode), Activity: domain.Activity{State: domain.ActivityIdle}}}
+	live := []domain.SessionRecord{{ID: "codex-1", Harness: domain.AgentHarness(TargetCodex), Activity: domain.Activity{State: domain.ActivityIdle}}}
 	for _, tt := range []struct {
 		name         string
 		sessions     []domain.SessionRecord
@@ -152,7 +173,6 @@ func TestUpdateWhileRunningDecisionTable(t *testing.T) {
 		starting     bool
 	}{
 		{name: "no live sessions runs", sessions: nil, method: "homebrew", wantRun: true},
-		{name: "safe runs without asking", sessions: live, method: "homebrew", wantRun: true},
 		{name: "unmanaged npm cannot retain live releases", sessions: live, method: "npm", wantLevel: UpdateWhileRunningBlocked},
 		{name: "starting session refuses", sessions: nil, method: "homebrew", starting: true, wantStarting: true, wantLevel: UpdateWhileRunningBlocked},
 		{name: "kill switch blocks", sessions: live, method: "homebrew", disabled: true, wantLevel: UpdateWhileRunningBlocked},
@@ -165,13 +185,13 @@ func TestUpdateWhileRunningDecisionTable(t *testing.T) {
 				s.sessions = sessionListerStub{sessions: []domain.SessionRecord{{ID: "auggie-1", Harness: domain.AgentHarness(TargetClaudeCode)}}}
 			}
 			if tt.starting {
-				release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetOpencode))
+				release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetCodex))
 				if !ok {
 					t.Fatal("launch lease rejected")
 				}
 				defer release()
 			}
-			target := TargetOpencode
+			target := TargetCodex
 			if tt.method == "npm" {
 				target = TargetClaudeCode
 			}
@@ -213,7 +233,7 @@ func TestSleepingSessionsDoNotBlockUpdates(t *testing.T) {
 }
 
 func TestReinstallNeverRunsAlongsideSessions(t *testing.T) {
-	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetCodex)}})
+	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "codex-1", Harness: domain.AgentHarness(TargetCodex)}})
 	_, err := s.StartAgentOperation(context.Background(), TargetCodex, "homebrew", AgentOperationReinstall, "")
 	var active *HarnessActiveError
 	if !errors.As(err, &active) || active.Level != UpdateWhileRunningBlocked {
@@ -227,16 +247,12 @@ func TestHomebrewCleanupDeferredOnlyWithLiveSessions(t *testing.T) {
 		sessions []domain.SessionRecord
 		want     bool
 	}{
-		{name: "live sessions", sessions: []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}}, want: true},
+		{name: "live sessions", sessions: []domain.SessionRecord{{ID: "claude-1", Harness: domain.AgentHarness(TargetClaudeCode)}}, want: true},
 		{name: "no sessions", sessions: nil, want: false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, ran := updateWhileRunningService(t, tt.sessions)
-			if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
-				t.Fatal(err)
-			}
-			s.workers.Wait()
-			waitForStatus(t, s, TargetOpencode, StatusSucceeded)
+			runKeptHomebrewFormulaUpdate(t, s, tt.want)
 			for _, command := range *ran {
 				if got := slices.Contains(command.Env, "HOMEBREW_NO_INSTALL_CLEANUP=1"); got != tt.want {
 					t.Fatalf("%v env has cleanup deferral = %t, want %t", command.Argv, got, tt.want)
@@ -280,7 +296,7 @@ func TestAdvisoryUsesManagedUpdatePlan(t *testing.T) {
 	for _, method := range []struct {
 		name   string
 		target Target
-	}{{"npm", TargetOpencode}} {
+	}{{"npm", TargetCodex}} {
 		for _, control := range []string{"managed", "disabled", "unmanaged", "old npm runtime", "missing installer runner", "missing script runner", "missing shell", "capability probe failure"} {
 			t.Run(method.name+"/"+control, func(t *testing.T) {
 				s := newTestService("linux", "npm", "bun", "uv", "pipx", "bash", "sh")
@@ -380,7 +396,7 @@ func TestLaunchDropsAdvisoryForBinaryReplacedOutsideAO(t *testing.T) {
 }
 
 func TestLaunchesWaitForAnUpdateInsteadOfFailing(t *testing.T) {
-	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}})
+	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "claude-1", Harness: domain.AgentHarness(TargetClaudeCode)}})
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	s.installCommands = installCommandRunnerFunc(func(ctx context.Context, command ports.InstallCommand, _, _ io.Writer) error {
@@ -394,16 +410,16 @@ func TestLaunchesWaitForAnUpdateInsteadOfFailing(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
+	if _, err := s.StartAgentOperation(context.Background(), TargetClaudeCode, "homebrew", AgentOperationUpdate, ""); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	if !harnessHeld(s, domain.AgentHarness(TargetOpencode)) {
+	if !harnessHeld(s, domain.AgentHarness(TargetClaudeCode)) {
 		t.Fatal("a launch could start on a binary being replaced")
 	}
 	launched := make(chan bool, 1)
 	go func() {
-		release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetOpencode))
+		release, ok := s.TryBeginHarnessUse(domain.AgentHarness(TargetClaudeCode))
 		if ok {
 			release()
 		}

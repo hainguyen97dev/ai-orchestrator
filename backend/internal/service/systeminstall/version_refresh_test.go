@@ -37,17 +37,17 @@ func (o *updateObserverStub) CountStaleBinarySessions(context.Context) (map[doma
 }
 
 func TestSuccessfulUpdateMarksSessionsWhileHoldingTheHarness(t *testing.T) {
-	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}})
+	s, _ := updateWhileRunningService(t, []domain.SessionRecord{{ID: "claude-1", Harness: domain.AgentHarness(TargetClaudeCode)}})
 	observer := &updateObserverStub{}
-	observer.gateHeld = func() bool { return harnessHeld(s, domain.AgentHarness(TargetOpencode)) }
+	observer.gateHeld = func() bool { return harnessHeld(s, domain.AgentHarness(TargetClaudeCode)) }
 	s.SetHarnessUpdateObserver(observer)
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
+	if _, err := s.StartAgentOperation(context.Background(), TargetClaudeCode, "homebrew", AgentOperationUpdate, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.workers.Wait()
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
-	if len(observer.marked) != 1 || observer.marked[0] != "opencode@1.3.0" {
-		t.Fatalf("marked = %v, want opencode@1.3.0", observer.marked)
+	waitForStatus(t, s, TargetClaudeCode, StatusSucceeded)
+	if len(observer.marked) != 1 || observer.marked[0] != "claude-code@1.3.0" {
+		t.Fatalf("marked = %v, want claude-code@1.3.0", observer.marked)
 	}
 	if !observer.heldMark {
 		t.Fatal("sessions were marked after launches could start on the new release")
@@ -75,18 +75,14 @@ func TestFailedUpdateMarksNothing(t *testing.T) {
 }
 
 func TestKeptKegIsCleanedUpOnceSessionsMove(t *testing.T) {
-	s, ran := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}})
-	observer := &updateObserverStub{stale: map[domain.AgentHarness]int64{domain.AgentHarness(TargetOpencode): 1}}
+	s, ran := updateWhileRunningService(t, []domain.SessionRecord{{ID: "claude-1", Harness: domain.AgentHarness(TargetClaudeCode)}})
+	observer := &updateObserverStub{stale: map[domain.AgentHarness]int64{domain.AgentHarness(TargetClaudeCode): 1}}
 	s.SetHarnessUpdateObserver(observer)
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
+	runKeptHomebrewFormulaUpdate(t, s, true)
 	cleanups := func() int {
 		count := 0
 		for _, command := range *ran {
-			if len(command.Argv) == 3 && command.Argv[1] == "cleanup" && command.Argv[2] == "anomalyco/tap/opencode" {
+			if len(command.Argv) == 3 && command.Argv[1] == "cleanup" && command.Argv[2] == "claude-code" {
 				count++
 			}
 		}
@@ -131,21 +127,17 @@ type gatedObserverStub struct {
 
 func (o *gatedObserverStub) CountStaleBinarySessions(context.Context) (map[domain.AgentHarness]int64, error) {
 	if o.held() {
-		return map[domain.AgentHarness]int64{domain.AgentHarness(TargetOpencode): 1}, nil
+		return map[domain.AgentHarness]int64{domain.AgentHarness(TargetClaudeCode): 1}, nil
 	}
 	return nil, nil
 }
 
 func TestKeptKegCleanupCountsSessionsUnderTheHarnessGate(t *testing.T) {
-	s, ran := updateWhileRunningService(t, []domain.SessionRecord{{ID: "opencode-1", Harness: domain.AgentHarness(TargetOpencode)}})
-	s.SetHarnessUpdateObserver(&updateObserverStub{stale: map[domain.AgentHarness]int64{domain.AgentHarness(TargetOpencode): 1}})
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, ""); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
+	s, ran := updateWhileRunningService(t, []domain.SessionRecord{{ID: "claude-1", Harness: domain.AgentHarness(TargetClaudeCode)}})
+	s.SetHarnessUpdateObserver(&updateObserverStub{stale: map[domain.AgentHarness]int64{domain.AgentHarness(TargetClaudeCode): 1}})
+	runKeptHomebrewFormulaUpdate(t, s, true)
 
-	s.SetHarnessUpdateObserver(&gatedObserverStub{held: func() bool { return harnessHeld(s, domain.AgentHarness(TargetOpencode)) }})
+	s.SetHarnessUpdateObserver(&gatedObserverStub{held: func() bool { return harnessHeld(s, domain.AgentHarness(TargetClaudeCode)) }})
 	s.RunDeferredCleanups(context.Background())
 	for _, command := range *ran {
 		if len(command.Argv) == 3 && command.Argv[1] == "cleanup" {

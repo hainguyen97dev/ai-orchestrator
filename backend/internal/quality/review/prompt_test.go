@@ -38,6 +38,21 @@ func TestReviewTextsIncludesMultiPRQueue(t *testing.T) {
 	}
 }
 
+func TestSingleLineSubmitExamples(t *testing.T) {
+	post, record, _ := reviewSubmitExamples(LaunchSpec{Harness: domain.ReviewerCodex, WorkerID: "worker-1"})
+	if strings.HasSuffix(post, " | ao review post-github") {
+		t.Errorf("Codex unexpectedly uses AO's OpenCode posting command: %q", post)
+	}
+	for _, cmd := range []string{post, record} {
+		if strings.Contains(cmd, "<<") || strings.Contains(cmd, "\n") || !strings.HasPrefix(cmd, "printf '%s'") {
+			t.Errorf("expected single-line pipeline, got %q", cmd)
+		}
+		if strings.Contains(cmd, " | base64 --decode | ") {
+			t.Errorf("Codex unexpectedly uses the removed base64 pipeline: %q", cmd)
+		}
+	}
+}
+
 // The worker hears about a review only through the reviewer's inline GitHub
 // comments, each forwarded as a required change. Required findings must be
 // inline, and optional suggestions must not be.
@@ -89,23 +104,6 @@ func TestReviewPromptSubmitsThroughHeredocWithBoundedFallback(t *testing.T) {
 	for _, stale := range []string{"do not use a heredoc", "Keep the JSON on one line", "--reviews -"} {
 		if strings.Contains(prompt, stale) {
 			t.Fatalf("review prompt still contains %q:\n%s", stale, prompt)
-		}
-	}
-}
-
-func TestSingleLineSubmitExamples(t *testing.T) {
-	for _, harness := range []domain.ReviewerHarness{domain.ReviewerOpenCodeV2, domain.ReviewerCodex} {
-		post, record, _ := reviewSubmitExamples(LaunchSpec{Harness: harness, WorkerID: "worker-1"})
-		if strings.HasSuffix(post, " | ao review post-github") != (harness == domain.ReviewerOpenCodeV2) {
-			t.Errorf("%s unexpected GitHub posting command: %q", harness, post)
-		}
-		for _, cmd := range []string{post, record} {
-			if strings.Contains(cmd, "<<") || strings.Contains(cmd, "\n") || !strings.HasPrefix(cmd, "printf '%s'") {
-				t.Errorf("%s expected single-line pipeline, got %q", harness, cmd)
-			}
-			if strings.Contains(cmd, " | base64 --decode | ") != (harness == domain.ReviewerOpenCodeV2) {
-				t.Errorf("%s unexpected encoding in %q", harness, cmd)
-			}
 		}
 	}
 }

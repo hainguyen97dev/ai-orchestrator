@@ -79,7 +79,6 @@ func TestInstalledAgentHarnessMapsManagedHarnessInstalls(t *testing.T) {
 		{target: systeminstall.TargetClaude, harness: "claude-code", ok: true},
 		{target: systeminstall.TargetClaudeCode, harness: "claude-code", ok: true},
 		{target: systeminstall.TargetCodex, harness: "codex", ok: true},
-		{target: systeminstall.TargetOpencode, harness: "opencode", ok: true},
 		{target: systeminstall.TargetTmux},
 		{target: systeminstall.TargetGH},
 	} {
@@ -1071,7 +1070,6 @@ func TestWiring_AgentResolverResolvesRealAdapters(t *testing.T) {
 	}{
 		{domain.HarnessClaudeCode, "claude-code"},
 		{domain.HarnessCodex, "codex"},
-		{domain.HarnessOpenCode, "opencode"},
 		{domain.HarnessGemini, "gemini"},
 	} {
 		agent, ok := resolver.Agent(tc.harness)
@@ -1111,7 +1109,7 @@ func TestWiring_ActiveTurnSteeringComesFromAdapters(t *testing.T) {
 	if !steers(domain.HarnessCodex) {
 		t.Error("codex declares SteersActiveTurn; want true from the adapter-backed policy")
 	}
-	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessOpenCode, "definitely-not-an-agent", ""} {
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessGemini, "definitely-not-an-agent", ""} {
 		if steers(harness) {
 			t.Errorf("harness %q must not be steerable mid-turn", harness)
 		}
@@ -1164,7 +1162,7 @@ func TestWiring_UrgentNudgeGateComesFromAdapters(t *testing.T) {
 	// shared name-only StandardDeriveActivityState with no blocked signal. All
 	// must keep urgent delivery suppressed at a waiting_input prompt.
 	for _, harness := range []domain.AgentHarness{
-		domain.HarnessCodex, domain.HarnessGemini, domain.HarnessOpenCode, domain.HarnessOpenCodeV2,
+		domain.HarnessCodex, domain.HarnessGemini, domain.HarnessCodex, domain.HarnessGemini,
 		"definitely-not-an-agent", "",
 	} {
 		if safe(harness) {

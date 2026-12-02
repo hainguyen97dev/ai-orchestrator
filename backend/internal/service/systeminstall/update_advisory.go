@@ -387,7 +387,7 @@ func (s *Service) refreshDerivedOwner(ctx context.Context, planner requestPlanne
 			return
 		}
 		// The same manager claims a different package: a listed formula matched
-		// only by name (another tap's opencode, say), and the binary's own
+		// only by name (another tap, say), and the binary's own
 		// receipt names the package that actually installed it. Never keep the
 		// listed one, whose releases and upgrade belong to the other package.
 		*source = Plan{}

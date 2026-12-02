@@ -12,16 +12,14 @@ import (
 //
 // Registration is the whole capability gate: a harness with no driver here cannot
 // run chat mode, so the shipped set is a release decision, not an implementation
-// detail. Codex uses its native app-server; Claude Code and OpenCode use the
-// reusable ACP transport. Every remaining harness is deliberately TUI-only.
+// detail. Codex uses its native app-server; Claude Code uses the reusable ACP
+// transport. Gemini remains TUI-only.
 func TestShippedChatDrivers(t *testing.T) {
 	r := Build(nil, nil)
 
 	for _, harness := range []domain.AgentHarness{
 		domain.HarnessCodex,
 		domain.HarnessClaudeCode,
-		domain.HarnessOpenCode,
-		domain.HarnessOpenCodeV2,
 	} {
 		if !r.SupportsChat(harness) {
 			t.Errorf("%s has no chat driver", harness)

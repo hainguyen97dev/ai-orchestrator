@@ -72,7 +72,6 @@ type SourceRoots struct {
 	ClaudeProjects string
 	CodexSessions  string
 	CodexArchived  string
-	OpenCodeData   string
 }
 
 // DefaultSourceRoots resolves provider-owned transcript directories. The data
@@ -99,21 +98,8 @@ func DefaultSourceRoots(ctx context.Context, _ string) (SourceRoots, error) {
 		ClaudeProjects: filepath.Join(claudeHome, "projects"),
 		CodexSessions:  filepath.Join(codexHome, "sessions"),
 		CodexArchived:  filepath.Join(codexHome, "archived_sessions"),
-		OpenCodeData:   openCodeFamilyDataDir(home, "OPENCODE_DATA_DIR", "opencode"),
 	}, nil
 }
-
-func openCodeFamilyDataDir(home, dataDirEnv, app string) string {
-	if dataDir := strings.TrimSpace(os.Getenv(dataDirEnv)); dataDir != "" && filepath.IsAbs(dataDir) {
-		return dataDir
-	}
-	if dataHome := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); dataHome != "" && filepath.IsAbs(dataHome) {
-		return filepath.Join(dataHome, app)
-	}
-	return filepath.Join(home, ".local", "share", app)
-}
-
-const openCodeApp = "opencode"
 
 type collectorStore interface {
 	GetSession(context.Context, domain.SessionID) (domain.SessionRecord, bool, error)
@@ -2022,9 +2008,6 @@ func (c *Collector) validateSourcePath(ctx context.Context, harness domain.Agent
 		return "", "", 0, errors.New(domain.UsageErrorArtifactPathRejected)
 	}
 	wantExt, whole, pinnedIdentity := ".jsonl", false, ""
-	if harness == domain.HarnessOpenCode {
-		wantExt, whole = ".db", true
-	}
 	if !filepath.IsAbs(path) || strings.ToLower(filepath.Ext(path)) != wantExt {
 		return "", "", 0, errors.New(domain.UsageErrorArtifactPathRejected)
 	}
@@ -2111,11 +2094,6 @@ func validateSourceAttribution(
 			filepath.Base(resolved) != "agent-"+subagentID+".jsonl" {
 			return rejected()
 		}
-	case domain.UsageSourceOpenCodeDB:
-		if binding.Harness != domain.HarnessOpenCode || nativeSessionID != binding.NativeRootID ||
-			subagentID != "" || !openCodeFamilyDBName(filepath.Base(resolved), openCodeApp) {
-			return rejected()
-		}
 	default:
 		return rejected()
 	}
@@ -2151,8 +2129,6 @@ func (c *Collector) allowedRoots(harness domain.AgentHarness) []string {
 		return []string{c.roots.ClaudeProjects}
 	case domain.HarnessCodex:
 		return []string{c.roots.CodexSessions, c.roots.CodexArchived}
-	case domain.HarnessOpenCode:
-		return []string{c.roots.OpenCodeData}
 	default:
 		return nil
 	}
@@ -2164,8 +2140,6 @@ func sourceKindForHarness(harness domain.AgentHarness) (domain.UsageSourceKind, 
 		return domain.UsageSourceClaudeMain, true
 	case domain.HarnessCodex:
 		return domain.UsageSourceCodexRollout, true
-	case domain.HarnessOpenCode:
-		return domain.UsageSourceOpenCodeDB, true
 	default:
 		return "", false
 	}
@@ -2226,8 +2200,6 @@ func (c *Collector) discoverPath(ctx context.Context, harness domain.AgentHarnes
 		patterns = []string{filepath.Join(c.roots.ClaudeProjects, "*", nativeID+".jsonl")}
 	case domain.HarnessCodex:
 		return c.discoverCodexPath(ctx, nativeID, "")
-	case domain.HarnessOpenCode:
-		return discoverOpenCodeFamilyDB(ctx, c.roots.OpenCodeData, openCodeApp, nativeID)
 	}
 	type candidate struct {
 		path string

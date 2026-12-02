@@ -12,12 +12,8 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/claudeacp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/codexappserver"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/opencodeacp"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/chatdriver/opencodev2acp"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )
@@ -49,7 +45,6 @@ func New(drivers ...ports.ChatDriver) *Registry {
 //
 // Codex uses its native app-server protocol. Claude Code uses AO's reusable ACP
 // transport plus claude-agent-acp, pointed at the user's own Claude executable.
-// OpenCode remains temporarily for the shared ACP e2e harness.
 //
 // Every other harness stays TUI-only until the same is true of it. The driver
 // reuses the harness's existing agent plugin for binary resolution and auth, so
@@ -67,10 +62,6 @@ func Build(log *slog.Logger, onClaudeAuthRejected func()) *Registry {
 	add(codexappserver.New(codexPlugin, log), codexPlugin)
 	claudePlugin := claudecode.New()
 	add(claudeacp.New(claudePlugin, log, onClaudeAuthRejected), claudePlugin)
-	opencodePlugin := opencode.New()
-	add(opencodeacp.New(opencodePlugin, log), opencodePlugin)
-	opencodeV2Plugin := opencodev2.New()
-	add(opencodev2acp.New(opencodeV2Plugin, log), opencodeV2Plugin)
 	return r
 }
 

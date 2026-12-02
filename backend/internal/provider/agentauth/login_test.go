@@ -93,18 +93,18 @@ func TestEveryCommandPlanHasAnInlineLoginMethod(t *testing.T) {
 
 func TestGuidedNativeLoginDoesNotStartAnotherCommandAfterCleanupFailure(t *testing.T) {
 	pty := &guidedTerminalFake{closeErr: errors.New("child still running")}
-	svc := New(foundExecutable("opencode"), pty)
+	svc := New(foundExecutable("gemini"), pty)
 	t.Cleanup(svc.Close)
-	started, err := svc.StartLogin(t.Context(), "opencode", "native", "")
+	started, err := svc.StartLogin(t.Context(), "gemini", "native", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.CancelLogin(t.Context(), "opencode", started.ID)
+	_, err = svc.CancelLogin(t.Context(), "gemini", started.ID)
 	var apiErr *apierr.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != "AGENT_AUTH_CANCEL_PENDING" {
 		t.Fatalf("cancel error=%v", err)
 	}
-	_, err = svc.StartLogin(t.Context(), "opencode", "native", "")
+	_, err = svc.StartLogin(t.Context(), "gemini", "native", "")
 	if !errors.As(err, &apiErr) || apiErr.Code != "AGENT_AUTH_CLEANUP_PENDING" {
 		t.Fatalf("restart error=%v", err)
 	}
@@ -117,16 +117,11 @@ func TestGuidedNativeLoginDoesNotStartAnotherCommandAfterCleanupFailure(t *testi
 }
 
 func TestGuidedNativeLoginHidesTerminalAndCancels(t *testing.T) {
-	// No OpenCode catalog, so OpenCode keeps its fixed key methods.
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	pty := &guidedTerminalFake{output: "private credential=do-not-return\n> OpenAI\n"}
-	svc := New(foundExecutable("opencode"), pty)
+	pty := &guidedTerminalFake{output: "Select sign-in method\n1) Google\n2) Google Cloud\n"}
+	svc := New(foundExecutable("gemini"), pty)
 	t.Cleanup(svc.Close)
-	plan, err := svc.Plan(t.Context(), "opencode")
-	if err != nil || len(plan.Methods) < 4 || plan.Methods[3].ID != "native" {
-		t.Fatalf("plan methods=%+v err=%v", plan.Methods, err)
-	}
-	started, err := svc.StartLogin(t.Context(), "opencode", "native", "")
+	started, err := svc.StartLogin(t.Context(), "gemini", "native", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +131,7 @@ func TestGuidedNativeLoginHidesTerminalAndCancels(t *testing.T) {
 	var current LoginSnapshot
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		current, err = svc.Login(t.Context(), "opencode", started.ID)
+		current, err = svc.Login(t.Context(), "gemini", started.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,22 +140,24 @@ func TestGuidedNativeLoginHidesTerminalAndCancels(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if current.NativePrompt != "menu" || current.SelectedOption != "OpenAI" {
+	if current.NativePrompt != "menu" || !reflect.DeepEqual(current.NativeOptions, []string{"Google", "Google Cloud"}) {
 		t.Fatalf("prompt=%+v", current)
 	}
 	encoded, _ := json.Marshal(current)
-	if strings.Contains(string(encoded), "do-not-return") || strings.Contains(string(encoded), "private-auth-pty") {
+	if strings.Contains(string(encoded), "private-auth-pty") {
 		t.Fatalf("leaked terminal: %s", encoded)
 	}
-	if _, err := svc.ActOnLogin(t.Context(), "opencode", started.ID, "next", ""); err != nil {
+	if _, err := svc.ActOnLogin(t.Context(), "gemini", started.ID, "1", "Google"); err != nil {
 		t.Fatal(err)
 	}
 	pty.mu.Lock()
-	if !reflect.DeepEqual(pty.keys, []string{"next"}) || !reflect.DeepEqual(pty.input.Argv[1:], []string{"auth", "login"}) {
-		t.Fatalf("keys=%v argv=%v", pty.keys, pty.input.Argv)
-	}
+	keys := append([]string(nil), pty.keys...)
+	argv := append([]string(nil), pty.input.Argv...)
 	pty.mu.Unlock()
-	if _, err := svc.CancelLogin(t.Context(), "opencode", started.ID); err != nil {
+	if !reflect.DeepEqual(keys, []string{"1"}) || !reflect.DeepEqual(argv, []string{"/test/bin/gemini"}) {
+		t.Fatalf("keys=%v argv=%v", keys, argv)
+	}
+	if _, err := svc.CancelLogin(t.Context(), "gemini", started.ID); err != nil {
 		t.Fatal(err)
 	}
 	pty.mu.Lock()
@@ -256,7 +253,7 @@ func TestNativeSignInExitIsConfirmedByTheHarnessProbe(t *testing.T) {
 		claimKept bool
 	}{
 		{"authorized", domain.AgentAuthenticationAuthorized, "succeeded", false},
-		// Gemini, Hermes and MiMo Code can only report their own credentials as present.
+		// Gemini can only report its own credentials as present.
 		{"configured", domain.AgentAuthenticationConfigured, "succeeded", false},
 		{"signed out", domain.AgentAuthenticationUnauthorized, "failed", true},
 		{"inconclusive", domain.AgentAuthenticationUnknown, "failed", true},
@@ -365,7 +362,7 @@ func TestUILoginRejectsInvalidInputBeforeLaunch(t *testing.T) {
 	svc := New(foundExecutable("codex"), nil)
 	svc.commandContext = func(context.Context, string, ...string) *exec.Cmd { t.Fatal("launched invalid login"); return nil }
 	for _, tc := range []struct{ agent, method, secret string }{
-		{"unknown", "browser", ""}, {"kiro", "device_code", ""}, {"cursor", "api_key", "test"}, {"continue", "api_key", "test"}, {"grok", "device_code", ""}, {"command-code", "api_key", "test"}, {"opencode-v2", "browser", ""}, {"cline", "api_key", "test"}, {"codewhale", "provider_from_client", "test"}, {"codex", "--arbitrary", ""},
+		{"unknown", "browser", ""}, {"kiro", "device_code", ""}, {"cursor", "api_key", "test"}, {"continue", "api_key", "test"}, {"grok", "device_code", ""}, {"command-code", "api_key", "test"}, {"gemini", "browser", ""}, {"cline", "api_key", "test"}, {"codewhale", "provider_from_client", "test"}, {"codex", "--arbitrary", ""},
 		{"aider", "aider_custom_key", ""}, {"aider", "browser", ""}, {"gemini", "browser", ""}, {"gemini", "api_key", "test"},
 		{"codex", "browser", "secret"}, {"codex", "api_key", ""}, {"codex", "api_key", "one\ntwo"},
 		{"codex", "api_key", strings.Repeat("s", 16*1024+1)}, {"claude-code", "api_key", "secret"},
@@ -399,18 +396,6 @@ func TestUILoginHelper(t *testing.T) {
 			os.Exit(3)
 		}
 		fmt.Println("test-secret https://auth.openai.com/oauth/authorize?secret=test-secret")
-	case "opencode-v2":
-		var credentials []struct {
-			ID            string `json:"id"`
-			IntegrationID string `json:"integrationID"`
-			Value         struct {
-				Type string `json:"type"`
-				Key  string `json:"key"`
-			} `json:"value"`
-		}
-		if err := json.NewDecoder(os.Stdin).Decode(&credentials); err != nil || len(credentials) != 1 || credentials[0].ID == "" || credentials[0].IntegrationID != "anthropic" || credentials[0].Value.Type != "key" || credentials[0].Value.Key != "test-secret" || !strings.HasSuffix(os.Getenv("XDG_DATA_HOME"), "opencode-v2-home") {
-			os.Exit(3)
-		}
 	case "fail":
 		fmt.Println("private failure details")
 		os.Exit(4)
@@ -463,38 +448,6 @@ func TestUILoginSecretUsesStdinAndDiscardsOutput(t *testing.T) {
 	if strings.Contains(string(data), "test-secret") {
 		t.Fatalf("credential leaked: %s", data)
 	}
-}
-
-func TestOpenCodeV2ImportUsesStdinAndIsolatedNativeHome(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("AO_TEST_UI_LOGIN", "opencode-v2")
-	svc := New(foundExecutable("opencode"), nil)
-	svc.commandContext = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
-		if !reflect.DeepEqual(args, []string{"auth", "import", "--standalone"}) {
-			t.Fatalf("unexpected OpenCode 2 import args: %v", args)
-		}
-		return process.CommandContext(ctx, os.Args[0], "-test.run=^TestUILoginHelper$")
-	}
-	t.Cleanup(svc.Close)
-	started, err := svc.StartLogin(t.Context(), "opencode-v2", "anthropic_key", "test-secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		result, err := svc.Login(t.Context(), "opencode-v2", started.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Status != "running" {
-			if result.Status != "succeeded" || result.LoginURL != "" {
-				t.Fatalf("result=%+v", result)
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("OpenCode 2 import did not finish")
 }
 
 func TestUILoginFailureDoesNotExposeProcessOutput(t *testing.T) {
@@ -1207,12 +1160,6 @@ func TestLoginMethodsInvokeOnlyFixedCommands(t *testing.T) {
 		{"claude-code", "console", []string{"auth", "login", "--console"}, false},
 		{"claude-code", "sso", []string{"auth", "login", "--sso"}, false},
 		{"claude-code", "setup_token", nil, true},
-		{"opencode", "anthropic_key", nil, true},
-		{"opencode", "openai_key", nil, true},
-		{"opencode", "openrouter_key", nil, true},
-		{"opencode-v2", "anthropic_key", []string{"auth", "import", "--standalone"}, true},
-		{"opencode-v2", "openai_key", []string{"auth", "import", "--standalone"}, true},
-		{"opencode-v2", "openrouter_key", []string{"auth", "import", "--standalone"}, true},
 		{"gemini", "gemini_api_key", nil, true},
 	} {
 		t.Run(tc.agent+"/"+tc.method, func(t *testing.T) {

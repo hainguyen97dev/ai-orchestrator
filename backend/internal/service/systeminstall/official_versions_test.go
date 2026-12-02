@@ -16,7 +16,6 @@ func TestParseOfficialVersionReadsEachVendorFormat(t *testing.T) {
 	}{
 		{name: "plain text", target: TargetClaudeCode, body: "2.1.291\n", want: "2.1.291"},
 		{name: "prefixed json tag", target: TargetCodex, body: `{"assets":[],"tag_name":"rust-v0.160.1"}`, want: "0.160.1"},
-		{name: "opencode 2 release document", target: TargetOpencodeV2, body: `{"channel":"latest","name":"cli","distribution":"npm","version":"2.1.4","metadata":{"package":"@opencode/cli"}}`, want: "2.1.4"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			source, ok := officialSourceFor(tt.target, "darwin", "arm64")
@@ -31,6 +30,19 @@ func TestParseOfficialVersionReadsEachVendorFormat(t *testing.T) {
 				t.Fatalf("version = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestOfficialCodexReleaseUsesVendorChannel(t *testing.T) {
+	client := &http.Client{Transport: managerRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.String() != "https://releases.openai.com/codex/channels/latest" {
+			t.Fatalf("URL = %s, want Codex latest release channel", request.URL)
+		}
+		return managerHTTPResponse(http.StatusOK, `{"tag_name":"rust-v0.160.1"}`), nil
+	})}
+	got, err := officialReleaseVersionWith(client, "darwin", "arm64")(context.Background(), TargetCodex)
+	if err != nil || got != "0.160.1" {
+		t.Fatalf("version=%q err=%v, want 0.160.1", got, err)
 	}
 }
 
@@ -169,44 +181,6 @@ func TestUpdateAdvisoryComparesBuildSuffixedOfficialReleases(t *testing.T) {
 			}
 			if advisory.Status != tt.wantStatus || advisory.Reason != tt.wantReason || advisory.Source != officialReleaseSource {
 				t.Fatalf("advisory = %+v", advisory)
-			}
-		})
-	}
-}
-
-// opencode.ai/install refuses OpenCode 2, so OpenCode 1 never pins it, from
-// GitHub's Latest release or from npm.
-func TestOpencodeOneNeverPinsAnOpencodeTwoRelease(t *testing.T) {
-	client := &http.Client{Transport: managerRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.URL.Host != "registry.npmjs.org" {
-			t.Fatalf("OpenCode 1 release read from %s", request.URL)
-		}
-		return managerHTTPResponse(http.StatusOK, `{"latest":"2.0.0"}`), nil
-	})}
-	if got, err := officialReleaseVersionWith(client, "darwin", "arm64")(context.Background(), TargetOpencode); err == nil {
-		t.Fatalf("version = %q, want an error for an OpenCode 2 release", got)
-	}
-}
-
-func TestOfficialRegistrySourcesShareThePackageLookups(t *testing.T) {
-	for _, tt := range []struct {
-		target Target
-		url    string
-		body   string
-		want   string
-	}{
-		{target: TargetOpencode, url: "https://registry.npmjs.org/-/package/opencode-ai/dist-tags", body: `{"latest":"1.19.4","latest-1":"1.1.4"}`, want: "1.19.4"},
-	} {
-		t.Run(string(tt.target), func(t *testing.T) {
-			client := &http.Client{Transport: managerRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-				if request.URL.String() != tt.url {
-					t.Fatalf("URL = %s, want %s", request.URL, tt.url)
-				}
-				return managerHTTPResponse(http.StatusOK, tt.body), nil
-			})}
-			got, err := officialReleaseVersionWith(client, "darwin", "arm64")(context.Background(), tt.target)
-			if err != nil || got != tt.want {
-				t.Fatalf("version=%q err=%v, want %q", got, err, tt.want)
 			}
 		})
 	}

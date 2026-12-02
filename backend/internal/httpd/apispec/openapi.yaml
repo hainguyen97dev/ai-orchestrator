@@ -14986,21 +14986,17 @@ paths:
     get:
       operationId: getSystemInstallStatus
       parameters:
-      - description: 'Install target identifier: tmux, gh, claude, codex, opencode,
-          opencode-v2, or cua-driver.'
+      - description: 'Install target identifier: tmux, gh, claude, codex, or cua-driver.'
         in: path
         name: target
         required: true
         schema:
-          description: 'Install target identifier: tmux, gh, claude, codex, opencode,
-            opencode-v2, or cua-driver.'
+          description: 'Install target identifier: tmux, gh, claude, codex, or cua-driver.'
           enum:
           - tmux
           - gh
           - claude
           - codex
-          - opencode
-          - opencode-v2
           - cua-driver
           type: string
       responses:
@@ -15034,21 +15030,17 @@ paths:
     post:
       operationId: startSystemInstall
       parameters:
-      - description: 'Install target identifier: tmux, gh, claude, codex, opencode,
-          opencode-v2, or cua-driver.'
+      - description: 'Install target identifier: tmux, gh, claude, codex, or cua-driver.'
         in: path
         name: target
         required: true
         schema:
-          description: 'Install target identifier: tmux, gh, claude, codex, opencode,
-            opencode-v2, or cua-driver.'
+          description: 'Install target identifier: tmux, gh, claude, codex, or cua-driver.'
           enum:
           - tmux
           - gh
           - claude
           - codex
-          - opencode
-          - opencode-v2
           - cua-driver
           type: string
       responses:
@@ -19083,8 +19075,6 @@ components:
           enum:
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           type: string
         scmStatus:
           enum:
@@ -20334,8 +20324,6 @@ components:
           enum:
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           - gemini
           - fake
           type: string
@@ -21086,8 +21074,6 @@ components:
           - claude
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           - gemini
           - cua-driver
           type: string
@@ -24701,8 +24687,6 @@ components:
           enum:
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           type: string
       type: object
     SetTurnAutoResumeRequest:
@@ -25316,8 +25300,6 @@ components:
           enum:
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           - gemini
           type: string
         issueId:
@@ -25872,8 +25854,6 @@ components:
           enum:
           - claude-code
           - codex
-          - opencode
-          - opencode-v2
           type: string
         interfaceMode:
           enum:

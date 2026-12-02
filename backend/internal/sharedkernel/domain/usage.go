@@ -16,7 +16,6 @@ const (
 	UsageSourceClaudeMain     UsageSourceKind = "claude_main"
 	UsageSourceClaudeSubagent UsageSourceKind = "claude_subagent"
 	UsageSourceCodexRollout   UsageSourceKind = "codex_rollout"
-	UsageSourceOpenCodeDB     UsageSourceKind = "opencode_db"
 )
 
 // AllUsageSourceKinds lists every certified usage artifact shape.
@@ -24,7 +23,6 @@ var AllUsageSourceKinds = []UsageSourceKind{
 	UsageSourceClaudeMain,
 	UsageSourceClaudeSubagent,
 	UsageSourceCodexRollout,
-	UsageSourceOpenCodeDB,
 }
 
 // IsKnown reports whether k is a certified usage source kind.

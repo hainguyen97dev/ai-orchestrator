@@ -8,8 +8,6 @@ import (
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/fake"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/gemini"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 )
 
@@ -22,8 +20,6 @@ var Derivers = map[string]DeriveFunc{
 	"claude-code": claudecode.DeriveActivityState,
 	"codex":       codex.DeriveActivityState,
 	"gemini":      gemini.DeriveActivityState,
-	"opencode":    opencode.DeriveActivityState,
-	"opencode-v2": opencodev2.DeriveActivityState,
 	"fake":        fake.DeriveActivityState,
 }
 

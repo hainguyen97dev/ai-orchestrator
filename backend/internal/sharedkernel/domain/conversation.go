@@ -570,9 +570,6 @@ type ConversationSettings struct {
 	PlanMode bool `json:"planMode,omitempty"`
 	// ApprovalMode is AO's permission vocabulary, applied per turn.
 	ApprovalMode PermissionMode `json:"approvalMode,omitempty"`
-	// OpenCodeMode is the provider-owned mode explicitly selected through ACP.
-	// It is separate from approval policy and restored before accepting turns.
-	OpenCodeMode string `json:"openCodeMode,omitempty"`
 	// AutoCompactWindow is where Claude Code compacts on its own: "200k" or
 	// "1m". Empty leaves it to Claude Code. It is read when the agent starts.
 	AutoCompactWindow string `json:"autoCompactWindow,omitempty"`

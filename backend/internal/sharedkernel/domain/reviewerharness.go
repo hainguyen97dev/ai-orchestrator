@@ -12,8 +12,6 @@ type ReviewerHarness string
 const (
 	ReviewerClaudeCode ReviewerHarness = "claude-code"
 	ReviewerCodex      ReviewerHarness = "codex"
-	ReviewerOpenCode   ReviewerHarness = "opencode"
-	ReviewerOpenCodeV2 ReviewerHarness = "opencode-v2"
 )
 
 // AllReviewerHarnesses is the canonical set used to validate a configured
@@ -21,8 +19,6 @@ const (
 var AllReviewerHarnesses = []ReviewerHarness{
 	ReviewerClaudeCode,
 	ReviewerCodex,
-	ReviewerOpenCode,
-	ReviewerOpenCodeV2,
 }
 
 // IsKnown reports whether h is one of the supported reviewer harnesses.

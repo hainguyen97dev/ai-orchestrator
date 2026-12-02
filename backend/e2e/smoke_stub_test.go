@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// TestFakeSmokeACP is launched by the disposable opencode shim in
+// TestFakeSmokeACP is launched by the disposable Claude ACP shim in
 // TestSmokeProjectSessionWorktreeDiff. On the worker's prompt it writes
 // SMOKE.md into the session cwd so the workspace has a diff to show.
 func TestFakeSmokeACP(t *testing.T) {
@@ -62,28 +62,33 @@ func TestFakeSmokeACP(t *testing.T) {
 
 // TestSmokeProjectSessionWorktreeDiff is the fork's "smoke P3a": the
 // project → session → worktree → diff path must survive every move PR.
-// It needs no real agent account: the harness is a shimmed opencode.
+// It needs no real agent account: Claude ACP and Claude Code are shimmed.
 func TestSmokeProjectSessionWorktreeDiff(t *testing.T) {
 	binDir := t.TempDir()
 	testBinary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	shim := "#!/bin/sh\ncase \"$1\" in\n  acp) exec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeSmokeACP$' ;;\n  auth) printf '0 credentials\\n' ;;\n  --version) printf '1.0.0\\n' ;;\n  *) exit 2 ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(binDir, "opencode"), []byte(shim), 0o700); err != nil {
+	claude := "#!/bin/sh\ncase \"$1\" in\n  auth) printf '%s\\n' '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\"}' ;;\n  --version) printf '2.1.12 (Claude Code)\\n' ;;\n  *) exit 2 ;;\nesac\n"
+	acp := "#!/bin/sh\nexec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeSmokeACP$'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(claude), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "claude-acp"), []byte(acp), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("OPENCODE_DATA_DIR", t.TempDir())
-	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	t.Setenv("AO_E2E_TEST_BINARY", testBinary)
+	t.Setenv("AO_CLAUDE_ACP_COMMAND", filepath.Join(binDir, "claude-acp"))
 	t.Setenv("AO_E2E_FAKE_SMOKE_ACP", "1")
+	t.Setenv("CLAUDE_MODEL_CONFIG", `{"availableModels":["fixture-model"]}`)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 
 	d := startDaemon(t, t.TempDir())
 	project := seedProject(t, d, "smoke")
 	setPermissions(t, d, project, "default")
 	session := spawn(t, d, map[string]any{
-		"projectId": project, "kind": "worker", "harness": "opencode", "mode": "chat",
+		"projectId": project, "kind": "worker", "harness": "claude-code", "mode": "chat",
 		"prompt": "write SMOKE.md",
 	}).Session.ID
 	d.awaitConversation(session, 60*time.Second, "smoke turn to complete", func(s snapshot) bool {

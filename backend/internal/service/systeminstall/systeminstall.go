@@ -50,9 +50,6 @@ const (
 	TargetClaudeCode Target = "claude-code"
 	TargetCodex      Target = "codex"
 
-	TargetOpencode   Target = "opencode"
-	TargetOpencodeV2 Target = "opencode-v2"
-
 	TargetGemini Target = "gemini"
 
 	// TargetCuaDriver is Cua Driver, the optional computer-use driver behind
@@ -62,7 +59,7 @@ const (
 
 // agentTargets is the stable settings-page order.
 var agentTargets = []Target{
-	TargetClaudeCode, TargetCodex, TargetOpencode, TargetOpencodeV2,
+	TargetClaudeCode, TargetCodex,
 
 	TargetGemini,
 }
@@ -79,7 +76,7 @@ var agentTargetSet = func() map[Target]bool {
 // Agent-only targets use /agents/{agent}/install instead.
 var systemTargetSet = map[Target]bool{
 	TargetTmux: true, TargetGH: true, TargetClaude: true,
-	TargetCuaDriver: true, TargetCodex: true, TargetOpencode: true, TargetOpencodeV2: true,
+	TargetCuaDriver: true, TargetCodex: true,
 }
 
 // knownTargets is the exhaustive allowlist backing Valid.
@@ -173,14 +170,6 @@ type Plan struct {
 	// migration. Method and Package always describe what the operation runs.
 	sourceMethod  string
 	sourcePackage string
-	// alsoChanges are other harnesses whose executable the run makes
-	// unavailable for a while (Prepare unlinks it, Cleanup restores it). The
-	// run holds each one's harness gate throughout, so its launches wait and
-	// its own install, reinstall or update is refused meanwhile.
-	alsoChanges []Target
-	// homebrewV1Prefix defers the v1 linked-state check until its gate is held.
-	homebrewV1Prefix string
-
 	// daemonRuntimeRejected and daemonPrefixRejected mark an npm plan rejected
 	// only for the daemon's own Node/npm or global prefix. An install runs
 	// there, so it stays rejected; an update acts on the installation that owns
@@ -289,7 +278,7 @@ const defaultInstallTimeout = 15 * time.Minute
 const cleanupTimeout = 2 * time.Minute
 
 // otherHarnessHoldWait is how long a run waits for launches of a harness in
-// Plan.alsoChanges to release it before failing.
+// A held harness gate is released before failing.
 const otherHarnessHoldWait = 10 * time.Second
 
 // defaultPersistenceTimeout keeps best-effort worker state writes from
@@ -298,7 +287,7 @@ const defaultPersistenceTimeout = 2 * time.Second
 
 // Job is the tracked state of one harness operation for a Target.
 type Job struct {
-	Target              Target    `json:"target" enum:"tmux,gh,claude,claude-code,codex,opencode,opencode-v2,gemini,cua-driver" description:"Fixed install target this job ran (or is running) for."`
+	Target              Target    `json:"target" enum:"tmux,gh,claude,claude-code,codex,gemini,cua-driver" description:"Fixed install target this job ran (or is running) for."`
 	Status              Status    `json:"status" enum:"idle,running,waiting_for_idle,installing,verifying,succeeded,failed,unsupported,interrupted" description:"Current lifecycle state of the job. waiting_for_idle: the update runs once every session using the harness is idle (Windows)."`
 	Method              string    `json:"method,omitempty" description:"Server-owned installation method selected for this harness job."`
 	Command             string    `json:"command,omitempty" description:"Human-readable install command, e.g. \"brew install tmux\", for display even before/without output."`
@@ -361,12 +350,7 @@ type Deps struct {
 	// UpdateWhenIdle lets an update that cannot run beside sessions wait for
 	// them to be idle, stop them, update and resume them, instead of refusing
 	// while they run (AO_UPDATE_WHEN_IDLE).
-	UpdateWhenIdle     bool
-	PrivateNPMPrefixes map[Target]string
-	// PrivateInstallerHomes is the HOME a target's official installer runs
-	// with, for installers that write only under $HOME and would otherwise
-	// replace another harness's executable there (OpenCode 2 over OpenCode 1).
-	PrivateInstallerHomes map[Target]string
+	UpdateWhenIdle bool
 }
 
 // Service runs real install commands for the fixed Target allowlist.
@@ -380,18 +364,16 @@ type Service struct {
 	harnessGatesMu    sync.Mutex
 	harnessGates      map[domain.AgentHarness]*sync.RWMutex
 
-	executables           ports.ExecutableFinder
-	commands              ports.CommandRunner
-	installCommands       ports.InstallCommandRunner
-	installScripts        ports.InstallScriptRunner
-	installCapabilities   ports.InstallCapabilityProbe
-	pathWritable          ports.PathWritableProbe
-	privateNPMPrefixes    map[Target]string
-	privateInstallerHomes map[Target]string
-	jobStore              ports.AgentInstallJobStore
-	verifier              HarnessVerifier
-	sessions              SessionLister
-	reviewers             ReviewerLister
+	executables         ports.ExecutableFinder
+	commands            ports.CommandRunner
+	installCommands     ports.InstallCommandRunner
+	installScripts      ports.InstallScriptRunner
+	installCapabilities ports.InstallCapabilityProbe
+	pathWritable        ports.PathWritableProbe
+	jobStore            ports.AgentInstallJobStore
+	verifier            HarnessVerifier
+	sessions            SessionLister
+	reviewers           ReviewerLister
 	// goos selects the platform branch in planFor. Real use is always
 	// runtime.GOOS; tests override it to exercise every OS branch from one
 	// machine, the same seam lookPath provides for PATH probing.
@@ -519,8 +501,6 @@ func NewWithDeps(executables ports.ExecutableFinder, commands ports.CommandRunne
 		updateAdvisories:           make(map[Target]UpdateAdvisory),
 		updateAdvisoryCalls:        make(map[Target]*updateAdvisoryCall),
 		pathWritable:               pathWritable,
-		privateNPMPrefixes:         deps.PrivateNPMPrefixes,
-		privateInstallerHomes:      deps.PrivateInstallerHomes,
 	}
 }
 
@@ -820,7 +800,6 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 			// if a newer one was announced meanwhile.
 			baseline.latest = pin
 		}
-		plan = pinVendorUpdate(plan, pin)
 	}
 	if operation == AgentOperationUpdate {
 		// Sessions are checked once the plan is final: whether an update may run
@@ -869,10 +848,8 @@ func (s *Service) StartAgentOperation(ctx context.Context, target Target, method
 		return Job{}, ErrInstallActive
 	}
 	if !requiresHarnessGate && s.changing[target] {
-		// Another run holds this harness (e.g. OpenCode 2's Homebrew install
-		// has OpenCode 1 unlinked); installing it now would race that run.
-		// Checked under the same lock that registers this job, and that
-		// holdOtherHarnesses reserves under, so exactly one of them proceeds.
+		// Another update holds this harness gate. Checked under the same lock
+		// that registers this job, so exactly one of them proceeds.
 		s.mu.Unlock()
 		return Job{}, ErrInstallActive
 	}
@@ -1303,13 +1280,6 @@ func (s *Service) systemTargetInstalled(ctx context.Context, target Target) bool
 }
 
 func (s *Service) runAgentOperation(parent context.Context, plan Plan, operation AgentOperation, job *Job, baseline *installedBaseline) {
-	release, err := s.holdOtherHarnesses(plan.alsoChanges)
-	if err != nil {
-		s.finishAgentJob(job, StatusFailed, "", err.Error(), "")
-		return
-	}
-	defer release()
-	plan = plan.withLinkedOpenCodeV1()
 	s.mu.Lock()
 	job.Command = displayCommand(plan)
 	s.mu.Unlock()
@@ -1699,10 +1669,6 @@ func (s *Service) planFor(target Target) Plan {
 		return s.planNPM(TargetClaude, "@anthropic-ai/claude-code")
 	case TargetCodex:
 		return s.planNPM(TargetCodex, "@openai/codex")
-	case TargetOpencode:
-		return s.planOpencode()
-	case TargetOpencodeV2:
-		return s.planAgent(TargetOpencodeV2)
 	case TargetCuaDriver:
 		return s.planCuaDriver()
 	default:
@@ -1796,15 +1762,6 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 	}
 	plan := Plan{Target: target, Command: []string{"npm", "install", "-g", pkg}, Method: "npm", Package: pkg}
 	privatePrefix := ""
-	if target == TargetOpencodeV2 {
-		privatePrefix = strings.TrimSpace(s.privateNPMPrefixes[target])
-		if privatePrefix == "" {
-			plan.Unsupported = true
-			plan.Reason = "OpenCode 2's private npm prefix could not be resolved."
-			return plan
-		}
-		plan.Command = []string{"npm", "install", "-g", "--prefix", privatePrefix, pkg}
-	}
 	if IsAgentTarget(target) {
 		if p.capabilities == nil {
 			plan.Unsupported = true
@@ -1813,9 +1770,6 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 		}
 		npm := p.capabilities.NPM
 		capabilityErr := npm.Err
-		if privatePrefix != "" {
-			capabilityErr = npm.RuntimeErr
-		}
 		if capabilityErr != nil {
 			plan.Unsupported = true
 			plan.Reason = "npm and Node.js capabilities could not be inspected."
@@ -1836,21 +1790,6 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 		}
 		prefix := npm.GlobalPrefix
 		prefixWritable := npm.PrefixWritable
-		if privatePrefix != "" {
-			prefix = privatePrefix
-			if s.pathWritable == nil {
-				plan.Unsupported = true
-				plan.Reason = "OpenCode 2's private npm prefix could not be validated."
-				return plan
-			}
-			var err error
-			prefixWritable, err = s.pathWritable.PathWritable(p.ctx, prefix)
-			if err != nil {
-				plan.Unsupported = true
-				plan.Reason = "OpenCode 2's private npm prefix could not be validated."
-				return plan
-			}
-		}
 		plan.PackagePrefix = prefix
 		if prefix == "" {
 			plan.Unsupported = true
@@ -1868,12 +1807,8 @@ func (p requestPlanner) planNPM(target Target, pkg string) Plan {
 		}
 		if !prefixWritable {
 			plan.Unsupported = true
-			plan.daemonPrefixRejected = privatePrefix == ""
-			if privatePrefix != "" {
-				plan.Reason = fmt.Sprintf("OpenCode 2's private npm prefix %s is not writable by the current user.", prefix)
-			} else {
-				plan.Reason = fmt.Sprintf("npm's global prefix %s is not writable by the current user. Configure a user-owned prefix; Orchestrator will not use sudo.", prefix)
-			}
+			plan.daemonPrefixRejected = true
+			plan.Reason = fmt.Sprintf("npm's global prefix %s is not writable by the current user. Configure a user-owned prefix; Orchestrator will not use sudo.", prefix)
 			return plan
 		}
 		if s.goos == "windows" {
@@ -1930,16 +1865,6 @@ func versionAtLeast(got, minimum [3]int) bool {
 		}
 	}
 	return true
-}
-
-func (s *Service) planOpencode() Plan {
-	if s.goos == "windows" {
-		return s.planWinget(TargetOpencode, "SST.opencode")
-	}
-	return Plan{
-		Target: TargetOpencode, Unsupported: true, Method: "manual",
-		Reason: "Orchestrator does not automatically execute opencode's mutable remote installer script.",
-	}
 }
 
 func (s *Service) planBrew(target Target, pkg string) Plan {

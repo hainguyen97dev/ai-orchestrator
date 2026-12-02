@@ -3,7 +3,6 @@ package modelcatalog
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
@@ -34,14 +33,7 @@ type configuredDefaultSource struct {
 // models but never marks which one the CLI will run. Without this, the picker
 // has no default to show and the task form reads "Model not reported" even
 // though the user has already chosen a model in the agent's own settings.
-var configuredDefaultSources = map[string]configuredDefaultSource{
-	"opencode": {resolve: func(home, workingDir string, env map[string]string) string {
-		return resolveOpenCodeModel(1, home, workingDir, env)
-	}},
-	"opencode-v2": {resolve: func(home, workingDir string, env map[string]string) string {
-		return resolveOpenCodeModel(2, home, workingDir, env)
-	}},
-}
+var configuredDefaultSources = map[string]configuredDefaultSource{}
 
 // readConfiguredModel returns the model set in path, or fallback when the file
 // is missing or sets none.
@@ -124,7 +116,7 @@ func parseJSONCModelKey(raw []byte) string {
 }
 
 // stripJSONC removes // and /* */ comments and trailing commas so JSONC config
-// files (opencode.jsonc) decode with encoding/json. String contents are kept
+// files with JSONC syntax decode with encoding/json. String contents are kept
 // verbatim, including sequences that look like comments inside URLs.
 func stripJSONC(raw []byte) []byte {
 	out := make([]byte, 0, len(raw))
@@ -175,16 +167,6 @@ func stripJSONC(raw []byte) []byte {
 		}
 	}
 	return out
-}
-
-func xdgDir(home string, env map[string]string, key, fallback string) string {
-	if dir := envValue(env, key); dir != "" {
-		return dir
-	}
-	if home == "" {
-		return ""
-	}
-	return filepath.Join(home, fallback)
 }
 
 // envValue prefers the discovery request's environment and falls back to the

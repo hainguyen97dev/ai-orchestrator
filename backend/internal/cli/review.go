@@ -176,8 +176,8 @@ func newReviewCommand(ctx *commandContext) *cobra.Command {
 	return cmd
 }
 
-// OpenCode's shell policy can match a fixed command but cannot validate an
-// endpoint inside a wildcard. Read both values as data and invoke gh by argv.
+// Read both endpoint values as data and invoke gh by argv; the caller cannot
+// validate an endpoint inside a wildcard shell command.
 var reviewEndpoint = regexp.MustCompile(`^` + ports.ReviewEndpointPattern + `$`)
 
 func newReviewPostGitHubCommand() *cobra.Command {

@@ -1148,7 +1148,7 @@ func TestLauncherCancelCanSendReviewerInput(t *testing.T) {
 	rt := &fakeRuntime{}
 	l := newTestLauncher(t, reviewer, rt)
 
-	if err := l.Cancel(context.Background(), "review-mer-1", domain.ReviewerOpenCode); err != nil {
+	if err := l.Cancel(context.Background(), "review-mer-1", domain.ReviewerCodex); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	if !reviewer.cancelled {
@@ -1266,7 +1266,7 @@ func TestLauncherPreflightBinaryNotFound(t *testing.T) {
 }
 
 func TestLauncherPreflightSkipsEnvPrefix(t *testing.T) {
-	reviewer := &fakeReviewerForPreflight{Argv: []string{"env", "OPENCODE_CONFIG_CONTENT=cfg", "go"}}
+	reviewer := &fakeReviewerForPreflight{Argv: []string{"env", "CODEX_CONFIG_CONTENT=cfg", "go"}}
 	l := NewLauncher(fakeReviewerResolver{reviewer: reviewer, ok: true}, &fakeRuntime{}, "")
 	if err := l.Preflight(context.Background(), domain.ReviewerClaudeCode, "/ws/mer-1"); err != nil {
 		t.Fatalf("Preflight: %v", err)

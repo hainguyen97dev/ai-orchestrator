@@ -44,7 +44,7 @@ func TestModelDiscoveryRequestSetsCredentialType(t *testing.T) {
 	// A credential scope carries the credential type onto the request for the
 	// adapter to honor.
 	s := &Service{}
-	request, err := s.modelDiscoveryRequest(context.Background(), "opencode", "@cred:openai_api_key", "/bin/opencode")
+	request, err := s.modelDiscoveryRequest(context.Background(), "codex", "@cred:openai_api_key", "/bin/codex")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

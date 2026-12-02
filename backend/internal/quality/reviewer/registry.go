@@ -8,8 +8,6 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/claudecode"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/codex"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/opencode"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/quality/reviewer/opencodev2"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/domain"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 )
@@ -26,8 +24,6 @@ func Constructors() []Adapter {
 	return []Adapter{
 		claudecode.New(),
 		codex.New(),
-		opencode.New(),
-		opencodev2.New(),
 	}
 }
 

@@ -318,10 +318,10 @@ func TestHomebrewTapVersionUsesLocalMetadataOnly(t *testing.T) {
 		return nil, nil
 	})}
 	commands := managerCommandRunner(t, managerCommandResponse{
-		argv:   []string{"brew", "outdated", "--json=v2", "--formula", "anomalyco/tap/opencode"},
-		output: `{"formulae":[{"name":"anomalyco/tap/opencode","installed_versions":["1.18.34"],"current_version":"1.18.35"}],"casks":[]}`,
+		argv:   []string{"brew", "outdated", "--json=v2", "--formula", "example/tap/sample"},
+		output: `{"formulae":[{"name":"example/tap/sample","installed_versions":["1.18.34"],"current_version":"1.18.35"}],"casks":[]}`,
 	})
-	got, err := newManagedVersionChecker(commands, client)(context.Background(), Plan{Method: "homebrew", Package: "anomalyco/tap/opencode"})
+	got, err := newManagedVersionChecker(commands, client)(context.Background(), Plan{Method: "homebrew", Package: "example/tap/sample"})
 	if err != nil || got != "1.18.35" {
 		t.Fatalf("result=%+v err=%v", got, err)
 	}
@@ -333,27 +333,27 @@ func TestHomebrewCurrentTapFormulaMatchesInfoFullName(t *testing.T) {
 		return nil, nil
 	})}
 	// An already-current tap formula is absent from brew outdated; brew info
-	// names it "opencode" with the qualified name only in full_name.
+	// names it "sample" with the qualified name only in full_name.
 	commands := managerCommandRunner(t,
 		managerCommandResponse{
-			argv:   []string{"brew", "outdated", "--json=v2", "--formula", "anomalyco/tap/opencode"},
+			argv:   []string{"brew", "outdated", "--json=v2", "--formula", "example/tap/sample"},
 			output: `{"formulae":[],"casks":[]}`,
 		},
 		managerCommandResponse{
-			argv:   []string{"brew", "info", "--json=v2", "--formula", "anomalyco/tap/opencode"},
-			output: `{"formulae":[{"name":"opencode","full_name":"anomalyco/tap/opencode","versions":{"stable":"1.18.35"}}],"casks":[]}`,
+			argv:   []string{"brew", "info", "--json=v2", "--formula", "example/tap/sample"},
+			output: `{"formulae":[{"name":"sample","full_name":"example/tap/sample","versions":{"stable":"1.18.35"}}],"casks":[]}`,
 		},
 	)
-	got, err := newManagedVersionChecker(commands, client)(context.Background(), Plan{Method: "homebrew", Package: "anomalyco/tap/opencode"})
+	got, err := newManagedVersionChecker(commands, client)(context.Background(), Plan{Method: "homebrew", Package: "example/tap/sample"})
 	if err != nil || got != "1.18.35" {
 		t.Fatalf("result=%+v err=%v", got, err)
 	}
 	// An unqualified package still matches the short name, and a qualified
 	// package never matches another tap's formula of the same short name.
-	if got := parseHomebrewVersion(`{"formulae":[{"name":"opencode","full_name":"opencode","versions":{"stable":"2.0.0"}}]}`, "opencode", false, false); got != "2.0.0" {
+	if got := parseHomebrewVersion(`{"formulae":[{"name":"sample","full_name":"sample","versions":{"stable":"2.0.0"}}]}`, "sample", false, false); got != "2.0.0" {
 		t.Fatalf("short name = %q", got)
 	}
-	if got := parseHomebrewVersion(`{"formulae":[{"name":"opencode","full_name":"other/tap/opencode","versions":{"stable":"9.0.0"}}]}`, "anomalyco/tap/opencode", false, false); got != "" {
+	if got := parseHomebrewVersion(`{"formulae":[{"name":"sample","full_name":"other/tap/sample","versions":{"stable":"9.0.0"}}]}`, "example/tap/sample", false, false); got != "" {
 		t.Fatalf("other tap matched: %q", got)
 	}
 }

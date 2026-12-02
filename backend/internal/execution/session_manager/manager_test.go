@@ -1988,7 +1988,7 @@ func TestSpawnModelPersisted(t *testing.T) {
 // orchestrator case is asserted explicitly rather than left implied.
 func TestSpawn_DropsRoleModelOnHarnessMismatch(t *testing.T) {
 	roleConfig := domain.RoleOverride{
-		Harness:     domain.HarnessOpenCode,
+		Harness:     domain.HarnessGemini,
 		AgentConfig: domain.AgentConfig{Model: "custom/gpt-5.5", Permissions: domain.PermissionModeAuto},
 	}
 	for _, tc := range []struct {
@@ -7139,44 +7139,6 @@ func TestRestore_CodexWithoutAgentSessionIDFallsBackToSavedPrompt(t *testing.T) 
 	}
 }
 
-func TestRestore_OpenCodeWithoutAgentSessionIDFallsBackToSavedPrompt(t *testing.T) {
-	st := newFakeStore()
-	st.sessions["mer-1"] = domain.SessionRecord{
-		ID: "mer-1", ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessOpenCode, IsTerminated: true,
-		Metadata: domain.SessionMetadata{WorkspacePath: "/ws/mer-1", Branch: "b", Prompt: "continue the task"},
-	}
-	rt := &fakeRuntime{}
-	agent := &recordingAgent{}
-	m := New(Deps{
-		Runtime:   rt,
-		Agents:    singleAgent{agent: agent},
-		Workspace: &fakeWorkspace{},
-		Store:     st,
-		Messenger: &fakeMessenger{},
-		Lifecycle: &fakeLCM{store: st},
-		LookPath:  func(string) (string, error) { return "/bin/true", nil },
-	})
-
-	if _, err := m.RestoreWithMode(ctx, "mer-1"); err != nil {
-		t.Fatalf("Restore err = %v, want fallback launch", err)
-	}
-	if agent.restoreCalls != 1 {
-		t.Fatalf("GetRestoreCommand calls = %d, want 1", agent.restoreCalls)
-	}
-	if agent.launchCalls != 1 {
-		t.Fatalf("GetLaunchCommand calls = %d, want 1", agent.launchCalls)
-	}
-	if agent.lastLaunch.Prompt != "continue the task" {
-		t.Fatalf("fallback launch prompt = %q, want saved prompt", agent.lastLaunch.Prompt)
-	}
-	if rt.created != 1 {
-		t.Fatalf("runtime.Create = %d, want 1", rt.created)
-	}
-	if st.sessions["mer-1"].IsTerminated {
-		t.Fatal("session must be live after fallback launch")
-	}
-}
-
 func TestRestore_AgyAndCopilotWithoutAgentSessionIDFallBackToSavedPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -7888,21 +7850,21 @@ func TestSpawn_ValidatesBinaryAfterEnvPrefix(t *testing.T) {
 		switch name {
 		case "tmux":
 			return "/bin/tmux", nil
-		case "opencode":
-			return "/usr/local/bin/opencode", nil
+		case "codex":
+			return "/usr/local/bin/codex", nil
 		default:
 			return "", fmt.Errorf("exec: %q: not found", name)
 		}
 	}
-	agent := launchArgvAgent{argv: []string{"env", "OPENCODE_CONFIG=/tmp/ao/opencode.json", "opencode", "--agent", "ao-mer-1"}}
+	agent := launchArgvAgent{argv: []string{"env", "CODEX_CONFIG=/tmp/ao/codex.json", "codex", "--agent", "ao-mer-1"}}
 	m := New(Deps{Runtime: rt, Agents: singleAgent{agent: agent}, Workspace: ws, Store: st, Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: lookPath})
 
 	if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker}); err != nil {
 		t.Fatalf("Spawn: %v", err)
 	}
-	wantLookups := []string{"opencode"}
+	wantLookups := []string{"codex"}
 	if runtime.GOOS == "darwin" {
-		wantLookups = []string{"tmux", "opencode"}
+		wantLookups = []string{"tmux", "codex"}
 	}
 	if !reflect.DeepEqual(lookedUp, wantLookups) {
 		t.Fatalf("lookups = %#v, want %#v", lookedUp, wantLookups)
@@ -7928,16 +7890,16 @@ func TestSpawn_RejectsMissingBinaryAfterEnvPrefix(t *testing.T) {
 		}
 		return "", fmt.Errorf("exec: %q: not found", name)
 	}
-	agent := launchArgvAgent{argv: []string{"env", "OPENCODE_CONFIG=/tmp/ao/opencode.json", "opencode", "--agent", "ao-mer-1"}}
+	agent := launchArgvAgent{argv: []string{"env", "CODEX_CONFIG=/tmp/ao/codex.json", "codex", "--agent", "ao-mer-1"}}
 	m := New(Deps{Runtime: rt, Agents: singleAgent{agent: agent}, Workspace: ws, Store: st, Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: lookPath})
 
 	_, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker})
 	if !errors.Is(err, ports.ErrAgentBinaryNotFound) {
 		t.Fatalf("err = %v, want ports.ErrAgentBinaryNotFound", err)
 	}
-	wantLookups := []string{"opencode"}
+	wantLookups := []string{"codex"}
 	if runtime.GOOS == "darwin" {
-		wantLookups = []string{"tmux", "opencode"}
+		wantLookups = []string{"tmux", "codex"}
 	}
 	if !reflect.DeepEqual(lookedUp, wantLookups) {
 		t.Fatalf("lookups = %#v, want %#v", lookedUp, wantLookups)
@@ -7958,7 +7920,7 @@ func TestSpawn_RejectsEnvPrefixWithoutBinary(t *testing.T) {
 	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: testRoleAgents()}
 	rt := &fakeRuntime{}
 	ws := &fakeWorkspace{}
-	agent := launchArgvAgent{argv: []string{"env", "OPENCODE_CONFIG=/tmp/ao/opencode.json"}}
+	agent := launchArgvAgent{argv: []string{"env", "CODEX_CONFIG=/tmp/ao/codex.json"}}
 	m := New(Deps{
 		Runtime: rt, Agents: singleAgent{agent: agent}, Workspace: ws, Store: st,
 		Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st},
@@ -11108,7 +11070,7 @@ type startupReadySignalingAgent struct{ fakeAgent }
 func (startupReadySignalingAgent) FirstSignalProvesInputReady() bool { return true }
 
 // submitOnlyAgent advertises a prompt-submit signal but NOT a blocked one — a
-// harness like goose/opencode/agy that submits yet installs no permission hook.
+// harness like retained harnesses that submits yet installs no permission hook.
 // confirmActive must refuse to nudge it (it could Enter into a decision the
 // harness cannot report).
 type submitOnlyAgent struct{ fakeAgent }
@@ -12182,7 +12144,7 @@ func TestSend_NoNudgeWhenBlockedAppearsBeforeNudge(t *testing.T) {
 }
 
 func TestSend_SkipsConfirmForSubmitOnlyHarness(t *testing.T) {
-	// A harness that submits but cannot report blocked (goose/opencode/agy) is
+	// A harness that submits but cannot report blocked (retained harnesses) is
 	// NOT nudge-safe: confirmActive must be skipped entirely, so an Enter can
 	// never reach a permission dialog the harness could not have signalled.
 	st := newFakeStore()

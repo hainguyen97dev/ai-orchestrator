@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -65,27 +63,6 @@ func (s installCapabilitiesStub) Probe(ctx context.Context) (ports.InstallCapabi
 	}, nil
 }
 
-func TestOpenCodeV2NPMPlanUsesPrivatePrefixWhenGlobalPrefixIsReadOnly(t *testing.T) {
-	s := newTestService("darwin", "npm")
-	s.installCapabilities = installCapabilitiesStub{prefix: "/usr/local", writable: false}
-	privatePrefix := s.privateNPMPrefixes[TargetOpencodeV2]
-	var probed string
-	s.pathWritable = pathWritableProbeFunc(func(_ context.Context, path string) (bool, error) {
-		probed = path
-		return true, nil
-	})
-	plan := s.planNPM(TargetOpencodeV2, "@opencode/cli")
-	if plan.Unsupported {
-		t.Fatalf("plan = %+v, want private install available", plan)
-	}
-	if probed != privatePrefix || plan.ExpectedDestination != filepath.Join(privatePrefix, "bin") {
-		t.Fatalf("private prefix probe/destination = (%q, %q), want %q", probed, plan.ExpectedDestination, privatePrefix)
-	}
-	if !slices.Contains(plan.Command, privatePrefix) {
-		t.Fatalf("command = %v, want private prefix %q", plan.Command, privatePrefix)
-	}
-}
-
 func TestAgentPlansSnapshotsCapabilitiesOnce(t *testing.T) {
 	calls := 0
 	s := newTestService("darwin", "npm", "brew")
@@ -125,8 +102,8 @@ func TestAgentPlansCoverEveryHarnessOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plans) != 5 {
-		t.Fatalf("got %d plans, want 5", len(plans))
+	if len(plans) != 3 {
+		t.Fatalf("got %d plans, want 3", len(plans))
 	}
 	seen := make(map[string]bool, len(plans))
 	for _, plan := range plans {
@@ -141,175 +118,10 @@ func TestAgentPlansCoverEveryHarnessOnce(t *testing.T) {
 			t.Fatalf("available plan %q is incomplete: %+v", plan.AgentID, plan)
 		}
 	}
-	for _, want := range []string{"claude-code", "codex", "opencode", "opencode-v2", "gemini"} {
+	for _, want := range []string{"claude-code", "codex", "gemini"} {
 		if !seen[want] {
 			t.Fatalf("missing install plan for %s", want)
 		}
-	}
-}
-
-func TestOpenCodeV2RecipesNeverReplaceV1(t *testing.T) {
-	for _, tc := range []struct {
-		goos string
-		want map[string]string
-	}{
-		{goos: "darwin", want: map[string]string{
-			"homebrew":           "brew install anomalyco/tap/opencode-v2; brew unlink opencode-v2",
-			"npm":                "npm install -g --prefix",
-			"official-installer": "https://opencode.ai/v2/install> --no-modify-path",
-		}},
-		{goos: "linux", want: map[string]string{
-			"npm":                "npm install -g --prefix",
-			"official-installer": "https://opencode.ai/v2/install> --no-modify-path",
-		}},
-		{goos: "windows", want: map[string]string{
-			"npm": "npm install -g --prefix",
-		}},
-	} {
-		t.Run(tc.goos, func(t *testing.T) {
-			s := newTestService(tc.goos, "brew", "npm", "bash")
-			s.installCapabilities = installCapabilitiesStub{prefix: "/Users/test/.npm", homebrewPrefix: t.TempDir(), writable: true}
-			plans, err := s.AgentPlans(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got AgentPlan
-			for _, plan := range plans {
-				if plan.AgentID == "opencode-v2" {
-					got = plan
-					break
-				}
-			}
-			if got.AgentID == "" {
-				t.Fatal("OpenCode 2 install plan is missing")
-			}
-			if got.DocumentationURL != "https://opencode.ai/v2/docs" {
-				t.Fatalf("OpenCode 2 plan metadata = %+v", got)
-			}
-			if len(got.Methods) != len(tc.want) {
-				t.Fatalf("OpenCode 2 methods = %+v, want %d official choices", got.Methods, len(tc.want))
-			}
-			for _, method := range got.Methods {
-				want, ok := tc.want[method.ID]
-				if !ok {
-					t.Fatalf("unexpected OpenCode 2 method %+v", method)
-				}
-				if !strings.Contains(method.Command, want) {
-					t.Errorf("%s command = %q, want %q", method.ID, method.Command, want)
-				}
-				if method.Notice != "" {
-					t.Errorf("%s notice = %q, want none: no method replaces OpenCode 1", method.ID, method.Notice)
-				}
-				if method.ID == "npm" && !strings.Contains(method.Command, "opencode-v2-home") {
-					t.Errorf("npm method must install into the private prefix: %+v", method)
-				}
-			}
-		})
-	}
-}
-
-func TestOpenCodeV2OfficialInstallerRunsWithPrivateHome(t *testing.T) {
-	s := newTestService("darwin", "bash")
-	planner, err := s.newRequestPlanner(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plan Plan
-	for _, candidate := range planner.agentMethodPlans(TargetOpencodeV2, AgentOperationInstall) {
-		if candidate.Method == "official-installer" {
-			plan = candidate
-		}
-	}
-	if plan.Unsupported || plan.Script == nil {
-		t.Fatalf("official installer plan = %+v, want an available script", plan)
-	}
-	wantHome := "HOME=" + s.privateInstallerHomes[TargetOpencodeV2]
-	if !slices.Contains(plan.Script.Env, wantHome) || !slices.Contains(plan.Script.Args, "--no-modify-path") {
-		t.Fatalf("installer env/args = %v / %v, want %q and --no-modify-path", plan.Script.Env, plan.Script.Args, wantHome)
-	}
-
-	s.privateInstallerHomes = nil
-	planner, err = s.newRequestPlanner(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, candidate := range planner.agentMethodPlans(TargetOpencodeV2, AgentOperationInstall) {
-		if candidate.Method == "official-installer" && (!candidate.Unsupported || candidate.Script != nil) {
-			t.Fatalf("installer without a private home = %+v, want unsupported rather than the default location", candidate)
-		}
-	}
-}
-
-func TestOpenCodeV2HomebrewUnlinksItselfAndRestoresLinkedV1(t *testing.T) {
-	for _, operation := range []AgentOperation{AgentOperationInstall, AgentOperationUpdate} {
-		t.Run(string(operation), func(t *testing.T) {
-			prefix := t.TempDir()
-			linked := filepath.Join(prefix, "var", "homebrew", "linked")
-			if err := os.MkdirAll(linked, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			// Homebrew's marker is a symlink; any entry counts, and a plain file
-			// needs no symlink privilege on Windows runners.
-			if err := os.WriteFile(filepath.Join(linked, "opencode"), nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			s := newTestService("darwin", "brew")
-			s.installCapabilities = installCapabilitiesStub{prefix: "/Users/test/.npm", homebrewPrefix: prefix, writable: true}
-			planner, err := s.newRequestPlanner(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			var plan Plan
-			for _, candidate := range planner.agentMethodPlans(TargetOpencodeV2, operation) {
-				if candidate.Method == "homebrew" {
-					plan = candidate
-				}
-			}
-			if plan.Unsupported {
-				t.Fatalf("homebrew plan = %+v, want available", plan)
-			}
-			if plan.homebrewV1Prefix != prefix {
-				t.Fatalf("Homebrew prefix = %q, want %q", plan.homebrewV1Prefix, prefix)
-			}
-			plan = plan.withLinkedOpenCodeV1()
-			if len(plan.Prepare) == 0 || strings.Join(plan.Prepare[len(plan.Prepare)-1], " ") != "brew unlink opencode" {
-				t.Fatalf("Prepare = %v, want OpenCode 1 unlinked last", plan.Prepare)
-			}
-			wantCleanup := [][]string{{"brew", "unlink", "opencode-v2"}, {"brew", "link", "opencode"}}
-			if !slices.EqualFunc(plan.Cleanup, wantCleanup, slices.Equal[[]string]) {
-				t.Fatalf("Cleanup = %v, want %v", plan.Cleanup, wantCleanup)
-			}
-			if !slices.Equal(plan.alsoChanges, []Target{TargetOpencode}) {
-				t.Fatalf("alsoChanges = %v, want OpenCode 1 held while unlinked", plan.alsoChanges)
-			}
-		})
-	}
-}
-
-func TestPlanCleanupRunsAfterFailedCommand(t *testing.T) {
-	s := newTestService("darwin")
-	var ran []string
-	s.installCommands = installCommandRunnerFunc(func(_ context.Context, command ports.InstallCommand, _, _ io.Writer) error {
-		ran = append(ran, strings.Join(command.Argv, " "))
-		if command.Argv[1] == "install" {
-			return errors.New("conflict")
-		}
-		return nil
-	})
-	plan := Plan{
-		Target: TargetOpencodeV2, Method: "homebrew",
-		Prepare: [][]string{{"brew", "unlink", "opencode"}},
-		Command: []string{"brew", "install", "anomalyco/tap/opencode-v2"},
-		Cleanup: [][]string{{"brew", "unlink", "opencode-v2"}, {"brew", "link", "opencode"}},
-	}
-	job := &Job{Target: TargetOpencodeV2, Method: "homebrew", Status: StatusInstalling}
-	s.runAgentOperation(context.Background(), plan, AgentOperationInstall, job, nil)
-	want := []string{"brew unlink opencode", "brew install anomalyco/tap/opencode-v2", "brew unlink opencode-v2", "brew link opencode"}
-	if !slices.Equal(ran, want) {
-		t.Fatalf("ran %v, want %v", ran, want)
-	}
-	if job.Status != StatusFailed || !strings.Contains(job.Error, "conflict") {
-		t.Fatalf("job = %+v, want the install's own failure", job)
 	}
 }
 
@@ -340,7 +152,7 @@ func TestWindowsWingetAgentOperationsStayNoninteractive(t *testing.T) {
 		target Target
 		id     string
 	}{
-		{TargetOpencode, "SST.opencode"},
+		{TargetCodex, "OpenAI.Codex"},
 	}
 	for _, tt := range tests {
 		for _, operation := range []AgentOperation{AgentOperationInstall, AgentOperationReinstall, AgentOperationUpdate} {
@@ -492,6 +304,33 @@ func TestHomebrewReinstallRepairsThroughInstallWhenPackageIsNotOwned(t *testing.
 				t.Fatalf("Homebrew repair command = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPlanCleanupRunsAfterFailedCommand(t *testing.T) {
+	s := newTestService("darwin")
+	var ran []string
+	s.installCommands = installCommandRunnerFunc(func(_ context.Context, command ports.InstallCommand, _, _ io.Writer) error {
+		ran = append(ran, strings.Join(command.Argv, " "))
+		if command.Argv[1] == "install" {
+			return errors.New("conflict")
+		}
+		return nil
+	})
+	plan := Plan{
+		Target: TargetCodex, Method: "homebrew",
+		Prepare: [][]string{{"brew", "unlink", "codex"}},
+		Command: []string{"brew", "install", "codex"},
+		Cleanup: [][]string{{"brew", "unlink", "codex"}, {"brew", "link", "codex"}},
+	}
+	job := &Job{Target: TargetCodex, Method: "homebrew", Status: StatusInstalling}
+	s.runAgentOperation(context.Background(), plan, AgentOperationInstall, job, nil)
+	want := []string{"brew unlink codex", "brew install codex", "brew unlink codex", "brew link codex"}
+	if !slices.Equal(ran, want) {
+		t.Fatalf("ran %v, want %v", ran, want)
+	}
+	if job.Status != StatusFailed || !strings.Contains(job.Error, "conflict") {
+		t.Fatalf("job = %+v, want the install's own failure", job)
 	}
 }
 

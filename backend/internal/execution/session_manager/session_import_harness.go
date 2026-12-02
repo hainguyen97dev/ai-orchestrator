@@ -23,7 +23,6 @@ var importedHarnesses = map[domain.AgentHarness]importedHarnessHooks{
 	domain.HarnessClaudeCode: {configEnvKey: "CLAUDE_CONFIG_DIR"},
 	domain.HarnessCodex:      {configEnvKey: "CODEX_HOME"},
 	domain.HarnessGemini:     {configEnvKey: "GEMINI_CLI_HOME", configValue: filepath.Dir},
-	domain.HarnessOpenCode:   {configEnvKey: "OPENCODE_DATA_DIR"},
 }
 
 // writableTranscriptOwner also covers providers without a session registry.

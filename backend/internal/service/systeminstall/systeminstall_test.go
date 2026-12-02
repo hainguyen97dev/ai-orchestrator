@@ -170,9 +170,7 @@ func newTestService(goos string, found ...string) *Service {
 		installCapabilities: installCapabilitiesStub{
 			prefix: "/Users/test/.npm", writable: true,
 		},
-		pathWritable:          pathWritableProbeFunc(func(context.Context, string) (bool, error) { return true, nil }),
-		privateNPMPrefixes:    map[Target]string{TargetOpencodeV2: "/Users/test/.local/share/opencode-v2-home/npm"},
-		privateInstallerHomes: map[Target]string{TargetOpencodeV2: "/Users/test/.local/share/opencode-v2-home/installer"},
+		pathWritable: pathWritableProbeFunc(func(context.Context, string) (bool, error) { return true, nil }),
 		commands: testCommandRunner(func(ctx context.Context, argv []string) *exec.Cmd {
 			return exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // test-only, deterministic argv
 		}),
@@ -258,25 +256,6 @@ func TestPlanFor(t *testing.T) {
 			name: "codex without npm is unsupported", target: TargetCodex, goos: "linux",
 			wantUnsupported: true, wantReasonHas: "npm was not found",
 		},
-		{
-			name: "opencode windows uses winget", target: TargetOpencode, goos: "windows", found: []string{"winget"},
-			wantCommand: []string{"winget", "install", "-e", "--id", "SST.opencode", "--source", "winget", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"},
-		},
-		{
-			name: "opencode darwin remote script is manual", target: TargetOpencode, goos: "darwin", found: []string{"curl", "bash"},
-			wantUnsupported: true, wantReasonHas: "does not automatically execute",
-		},
-		{
-			name: "opencode without curl remains manual", target: TargetOpencode, goos: "linux", found: []string{"bash"},
-			wantUnsupported: true, wantReasonHas: "does not automatically execute",
-		},
-		{
-			name: "opencode with sh remains manual", target: TargetOpencode, goos: "linux", found: []string{"curl", "sh"},
-			wantUnsupported: true, wantReasonHas: "does not automatically execute",
-		},
-		{
-			name: "opencode v2 legacy route uses official installer", target: TargetOpencodeV2, goos: "linux", found: []string{"bash"},
-		},
 	}
 
 	for _, tt := range tests {
@@ -305,7 +284,7 @@ func TestPlanFor(t *testing.T) {
 }
 
 func TestValid(t *testing.T) {
-	for _, target := range []Target{TargetTmux, TargetGH, TargetClaude, TargetCodex, TargetOpencode, TargetOpencodeV2} {
+	for _, target := range []Target{TargetTmux, TargetGH, TargetClaude, TargetCodex, TargetCodex, TargetGemini} {
 		if !Valid(target) {
 			t.Errorf("Valid(%q) = false, want true", target)
 		}
@@ -683,7 +662,7 @@ func (e exitCodeError) ExitCode() int { return e.code }
 
 func TestWingetPackageNotFoundExplainsRecovery(t *testing.T) {
 	// winget exits APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND (0x8A150014)
-	// for an ID the catalog no longer has, e.g. SST.opencode since November 2026,
+	// for an ID the catalog no longer has, e.g. SST.unlisted since November 2026,
 	// and also when its local source data is stale, so the message suggests
 	// refreshing the sources before installing another way.
 	// Go reports the code unsigned; PowerShell's $LASTEXITCODE shows it signed.
@@ -710,15 +689,15 @@ func TestWingetPackageNotFoundExplainsRecovery(t *testing.T) {
 				t.Fatal("a failed install must not be verified")
 				return VerifyResult{}, nil
 			})
-			plan := Plan{Target: TargetOpencode, Method: tc.method, Package: "SST.opencode", Command: []string{"winget", "install", "-e", "--id", "SST.opencode"}}
-			job := &Job{Target: TargetOpencode, Status: StatusInstalling}
-			s.jobs[TargetOpencode] = job
+			plan := Plan{Target: TargetCodex, Method: tc.method, Package: "SST.unlisted", Command: []string{"winget", "install", "-e", "--id", "SST.unlisted"}}
+			job := &Job{Target: TargetCodex, Status: StatusInstalling}
+			s.jobs[TargetCodex] = job
 			s.runAgentOperation(t.Context(), plan, AgentOperationInstall, job, nil)
 			if job.Status != StatusFailed || job.Output != notFound {
 				t.Fatalf("job = %+v, want failure with original diagnostics", job)
 			}
 			if tc.wantHint {
-				for _, want := range []string{"SST.opencode", "winget source update", "retry", "no longer in the winget catalog", "install it another way", "Verify again", "exit status 0x8a150014"} {
+				for _, want := range []string{"SST.unlisted", "winget source update", "retry", "no longer in the winget catalog", "install it another way", "Verify again", "exit status 0x8a150014"} {
 					if !strings.Contains(job.Error, want) {
 						t.Fatalf("error = %q, want %q", job.Error, want)
 					}
@@ -1318,7 +1297,6 @@ func TestVendorInstallerUpdateUsesHarnessSelfUpdateCommand(t *testing.T) {
 	for target, want := range map[Target][]string{
 		TargetClaudeCode: {"claude", "update"},
 		TargetCodex:      {"codex", "update"},
-		TargetOpencode:   {"opencode", "upgrade", "--method", "curl"},
 	} {
 		plan, err := planner.resolveAgentMethod(target, "official-installer", AgentOperationUpdate)
 		if err != nil {
@@ -1370,110 +1348,6 @@ func TestFailedUpdateQuotesWhatTheUpdaterReported(t *testing.T) {
 	}
 }
 
-func TestOpenCodeVendorUpdatePinsAdvisoryRelease(t *testing.T) {
-	s := newTestService("darwin", "bash")
-	s.updateAdvisories = map[Target]UpdateAdvisory{TargetOpencode: {AgentID: string(TargetOpencode), Status: UpdateStatusBehindLatest, CurrentVersion: "1.18.34", LatestVersion: "1.18.35", CheckedAt: time.Now()}}
-	version := "1.18.34"
-	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/Users/test/.opencode/bin/opencode", Output: version}, nil
-	})
-	var ran []string
-	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, _, _ io.Writer) error {
-		ran = argv
-		version = "1.18.35"
-		return nil
-	})
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, ""); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
-	if want := []string{"/Users/test/.opencode/bin/opencode", "upgrade", "1.18.35", "--method", "curl"}; !slices.Equal(ran, want) {
-		t.Fatalf("ran %v, want %v", ran, want)
-	}
-}
-
-func TestOpenCodeVendorUpdatePinsApprovedReleaseOverAdvisory(t *testing.T) {
-	s := newTestService("darwin", "bash")
-	s.updateAdvisories = map[Target]UpdateAdvisory{TargetOpencode: {AgentID: string(TargetOpencode), Status: UpdateStatusBehindLatest, CurrentVersion: "1.18.34", LatestVersion: "1.18.36", CheckedAt: time.Now()}}
-	version := "1.18.34"
-	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/Users/test/.opencode/bin/opencode", Output: version}, nil
-	})
-	var ran []string
-	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, _, _ io.Writer) error {
-		ran = argv
-		version = "1.18.35"
-		return nil
-	})
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, "1.18.35"); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	if want := []string{"/Users/test/.opencode/bin/opencode", "upgrade", "1.18.35", "--method", "curl"}; !slices.Equal(ran, want) {
-		t.Fatalf("ran %v, want the approved release %v", ran, want)
-	}
-	// Reaching the approved release is success, though 1.18.36 was announced.
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
-}
-
-func TestOpenCodeVendorUpdateNeverPinsAStaleCachedRelease(t *testing.T) {
-	s := newTestService("darwin", "bash")
-	// The cache still announces 1.18.35, but 1.18.36 was installed since.
-	s.updateAdvisories = map[Target]UpdateAdvisory{TargetOpencode: {AgentID: string(TargetOpencode), Status: UpdateStatusBehindLatest, CurrentVersion: "1.18.34", LatestVersion: "1.18.35", CheckedAt: time.Now()}}
-	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/Users/test/.opencode/bin/opencode", Output: "1.18.36"}, nil
-	})
-	var ran []string
-	s.commands = commandRunnerFunc(func(_ context.Context, argv []string, _, _ io.Writer) error {
-		ran = argv
-		return nil
-	})
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, ""); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	if slices.Contains(ran, "1.18.35") {
-		t.Fatalf("ran %v, which installs the stale cached release over 1.18.36", ran)
-	}
-}
-
-func TestOpenCodeVendorUpdateNeverPinsUnvettedApprovedRelease(t *testing.T) {
-	newService := func(ran *[]string) *Service {
-		s := newTestService("darwin", "bash")
-		s.updateAdvisories = map[Target]UpdateAdvisory{TargetOpencode: {AgentID: string(TargetOpencode), Status: UpdateStatusBehindLatest, CurrentVersion: "1.18.34", LatestVersion: "1.18.36", CheckedAt: time.Now()}}
-		s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-			return VerifyResult{ResolvedPath: "/Users/test/.opencode/bin/opencode", Output: "1.18.34"}, nil
-		})
-		s.commands = commandRunnerFunc(func(_ context.Context, argv []string, _, _ io.Writer) error {
-			*ran = argv
-			return nil
-		})
-		return s
-	}
-	for _, downgrade := range []string{"0.1.0", "1.18.34"} {
-		var ran []string
-		s := newService(&ran)
-		if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, downgrade); !errors.Is(err, ErrUpdateVersion) {
-			t.Fatalf("expectedVersion %s: err = %v, want ErrUpdateVersion", downgrade, err)
-		}
-		s.workers.Wait()
-		if ran != nil {
-			t.Fatalf("expectedVersion %s ran %v", downgrade, ran)
-		}
-	}
-	// A release the advisory has not seen is a verification floor only.
-	var ran []string
-	s := newService(&ran)
-	if _, err := s.StartAgentOperation(context.Background(), TargetOpencode, "official-installer", AgentOperationUpdate, "9.9.9"); err != nil {
-		t.Fatal(err)
-	}
-	s.workers.Wait()
-	if want := []string{"/Users/test/.opencode/bin/opencode", "upgrade", "1.18.36", "--method", "curl"}; !slices.Equal(ran, want) {
-		t.Fatalf("ran %v, want the advisory release %v", ran, want)
-	}
-}
-
 type reviewerListerStub struct {
 	handles []domain.ReviewerHandle
 	chats   []domain.Review
@@ -1522,7 +1396,7 @@ func TestHomebrewUpdateRefreshesMetadataBeforeUpgrading(t *testing.T) {
 	s.updateAdvisories = map[Target]UpdateAdvisory{}
 	version := "1.2.0"
 	s.verifier = harnessVerifierFunc(func(context.Context, Target) (VerifyResult, error) {
-		return VerifyResult{ResolvedPath: "/opt/homebrew/Cellar/opencode/1.2.0/bin/opencode", Output: version}, nil
+		return VerifyResult{ResolvedPath: "/opt/homebrew/Caskroom/claude-code/1.2.0/claude", Output: version}, nil
 	})
 	s.ownsInstallation = func(context.Context, string, string, string, bool) (bool, error) { return true, nil }
 	var ran [][]string
@@ -1534,19 +1408,19 @@ func TestHomebrewUpdateRefreshesMetadataBeforeUpgrading(t *testing.T) {
 		version = "1.3.0"
 		return nil
 	})
-	job, err := s.StartAgentOperation(context.Background(), TargetOpencode, "homebrew", AgentOperationUpdate, "")
+	job, err := s.StartAgentOperation(context.Background(), TargetClaudeCode, "homebrew", AgentOperationUpdate, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Command != "brew update; brew upgrade anomalyco/tap/opencode" {
+	if job.Command != "brew update; brew upgrade --cask claude-code" {
 		t.Fatalf("command = %q", job.Command)
 	}
 	s.workers.Wait()
-	waitForStatus(t, s, TargetOpencode, StatusSucceeded)
-	if want := [][]string{{"brew", "update"}, {"brew", "upgrade", "anomalyco/tap/opencode"}}; !reflect.DeepEqual(ran, want) {
+	waitForStatus(t, s, TargetClaudeCode, StatusSucceeded)
+	if want := [][]string{{"brew", "update"}, {"brew", "upgrade", "--cask", "claude-code"}}; !reflect.DeepEqual(ran, want) {
 		t.Fatalf("ran %v, want %v", ran, want)
 	}
-	final, _ := s.Status(context.Background(), TargetOpencode)
+	final, _ := s.Status(context.Background(), TargetClaudeCode)
 	if !strings.Contains(final.Output, "brew update failed") {
 		t.Fatalf("output %q does not note the failed refresh", final.Output)
 	}

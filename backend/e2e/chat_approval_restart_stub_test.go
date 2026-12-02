@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// TestFakeApprovalACP is launched by the disposable opencode shim below. It
+// TestFakeApprovalACP is launched by the disposable Claude ACP shim below. It
 // deliberately leaves the prompt blocked until AO answers the approval.
 func TestFakeApprovalACP(t *testing.T) {
 	if os.Getenv("AO_E2E_FAKE_APPROVAL_ACP") != "1" {
@@ -99,15 +99,20 @@ func TestPendingACPApprovalSurvivesDaemonSIGKILL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shim := "#!/bin/sh\ncase \"$1\" in\n  acp) exec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeApprovalACP$' ;;\n  auth) printf '0 credentials\\n' ;;\n  --version) printf '1.0.0\\n' ;;\n  *) exit 2 ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(binDir, "opencode"), []byte(shim), 0o700); err != nil {
+	claude := "#!/bin/sh\ncase \"$1\" in\n  auth) printf '%s\\n' '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\"}' ;;\n  --version) printf '2.1.12 (Claude Code)\\n' ;;\n  *) exit 2 ;;\nesac\n"
+	acp := "#!/bin/sh\nexec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeApprovalACP$'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(claude), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "claude-acp"), []byte(acp), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("OPENCODE_DATA_DIR", t.TempDir())
-	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	t.Setenv("AO_E2E_TEST_BINARY", testBinary)
+	t.Setenv("AO_CLAUDE_ACP_COMMAND", filepath.Join(binDir, "claude-acp"))
 	t.Setenv("AO_E2E_FAKE_APPROVAL_ACP", "1")
+	t.Setenv("CLAUDE_MODEL_CONFIG", `{"availableModels":["fixture-model"]}`)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	callsPath := filepath.Join(t.TempDir(), "provider-calls.log")
 	t.Setenv("AO_E2E_ACP_CALLS", callsPath)
 
@@ -116,7 +121,7 @@ func TestPendingACPApprovalSurvivesDaemonSIGKILL(t *testing.T) {
 	project := seedProject(t, d, "fake-approval-restart")
 	setPermissions(t, d, project, "default")
 	session := spawn(t, d, map[string]any{
-		"projectId": project, "kind": "worker", "harness": "opencode", "mode": "chat",
+		"projectId": project, "kind": "worker", "harness": "claude-code", "mode": "chat",
 		"prompt": "Request approval, then finish.",
 	}).Session.ID
 	before := d.awaitConversation(session, 30*time.Second, "pending approval before restart", func(s snapshot) bool {
@@ -198,15 +203,20 @@ func TestFirstTaskStartupRetryAfterDaemonSIGKILL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shim := "#!/bin/sh\ncase \"$1\" in\n  acp) exec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeApprovalACP$' ;;\n  auth) printf '0 credentials\\n' ;;\n  --version) printf '1.0.0\\n' ;;\n  *) exit 2 ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(binDir, "opencode"), []byte(shim), 0o700); err != nil {
+	claude := "#!/bin/sh\ncase \"$1\" in\n  auth) printf '%s\\n' '{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\"}' ;;\n  --version) printf '2.1.12 (Claude Code)\\n' ;;\n  *) exit 2 ;;\nesac\n"
+	acp := "#!/bin/sh\nexec \"$AO_E2E_TEST_BINARY\" -test.run='^TestFakeApprovalACP$'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "claude"), []byte(claude), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "claude-acp"), []byte(acp), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("OPENCODE_DATA_DIR", t.TempDir())
-	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	t.Setenv("AO_E2E_TEST_BINARY", testBinary)
+	t.Setenv("AO_CLAUDE_ACP_COMMAND", filepath.Join(binDir, "claude-acp"))
 	t.Setenv("AO_E2E_FAKE_APPROVAL_ACP", "1")
+	t.Setenv("CLAUDE_MODEL_CONFIG", `{"availableModels":["fixture-model"]}`)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	callsPath := filepath.Join(t.TempDir(), "provider-calls.log")
 	t.Setenv("AO_E2E_ACP_CALLS", callsPath)
 
@@ -220,7 +230,7 @@ func TestFirstTaskStartupRetryAfterDaemonSIGKILL(t *testing.T) {
 		"config": map[string]any{"postCreate": []string{postCreate}},
 	}, nil)
 	req := map[string]any{
-		"projectId": project, "kind": "worker", "harness": "opencode", "mode": "chat",
+		"projectId": project, "kind": "worker", "harness": "claude-code", "mode": "chat",
 		"prompt": "Request approval, then finish.", "clientRequestId": "first-task-retry",
 	}
 	done := make(chan struct{})
@@ -282,6 +292,13 @@ func TestFirstTaskStartupRetryAfterDaemonSIGKILL(t *testing.T) {
 	if len(sessions.Sessions) != 1 || sessions.Sessions[0].ID != retry.Session.ID {
 		t.Fatalf("sessions after retry = %+v, want one %q", sessions.Sessions, retry.Session.ID)
 	}
+	pending := restarted.awaitConversation(retry.Session.ID, 30*time.Second, "approval for the first task after restart", func(s snapshot) bool {
+		_, ok := s.pendingApproval()
+		return ok
+	})
+	approval, _ := pending.pendingApproval()
+	restarted.mustCall("POST", "/sessions/"+retry.Session.ID+"/conversation/approvals/"+approval.RequestID+"/resolve",
+		http.StatusNoContent, map[string]any{"decisionId": "allow"}, nil)
 	finished := restarted.awaitConversation(retry.Session.ID, 30*time.Second, "first task after restart", func(s snapshot) bool {
 		return len(s.Turns) == 1 && terminal(s.Turns[0].State) && contains(s.assistantText(), "approved once")
 	})

@@ -35,7 +35,7 @@ var nativeScreens = []struct {
 		kind:   "terminal_required",
 	},
 	{
-		// @clack/prompts select, as OpenCode-style provider pickers draw it.
+		// @clack/prompts select, as native provider pickers draw it.
 		name:     "clack provider picker with reviewed labels",
 		output:   "┌  Add credential\n│\n◆  Select provider\n│  ● OpenAI\n│  ○ Anthropic\n│  ○ OpenRouter\n└\n",
 		kind:     "menu",

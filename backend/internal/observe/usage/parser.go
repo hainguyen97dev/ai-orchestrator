@@ -44,8 +44,6 @@ func parseRecordsWithState(
 	case domain.UsageSourceCodexRollout:
 		parseCodex(source, records, state.Codex, &result)
 		result.pendingCodexSpawnCalls = len(state.Codex.PendingSpawnCallIDs)
-	case domain.UsageSourceOpenCodeDB:
-		parseOpenCode(source, records, &result)
 	default:
 		result.Cursor.AnomalyCount++
 		result.Cursor.LastErrorCode = domain.UsageErrorUnsupportedSourceFormat
@@ -813,24 +811,6 @@ func normalizeOpenAIUsage(input, cachedInput, cacheWriteInput, output int64) (do
 		UncachedInputTokens: int64Ptr(input - cachedInput),
 		OutputTokens:        int64Ptr(output),
 	}, true
-}
-
-func routedUsageProvider(provider string) domain.UsageProviderID {
-	if strings.EqualFold(strings.TrimSpace(provider), "anthropic") {
-		return domain.UsageProviderAnthropic
-	}
-	return domain.UsageProviderOpenAI
-}
-
-func normalizeRoutedUsage(providerID domain.UsageProviderID, input, cacheRead, cacheWrite, output int64) (domain.UsageTokenMetrics, bool) {
-	if providerID == domain.UsageProviderAnthropic {
-		return normalizeAnthropicUsage(input, cacheWrite, cacheRead, output, nil, nil)
-	}
-	total, ok := sumNonNegative(input, cacheRead, cacheWrite)
-	if !ok {
-		return domain.UsageTokenMetrics{}, false
-	}
-	return normalizeOpenAIUsage(total, cacheRead, cacheWrite, output)
 }
 
 func normalizeAnthropicUsage(directInput, cacheCreationInput, cachedInput, output int64, creation5m, creation1h *int64) (domain.UsageTokenMetrics, bool) {

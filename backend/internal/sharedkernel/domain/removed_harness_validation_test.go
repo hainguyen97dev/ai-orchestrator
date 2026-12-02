@@ -2,8 +2,10 @@ package domain
 
 import "testing"
 
-func TestRemovedHarnessAiderIsRejectedAsUnknown(t *testing.T) {
-	if AgentHarness("aider").IsKnown() {
-		t.Fatal(`AgentHarness("aider").IsKnown() = true, want false so spawn validation rejects it as unknown`)
+func TestRemovedHarnessesAreRejectedAsUnknown(t *testing.T) {
+	for _, harness := range []AgentHarness{"aider", "opencode", "opencode-v2"} {
+		if harness.IsKnown() {
+			t.Errorf("AgentHarness(%q).IsKnown() = true, want false so spawn validation rejects it as unknown", harness)
+		}
 	}
 }

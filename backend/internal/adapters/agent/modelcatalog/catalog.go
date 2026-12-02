@@ -22,7 +22,6 @@ import (
 
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/agentbase"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/authprobe"
-	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/adapters/agent/opencodev2"
 	aoprocess "github.com/hainguyen97dev/ai-orchestrator/backend/internal/process"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/internal/sharedkernel/ports"
 	"github.com/hainguyen97dev/ai-orchestrator/backend/pkg/agentcreds"
@@ -30,9 +29,8 @@ import (
 
 const (
 	// Model-list commands may initialize provider registries or refresh remote
-	// metadata before printing their catalog. Kilo Code and OpenCode can exceed
-	// eight seconds on a normal warm installation, so keep one consistent,
-	// bounded allowance for every command-backed adapter.
+	// metadata before printing their catalog, so keep one consistent, bounded
+	// allowance for every command-backed adapter.
 	commandTimeout = 20 * time.Second
 
 	// Some CLIs leave descendants holding stdout/stderr open after the parent is
@@ -58,7 +56,6 @@ type commandSpec struct {
 	// discovery is skipped.
 	interruptOnCancel bool
 	// retryEmpty reruns a listing that exits cleanly with no output once.
-	// OpenCode 2 prints nothing the first time it runs in a new folder.
 	retryEmpty bool
 	// env adds to the environment of the model command.
 	env map[string]string
@@ -135,17 +132,7 @@ func (c *signInCheck) check(ctx context.Context, agentID, binary, workingDir str
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[[:alpha:]]`)
 
-var commandSpecs = map[string]commandSpec{
-	// `models` alone, never `--pure models`: `--pure` (skip external plugins) is
-	// a global flag whose acceptance varies across opencode builds — a binary that
-	// does not take it globally aborts with "Unrecognized flag: --pure in command
-	// opencode" and empties the picker. The `models` subcommand is the stable
-	// contract every opencode ships; dropping the flag lists an identical catalog
-	// (and still honors the provider-presence env used for cloud scoping) without
-	// betting on a flag that can be rejected.
-	"opencode":    {args: []string{"models"}, parser: parseProviderIDLines},
-	"opencode-v2": {args: []string{"models"}, parser: parseProviderIDLines, retryEmpty: true},
-}
+var commandSpecs = map[string]commandSpec{}
 
 // Accepts reports whether model may launch agentID. It rejects a model only
 // when AO owns a complete static catalog that does not list it; dynamic
@@ -207,7 +194,7 @@ func Manual(agentID string) ports.AgentModelCatalog {
 // availability remain agent-owned and are never listed here.
 func customModelEntryMode(agentID string) ports.CustomModelEntryMode {
 	switch agentID {
-	case "claude-code", "codex", "opencode", "opencode-v2", "gemini":
+	case "claude-code", "codex", "gemini":
 		return ports.CustomModelEntryDirect
 	default:
 		return ports.CustomModelEntryNone
@@ -267,57 +254,8 @@ func (d Discoverer) discover(ctx context.Context, request ports.AgentModelDiscov
 		// the failure instead of recording an empty catalog as a success.
 		return catalog, err
 	}
-	if request.AgentID == "opencode" && request.CredentialType != "" {
-		return discoverCommandCatalog(ctx, request.AgentID, request.Binary, request.WorkingDir,
-			withOpenCodeCredentialPresence(request.Env, request.CredentialType), false)
-	}
 	env := request.Env
-	if request.AgentID == "opencode-v2" {
-		dataHome, err := opencodev2.DataHome(ctx)
-		if err != nil {
-			return ports.AgentModelCatalog{}, fmt.Errorf("opencode-v2 model catalog: prepare data home: %w", err)
-		}
-		env = make(map[string]string, len(request.Env)+1)
-		for key, value := range request.Env {
-			env[key] = value
-		}
-		env["XDG_DATA_HOME"] = dataHome
-	}
-	return discoverCommandCatalog(ctx, request.AgentID, request.Binary, request.WorkingDir, env, request.CredentialType == "")
-}
-
-// opencodeCredentialEnv maps an opencode cloud credential type to the env var
-// whose presence makes `opencode models` include that provider's catalog.
-// opencode lists a provider's models when the variable is SET, without
-// validating it, so a placeholder surfaces exactly what a cloud session holding
-// the real credential can run — without the secret ever leaving the control
-// plane.
-var opencodeCredentialEnv = map[string]string{
-	"opencode_api_key":   "OPENCODE_API_KEY",
-	"anthropic_api_key":  "ANTHROPIC_API_KEY",
-	"openai_api_key":     "OPENAI_API_KEY",
-	"openrouter_api_key": "OPENROUTER_API_KEY",
-}
-
-// modelDiscoveryPresenceValue is a non-secret placeholder written to a provider
-// key solely so opencode includes that provider when listing models. It is never
-// a real credential and never leaves the local, read-only `opencode models` run.
-const modelDiscoveryPresenceValue = "ao-model-discovery-presence"
-
-// withOpenCodeCredentialPresence returns env with the credential type's provider
-// key marked present, copied so the caller's map is left untouched. An unknown
-// credential type is a no-op.
-func withOpenCodeCredentialPresence(env map[string]string, credentialType string) map[string]string {
-	envVar, ok := opencodeCredentialEnv[credentialType]
-	if !ok {
-		return env
-	}
-	next := make(map[string]string, len(env)+1)
-	for key, value := range env {
-		next[key] = value
-	}
-	next[envVar] = modelDiscoveryPresenceValue
-	return next
+	return discoverCommandCatalog(ctx, request.AgentID, request.Binary, request.WorkingDir, env)
 }
 
 // discoverClaudeCatalog reports only provider-discovered models. Errors leave
@@ -372,14 +310,6 @@ func applyClaudeConfiguredDefault(models []ports.AgentModelInfo, configured stri
 // cached catalog, since the binary alone does not change when settings do.
 func (d Discoverer) CatalogFingerprint(ctx context.Context, request ports.AgentModelDiscoveryRequest) string {
 	fingerprint := CatalogFingerprint(ctx, request.AgentID, request.Binary, request.WorkingDir, request.Env)
-	if request.CredentialType == "" && (hasLocalProviderCatalog(request.AgentID) || browseProviderCredentials[request.AgentID] != nil) {
-		// Replace older task-only snapshots through the normal background refresh.
-		if listsRunnableModels(request.AgentID) {
-			// Snapshots from before RunnableModels lack it.
-			return fingerprint + ":shared-providers-v1:runnable-v1"
-		}
-		return fingerprint + ":shared-providers-v1"
-	}
 	if request.AgentID != "claude-code" || d.ClaudeFingerprint == nil {
 		return fingerprint
 	}
@@ -393,9 +323,8 @@ func (d Discoverer) CatalogFingerprint(ctx context.Context, request ports.AgentM
 // Manual returns the manual-entry fallback catalog for an agent.
 func (Discoverer) Manual(agentID string) ports.AgentModelCatalog { return Manual(agentID) }
 
-// discoverCommandCatalog combines native output and local provider metadata.
-// Credential-scoped cloud discovery excludes the device-local catalogs.
-func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir string, env map[string]string, includeLocal bool) (ports.AgentModelCatalog, error) {
+// discoverCommandCatalog reads the model list from an installed agent.
+func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir string, env map[string]string) (ports.AgentModelCatalog, error) {
 	base := Base(agentID)
 	spec, ok := commandSpecs[agentID]
 	if !ok {
@@ -428,18 +357,6 @@ func discoverCommandCatalog(ctx context.Context, agentID, binary, workingDir str
 	models, err := spec.parser(output)
 	if err != nil {
 		return base, fmt.Errorf("%s model discovery: %w", agentID, err)
-	}
-	base.Providers = reportedJSONProviders(output)
-	if includeLocal {
-		// The model command lists what it can run; the provider cache, every model.
-		if listsRunnableModels(agentID) {
-			for _, model := range normalize(models) {
-				base.RunnableModels = append(base.RunnableModels, model.ID)
-			}
-		}
-		reported := localProviderCatalog(runCtx, agentID, binary, workingDir, env)
-		models = append(models, reported.Models...)
-		base.Providers = append(base.Providers, reported.Providers...)
 	}
 	models = normalize(models)
 	if len(models) == 0 && len(base.Providers) == 0 {
@@ -745,10 +662,6 @@ func CatalogFingerprint(ctx context.Context, agentID, binary, workingDir string,
 	config := discoveryConfigInputs(ctx, agentID, workingDir, env)
 	// Refresh pre-provider catalogs after upgrading and when observed credential
 	// presence changes. The fingerprint includes names only, never key material.
-	switch agentID {
-	case "opencode", "opencode-v2":
-		config += ";providers-v2=" + strings.Join(configuredProviders(ctx, agentID, env), ",") + providerCatalogFingerprint(agentID, env)
-	}
 	if config == "" {
 		// Keep the executable-only fingerprint byte-identical to what earlier
 		// daemons wrote, so upgrading does not invalidate every cached catalog.
@@ -792,27 +705,6 @@ func claudeCodeDiscoveryFingerprint(ctx context.Context, workingDir string, env 
 		_, _ = hash.Write(raw)
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)[:8])
-}
-
-// These harnesses' native selector is provider/model. Restrict this parsing to
-// commands with that contract: a slash in other catalogs can be a model namespace.
-func parseProviderIDLines(output []byte) ([]ports.AgentModelInfo, error) {
-	models := parseIDLines(output)
-	for i := range models {
-		splitProviderID(&models[i])
-	}
-	return models, nil
-}
-
-// splitProviderID labels a provider/model selector with its provider and the
-// name after the first slash, reporting whether the ID had both parts.
-func splitProviderID(item *ports.AgentModelInfo) bool {
-	provider, name, ok := strings.Cut(item.ID, "/")
-	if !ok || provider == "" || name == "" {
-		return false
-	}
-	item.Provider, item.Label = provider, name
-	return true
 }
 
 func parseIDLines(output []byte) []ports.AgentModelInfo {

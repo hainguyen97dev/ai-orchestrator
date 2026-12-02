@@ -796,10 +796,10 @@ func harnessWithoutChatDriver(t *testing.T, d *daemon) string {
 	for _, harness := range settings.ChatHarnesses {
 		supported[harness] = true
 	}
-	// Any real harness will do; these are simply ones with no machine protocol AO
-	// drives. The loop is what keeps the test honest if one of them ever gains a
-	// driver.
-	for _, candidate := range []string{"aider", "goose", "continue", "cline", "amp"} {
+	// Gemini is a retained terminal harness without a chat driver. Keep the test
+	// tied to a supported harness so it exercises the no-driver refusal rather
+	// than unknown-harness validation.
+	for _, candidate := range []string{"gemini"} {
 		if !supported[candidate] {
 			return candidate
 		}

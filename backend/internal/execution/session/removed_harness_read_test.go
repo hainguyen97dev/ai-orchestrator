@@ -21,7 +21,8 @@ func TestListAndGetSessionsWithRemovedHarnesses(t *testing.T) {
 	}
 
 	ids := map[domain.AgentHarness]domain.SessionID{}
-	for i, harness := range []domain.AgentHarness{"aider", "kimi"} {
+	harnesses := []domain.AgentHarness{"aider", "kimi", "opencode", "opencode-v2"}
+	for i, harness := range harnesses {
 		rec, err := store.CreateSession(ctx, domain.SessionRecord{
 			ID: domain.SessionID("legacy-" + string(harness)), ProjectID: "legacy",
 			Kind: domain.KindWorker, Harness: harness, Mode: domain.SessionModeChat,
@@ -41,10 +42,10 @@ func TestListAndGetSessionsWithRemovedHarnesses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list legacy sessions: %v", err)
 	}
-	if len(listed) != 2 {
-		t.Fatalf("listed %d sessions, want 2: %+v", len(listed), listed)
+	if len(listed) != len(harnesses) {
+		t.Fatalf("listed %d sessions, want %d: %+v", len(listed), len(harnesses), listed)
 	}
-	for _, harness := range []domain.AgentHarness{"aider", "kimi"} {
+	for _, harness := range harnesses {
 		got, err := svc.Get(ctx, ids[harness])
 		if err != nil {
 			t.Fatalf("get %s session: %v", harness, err)

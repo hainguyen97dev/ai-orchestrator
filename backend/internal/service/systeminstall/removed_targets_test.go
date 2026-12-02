@@ -20,7 +20,7 @@ func TestRemovedHarnessesAreNotInstallTargets(t *testing.T) {
 			t.Errorf("removed harness %q is still an install target", id)
 		}
 	}
-	want := []Target{TargetClaudeCode, TargetCodex, TargetOpencode, TargetOpencodeV2, TargetGemini}
+	want := []Target{TargetClaudeCode, TargetCodex, TargetGemini}
 	if !slices.Equal(agentTargets, want) {
 		t.Fatalf("agentTargets = %v, want %v", agentTargets, want)
 	}
